@@ -210,13 +210,17 @@ svg.ic{width:19px;height:19px;stroke:currentColor;stroke-width:2;fill:none;strok
 .nchip.on{background:var(--yellow);border-color:var(--yellow);color:#000;font-weight:700}
 
 /* ====== CAMERA PRIMING (A4) ====== */
-#camperm .wrap{flex:1;display:flex;flex-direction:column;justify-content:center;padding:40px 20px}
+#camperm .wrap{flex:1;display:flex;flex-direction:column;justify-content:center;padding:88px 20px 40px}
 #camperm h2{margin-bottom:4px}
-.permicon{width:76px;height:76px;border-radius:24px;background:rgba(255,242,4,.1);display:flex;align-items:center;justify-content:center;margin-bottom:24px}
+.permicon{width:76px;height:76px;border-radius:24px;background:#111;display:flex;align-items:center;justify-content:center;margin-bottom:24px;box-shadow:0 12px 28px rgba(17,17,15,.12)}
 .permicon svg{width:34px;height:34px;stroke:var(--yellow);stroke-width:1.7;fill:none;stroke-linecap:round;stroke-linejoin:round}
 .permlist{margin:24px 0 32px;display:flex;flex-direction:column;gap:12px}
-.permlist li{display:flex;gap:12px;align-items:flex-start;font-size:14px;color:var(--mut);line-height:1.5;list-style:none}
+.permlist li{display:flex;gap:12px;align-items:flex-start;font-size:14px;color:var(--muted);line-height:1.5;list-style:none}
 .permlist svg{width:17px;height:17px;stroke:#3ECF6E;stroke-width:2.2;fill:none;stroke-linecap:round;stroke-linejoin:round;flex-shrink:0;margin-top:2px}
+#camperm .topbar{background:linear-gradient(var(--warm-paper) 58%,transparent)!important}
+#camperm .iconbtn{color:var(--ink);border-color:rgba(17,17,15,.12);background:rgba(255,254,250,.78)}
+#camperm .finehint{color:var(--muted)}
+#camperm .reviewlink{min-height:44px;color:#5e5e59;border-bottom-color:rgba(17,17,15,.18)}
 
 /* ====== EMPTY STATE (B3) ====== */
 .emptywrap{padding:40px 20px 0;text-align:center}
@@ -296,16 +300,15 @@ svg.ic{width:19px;height:19px;stroke:currentColor;stroke-width:2;fill:none;strok
 .viewport .cam{
   position:absolute;inset:0;
   background:
-    radial-gradient(420px 300px at 30% 35%, rgba(70,70,66,.55), transparent 70%),
-    radial-gradient(380px 320px at 75% 65%, rgba(48,48,44,.5), transparent 70%),
-    linear-gradient(160deg,#1B1B19 0%,#0B0B0A 60%,#050505 100%);
-  filter:saturate(.8);
+    linear-gradient(180deg,rgba(6,6,6,.22),rgba(6,6,6,.12) 45%,rgba(6,6,6,.74)),
+    url('https://images.squarespace-cdn.com/content/v1/6484538437497e658ccebff0/1768757562327-RN33JOR9JU39MCMUMYZO/22_ASA5590.jpg?format=1500w');
+  background-position:center;background-size:cover;filter:saturate(.82) contrast(1.04);
 }
-.viewport .blob{position:absolute;border-radius:50%;filter:blur(46px);opacity:.5;animation:blob 7s ease-in-out infinite alternate}
+.viewport .blob{position:absolute;border-radius:50%;filter:blur(46px);opacity:.2;animation:blob 7s ease-in-out infinite alternate}
 .viewport .blob.b1{width:220px;height:220px;background:#3A3A33;top:18%;left:8%}
 .viewport .blob.b2{width:180px;height:180px;background:#2E2E28;bottom:22%;right:10%;animation-delay:2s}
 @keyframes blob{from{transform:translate(0,0) scale(1)}to{transform:translate(26px,-18px) scale(1.12)}}
-.reticle{position:absolute;top:50%;left:50%;transform:translate(-50%,-54%);width:262px;height:262px}
+.reticle{position:absolute;top:42%;left:50%;transform:translate(-50%,-54%);width:262px;height:262px}
 .reticle i{position:absolute;width:52px;height:52px;border:0 solid var(--yellow)}
 .reticle i:nth-child(1){top:0;left:0;border-top-width:4px;border-left-width:4px;border-top-left-radius:22px}
 .reticle i:nth-child(2){top:0;right:0;border-top-width:4px;border-right-width:4px;border-top-right-radius:22px}
@@ -313,16 +316,23 @@ svg.ic{width:19px;height:19px;stroke:currentColor;stroke-width:2;fill:none;strok
 .reticle i:nth-child(4){bottom:0;right:0;border-bottom-width:4px;border-right-width:4px;border-bottom-right-radius:22px}
 .beam{position:absolute;left:10px;right:10px;top:0;height:3px;border-radius:3px;background:linear-gradient(90deg,transparent,var(--yellow),transparent);box-shadow:0 0 24px 3px rgba(255,242,4,.55);animation:beam 2.1s cubic-bezier(.45,0,.55,1) infinite}
 @keyframes beam{0%,100%{top:8px}50%{top:calc(100% - 10px)}}
-.scanlabel{position:absolute;left:0;right:0;top:calc(50% + 128px);text-align:center}
+.scanlabel{position:absolute;left:0;right:0;top:calc(42% + 128px);text-align:center}
 .scanlabel span{display:inline-flex;align-items:center;gap:8px;background:rgba(0,0,0,.55);backdrop-filter:blur(10px);border:1px solid var(--line2);padding:8px 20px;border-radius:var(--pill);font-size:12.5px;font-weight:600;letter-spacing:.06em;color:#fff}
 .scanlabel .spin{width:13px;height:13px;padding:0;border:2px solid rgba(255,242,4,.25);border-top-color:var(--yellow);border-radius:50%;background:none;animation:spin .8s linear infinite;flex-shrink:0}
 @keyframes spin{to{transform:rotate(360deg)}}
 #scan .torch{position:absolute;bottom:44px;left:50%;transform:translateX(-50%)}
+.scan-review{position:absolute;z-index:60;left:16px;right:16px;bottom:max(16px,env(safe-area-inset-bottom));padding:12px;border-radius:18px;color:#fff}
+.scan-review .review-title{display:flex;justify-content:space-between;gap:12px;align-items:baseline;margin:0 4px 9px;font-size:12px;font-weight:750}.scan-review .review-title span{color:rgba(255,255,255,.62);font-size:10.5px;font-weight:600}
+.scan-review-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:7px}.scan-review button{all:unset;box-sizing:border-box;cursor:pointer;min-height:44px;border-radius:11px;background:rgba(255,255,255,.1);border:1px solid rgba(255,255,255,.14);display:grid;place-items:center;padding:7px;text-align:center;font:700 11px/1.2 var(--sans);touch-action:manipulation}.scan-review button.primary{background:var(--yellow);border-color:var(--yellow);color:#111}
 
 /* ====== CONNECT SUCCESS ====== */
-#connected .wrap{flex:1;display:flex;flex-direction:column;padding:76px 20px max(24px, calc(env(safe-area-inset-bottom) + 12px));overflow-y:auto;scrollbar-width:none}
+#connected .connection-photo{position:absolute;inset:0 0 auto;height:42%;background:linear-gradient(180deg,rgba(6,6,6,.06),rgba(6,6,6,.54)),url('https://images.squarespace-cdn.com/content/v1/6484538437497e658ccebff0/1768757562327-RN33JOR9JU39MCMUMYZO/22_ASA5590.jpg?format=1500w') center/cover}
+#connected .connection-sheet{position:absolute;z-index:3;inset:34% 0 0;padding:32px 20px max(24px,calc(env(safe-area-inset-bottom) + 12px));border-radius:30px 30px 0 0;background:var(--warm-paper);color:var(--ink);overflow-y:auto;scrollbar-width:none}
+#connected .connection-sheet::before{content:"";position:absolute;top:10px;left:50%;width:34px;height:4px;border-radius:99px;background:#c8c7c0;transform:translateX(-50%)}
+#connected .connection-sheet::-webkit-scrollbar{display:none}
+#connected .topbar{background:linear-gradient(rgba(6,6,6,.72),transparent)}
 #connected .wrap::-webkit-scrollbar{display:none}
-#connected .wrap>*{flex-shrink:0}
+#connected .connection-sheet>*{flex-shrink:0}
 .burst{position:relative;height:0}
 .spark{position:absolute;width:7px;height:7px;border-radius:2px;background:var(--yellow);opacity:0;animation:spark .9s cubic-bezier(.2,.7,.3,1) forwards}
 @keyframes spark{0%{opacity:1;transform:translate(0,0) scale(1) rotate(0)}100%{opacity:0;transform:translate(var(--dx),var(--dy)) scale(.3) rotate(220deg)}}
@@ -363,6 +373,22 @@ svg.ic{width:19px;height:19px;stroke:currentColor;stroke-width:2;fill:none;strok
 .record svg{width:14px;height:14px;stroke:var(--yellow);stroke-width:2;fill:none;stroke-linecap:round;stroke-linejoin:round;flex-shrink:0}
 .record b{font-size:12.5px;font-weight:700;color:#fff}
 .record span{font-size:12.5px;font-weight:500;color:var(--mut)}
+#connected .concard{background:var(--surface-white);border-color:rgba(17,17,15,.08);box-shadow:0 10px 26px rgba(17,17,15,.06);padding-top:26px}
+#connected .concard::before{background:radial-gradient(320px 160px at 50% -40px,rgba(255,242,0,.28),transparent 70%)}
+#connected .concard .role,#connected .record span{color:var(--muted)}
+#connected .concard .role b,#connected .record b{color:var(--ink)}
+#connected .minipill:not(.li){color:var(--ink);border-color:rgba(17,17,15,.16)}
+#connected .minipill:not(.li) svg{stroke:var(--ink)}
+#connected .record{background:var(--warm-paper);border-color:rgba(17,17,15,.09)}
+#connected .icebreak{background:rgba(255,242,0,.2)}#connected .icebreak em{color:var(--ink)}#connected .icebreak .lbl{color:#5a5500}
+#connected .notebox textarea,#detail .notebox textarea{background:var(--surface-white);border-color:rgba(17,17,15,.12);color:var(--ink)}
+#connected .notebox textarea:focus,#detail .notebox textarea:focus{border-color:var(--ink)}
+#connected .notebox label,#detail .notebox label{color:#5e5e59}
+#connected .nchip,#detail .nchip{color:#5e5e59;border-color:rgba(17,17,15,.16)}
+#connected .nchip.on,#detail .nchip.on{color:#111;border-color:var(--yellow)}
+#connected .savenote,#detail .savenote{color:var(--muted)}
+#connected .btn-g,#detail .btn-g{background:var(--surface-white);color:var(--ink);border-color:rgba(17,17,15,.12)}
+#connected .btn-w{color:var(--ink);border-color:var(--ink)}
 
 /* ====== CONNECTIONS LIST ====== */
 #list .head{padding:64px 20px 4px}
@@ -511,6 +537,8 @@ svg.ic{width:19px;height:19px;stroke:currentColor;stroke-width:2;fill:none;strok
 /* ====== DETAIL ====== */
 #detail .wrap{flex:1;overflow-y:auto;padding:76px 20px 32px;scrollbar-width:none}
 #detail .wrap::-webkit-scrollbar{display:none}
+#detail .topbar{background:linear-gradient(var(--warm-paper) 56%,transparent)}
+#detail .iconbtn{color:var(--ink);border-color:rgba(17,17,15,.12);background:rgba(255,254,250,.78)}
 .dethead{text-align:center;padding:24px 0 8px;display:flex;flex-direction:column;align-items:center}
 .dethead .avatar{width:96px;height:96px;font-size:32px;margin:0 auto 20px;border:2px solid var(--yellow)}
 .dethead h3{font-size:28px;font-weight:800;letter-spacing:-.01em}
@@ -525,6 +553,12 @@ svg.ic{width:19px;height:19px;stroke:currentColor;stroke-width:2;fill:none;strok
 .inforow .v{font-size:15px;font-weight:600;min-width:0}
 .inforow .v small{display:block;font-size:12px;font-weight:600;color:var(--mut2);letter-spacing:0;margin-bottom:4px}
 .inforow .act{margin-left:auto;width:16px;height:16px;stroke:var(--mut2);stroke-width:2;fill:none;stroke-linecap:round;stroke-linejoin:round;flex-shrink:0}
+#detail .dethead .avatar{background:#111;color:var(--yellow)}
+#detail .dethead p{color:var(--muted)}
+#detail .met-context{font:600 14px var(--sans);color:#5e5e59;margin-top:10px}
+#detail .record{background:var(--surface-white);border-color:rgba(17,17,15,.1)}#detail .record b{color:var(--ink)}#detail .record span{color:var(--muted)}
+#detail .infocard{background:var(--surface-white);border-color:rgba(17,17,15,.08);box-shadow:0 8px 22px rgba(17,17,15,.04)}
+#detail .inforow{border-bottom-color:rgba(17,17,15,.08)}#detail .inforow.tap:active{background:#f5f4ef}#detail .inforow .v small{color:var(--muted)}
 
 /* ====== SETTINGS ====== */
 #settings .head{padding:64px 20px 8px}
@@ -724,14 +758,15 @@ svg.ic{width:19px;height:19px;stroke:currentColor;stroke-width:2;fill:none;strok
 
   <!-- ============ AUTH RETURN / CONNECTION CLAIM ============ -->
   <section class="screen" id="connecting">
-    <div class="topbar"><span style="width:44px"></span><span class="tag"><span class="dot"></span>Secure handoff</span><span style="width:44px"></span></div>
+    <div class="topbar"><span style="width:44px"></span><span class="tag"><span class="dot"></span>Connection recognized</span><span style="width:44px"></span></div>
     <div class="statewrap">
       <div class="stateicon rv"><svg viewBox="0 0 24 24"><path d="M12 3v3M12 18v3M3 12h3M18 12h3"/><circle cx="12" cy="12" r="4"/></svg></div>
-      <h2 class="display rv">Finishing your<br><span class="h-serif" style="text-transform:none;color:var(--yellow)">connection</span></h2>
-      <p class="statecopy rv">You’re signed in. We’re safely claiming the badge you scanned before authentication.</p>
-      <div class="personpeek rv"><div class="avatar">MC</div><div class="ptext"><b>Maya Chen</b><span>Saving to your people list…</span></div></div>
-      <div class="statusline rv"><span class="spin"></span>Restoring your scan and checking for duplicates</div>
-      <button class="btn btn-w btn-block rv" onclick="go('connected')">Finish connection now</button>
+      <h2 class="display rv">Saving your<br><span class="h-serif" style="text-transform:none;color:var(--yellow)">connection</span></h2>
+      <p class="statecopy rv">Maya’s badge is recognized. We’re attaching the DDX moment and checking that this connection is not already in your list.</p>
+      <div class="personpeek rv"><div class="avatar">MC</div><div class="ptext"><b>Maya Chen</b><span>Saving to your people…</span></div></div>
+      <div class="statusline rv"><span class="spin"></span>Adding Table Talks · 11:42 am</div>
+      <button class="btn btn-w btn-block rv" onclick="saveConnection('maya')">Finish connection now</button>
+      <button class="reviewlink rv" onclick="saveConnection('maya','pending')">Simulate network drop</button>
     </div>
   </section>
 
@@ -759,7 +794,7 @@ svg.ic{width:19px;height:19px;stroke:currentColor;stroke-width:2;fill:none;strok
       <p class="statecopy rv">The venue connection dropped. We kept Maya’s badge on this device and will retry when you’re back online.</p>
       <div class="personpeek rv"><div class="avatar">MC</div><div class="ptext"><b>Maya Chen</b><span>Pending sync · scanned at 11:42 am</span></div></div>
       <div class="stateactions rv">
-        <button class="btn btn-y btn-block" onclick="go('connecting')">Try again →</button>
+        <button class="btn btn-y btn-block" onclick="saveConnection('maya')">Try again →</button>
         <button class="btn btn-w btn-block" onclick="go('home')">Keep browsing</button>
       </div>
     </div>
@@ -814,22 +849,23 @@ svg.ic{width:19px;height:19px;stroke:currentColor;stroke-width:2;fill:none;strok
   </section>
 
   <!-- ============ CAMERA PRIMING (A4) ============ -->
-  <section class="screen" id="camperm">
-    <div class="topbar" style="background:#000">
+  <section class="screen utility-surface" id="camperm">
+    <div class="topbar">
       <button class="iconbtn" aria-label="Back" onclick="go('home')"><svg class="ic" viewBox="0 0 24 24"><path d="M19 12H5M12 19l-7-7 7-7"/></svg></button>
       <span></span><span style="width:44px"></span>
     </div>
     <div class="wrap">
       <div class="permicon rv"><svg viewBox="0 0 24 24"><path d="M3 8.5A2.5 2.5 0 0 1 5.5 6h1.9a1 1 0 0 0 .84-.46l.92-1.42A1 1 0 0 1 10 3.6h4a1 1 0 0 1 .84.52l.92 1.42A1 1 0 0 0 16.6 6h1.9A2.5 2.5 0 0 1 21 8.5v9a2.5 2.5 0 0 1-2.5 2.5h-13A2.5 2.5 0 0 1 3 17.5z"/><circle cx="12" cy="12.6" r="3.6"/></svg></div>
-      <h2 class="display rv" style="font-size:31px">Let's turn on<br>your camera</h2>
+      <span class="eyebrow rv">Before the scanner</span>
+      <h2 class="rv" style="font-size:31px;letter-spacing:-.04em;margin-top:8px">Use your camera to<br>read a DDX badge</h2>
       <ul class="permlist rv">
-        <li><svg viewBox="0 0 24 24"><path d="m5 13 4 4L19 7"/></svg><span>Used only to read DDX badge codes</span></li>
-        <li><svg viewBox="0 0 24 24"><path d="m5 13 4 4L19 7"/></svg><span>No photos are taken, stored or uploaded</span></li>
+        <li><svg viewBox="0 0 24 24"><path d="m5 13 4 4L19 7"/></svg><span>Used only to recognize DDX badge codes</span></li>
+        <li><svg viewBox="0 0 24 24"><path d="m5 13 4 4L19 7"/></svg><span><b>No images are saved.</b> Nothing is stored or uploaded.</span></li>
         <li><svg viewBox="0 0 24 24"><path d="m5 13 4 4L19 7"/></svg><span>You can turn it off any time in your browser</span></li>
       </ul>
-      <button class="btn btn-y btn-block rv" onclick="grantCamera()">Allow camera →</button>
-      <p class="finehint rv">Prefer not to? Your phone's own camera app can scan DDX codes too.</p>
-      <button class="reviewlink rv" onclick="go('camdenied')">Preview permission-denied recovery</button>
+      <button class="btn btn-y btn-block rv" onclick="grantCamera()">Simulate allow camera →</button>
+      <p class="finehint rv">Prototype only · this button does not request camera permission.</p>
+      <button class="reviewlink rv" onclick="completeScan('denied')">Simulate permission denied</button>
     </div>
   </section>
 
@@ -939,23 +975,35 @@ svg.ic{width:19px;height:19px;stroke:currentColor;stroke-width:2;fill:none;strok
       <div class="cam"></div>
       <div class="blob b1"></div><div class="blob b2"></div>
       <div class="reticle"><i></i><i></i><i></i><i></i><div class="beam"></div></div>
-      <div class="scanlabel"><span><span class="spin"></span>Looking for a DDX code…</span></div>
+      <div class="scanlabel"><span>Fit the QR code inside the frame</span></div>
     </div>
     <div class="topbar" style="background:linear-gradient(rgba(0,0,0,.75),transparent)">
       <button class="iconbtn" aria-label="Back" onclick="go(sponsorMode?'sponsor':'home')"><svg class="ic" viewBox="0 0 24 24"><path d="M19 12H5M12 19l-7-7 7-7"/></svg></button>
-      <span class="tag" style="background:rgba(0,0,0,.5)"><span class="dot"></span>Scanning</span>
+      <span class="tag" style="background:rgba(0,0,0,.5)"><span class="dot"></span>Simulated scanner</span>
       <button class="iconbtn" aria-label="Toggle flashlight"><svg class="ic" viewBox="0 0 24 24"><path d="M12 2v7M9 5l3-3 3 3"/><circle cx="12" cy="15" r="5"/></svg></button>
+    </div>
+    <div class="scan-review glass-nav" aria-label="Prototype scan outcomes">
+      <div class="review-title">Review controls <span>No camera or QR decoder</span></div>
+      <div class="scan-review-grid">
+        <button class="primary" onclick="completeScan()">Recognize Maya</button>
+        <button onclick="completeScan('invalid')">Invalid code</button>
+        <button onclick="completeScan('self')">Own badge</button>
+        <button onclick="completeScan('duplicate')">Duplicate</button>
+        <button onclick="completeScan('denied')">Permission off</button>
+        <button onclick="completeScan('sponsor')">Sponsor mode</button>
+      </div>
     </div>
   </section>
 
   <!-- ================= CONNECTED ================= -->
   <section class="screen" id="connected">
+    <div class="connection-photo" aria-hidden="true"></div>
     <div class="topbar">
       <button class="iconbtn" aria-label="Close" onclick="go('home')"><svg class="ic" viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12"/></svg></button>
-      <span class="eyebrow" style="margin-right:64px">Saved</span>
+      <span class="tag" style="background:rgba(0,0,0,.5)"><span class="dot"></span>Saved</span>
       <span style="width:42px"></span>
     </div>
-    <div class="wrap">
+    <div class="connection-sheet">
       <div class="burst" id="burst"></div>
       <div class="concard rv">
         <div class="stamp">Connected</div>
@@ -972,17 +1020,17 @@ svg.ic{width:19px;height:19px;stroke:currentColor;stroke-width:2;fill:none;strok
       <div class="notebox rv">
         <div class="field" style="margin:0"><label>Private note · only you see this</label>
           <div class="notechips">
-            <button class="nchip" onclick="this.classList.toggle('on')">Follow up</button>
-            <button class="nchip" onclick="this.classList.toggle('on')">Wants intro</button>
-            <button class="nchip" onclick="this.classList.toggle('on')">Hiring</button>
-            <button class="nchip" onclick="this.classList.toggle('on')">Same industry</button>
+            <button class="nchip on" data-tag-for="maya" data-tag="Follow up" aria-pressed="true" onclick="togglePersonTag('maya','Follow up',this)">Follow up</button>
+            <button class="nchip on" data-tag-for="maya" data-tag="Wants intro" aria-pressed="true" onclick="togglePersonTag('maya','Wants intro',this)">Wants intro</button>
+            <button class="nchip" data-tag-for="maya" data-tag="Hiring" aria-pressed="false" onclick="togglePersonTag('maya','Hiring',this)">Hiring</button>
+            <button class="nchip" data-tag-for="maya" data-tag="Same industry" aria-pressed="false" onclick="togglePersonTag('maya','Same industry',this)">Same industry</button>
           </div>
-          <textarea id="notefield" placeholder="Anything else worth remembering?"></textarea>
+          <textarea id="notefield" data-note-for="maya" placeholder="Anything else worth remembering?" oninput="setPersonNote('maya',this.value)">intro her to Sarah</textarea>
         </div>
         <div class="savenote"><span class="dot"></span>Saved automatically</div>
       </div>
       <div class="cta">
-        <button class="btn btn-y btn-block rv" onclick="go('scan')">Scan another →</button>
+        <button class="btn btn-y btn-block rv" onclick="go('scan')">Scan another code</button>
         <div class="ctarow rv">
           <button class="btn btn-g" onclick="toast('Saved to iPhone contacts ✓')">Save to contacts</button>
           <button class="btn btn-w" onclick="go('list')">Done</button>
@@ -1052,7 +1100,7 @@ svg.ic{width:19px;height:19px;stroke:currentColor;stroke-width:2;fill:none;strok
   </section>
 
   <!-- ================= DETAIL ================= -->
-  <section class="screen" id="detail">
+  <section class="screen utility-surface" id="detail">
     <div class="topbar">
       <button class="iconbtn" aria-label="Back to connections" onclick="go('list')"><svg class="ic" viewBox="0 0 24 24"><path d="M19 12H5M12 19l-7-7 7-7"/></svg></button>
       <span></span>
@@ -1063,7 +1111,8 @@ svg.ic{width:19px;height:19px;stroke:currentColor;stroke-width:2;fill:none;strok
         <div class="avatar">MC</div>
         <h3>Maya Chen</h3>
         <p>Head of Design · Dscout</p>
-        <div class="record"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg><b>Sept 17, 11:42 am</b><span>during Table Talks</span></div>
+        <div class="met-context">Met at Table Talks</div>
+        <div class="record"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg><b>Sept 17, 11:42 am</b><span>DDX San Diego</span></div>
       </div>
       <div class="infocard rv">
         <div class="inforow tap" onclick="copyEmail('maya@dscout.com')"><svg viewBox="0 0 24 24"><path d="M4 6h16v12H4z"/><path d="m4 7 8 6 8-6"/></svg><div class="v"><small>Email · tap to copy</small>maya@dscout.com</div><svg class="act" viewBox="0 0 24 24"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg></div>
@@ -1078,12 +1127,12 @@ svg.ic{width:19px;height:19px;stroke:currentColor;stroke-width:2;fill:none;strok
       <div class="notebox rv" style="margin-top:24px">
         <div class="field" style="margin:0"><label>Private note</label>
           <div class="notechips">
-            <button class="nchip on" onclick="this.classList.toggle('on')">Follow up</button>
-            <button class="nchip on" onclick="this.classList.toggle('on')">Wants intro</button>
-            <button class="nchip" onclick="this.classList.toggle('on')">Hiring</button>
-            <button class="nchip" onclick="this.classList.toggle('on')">Same industry</button>
+            <button class="nchip on" data-tag-for="maya" data-tag="Follow up" aria-pressed="true" onclick="togglePersonTag('maya','Follow up',this)">Follow up</button>
+            <button class="nchip on" data-tag-for="maya" data-tag="Wants intro" aria-pressed="true" onclick="togglePersonTag('maya','Wants intro',this)">Wants intro</button>
+            <button class="nchip" data-tag-for="maya" data-tag="Hiring" aria-pressed="false" onclick="togglePersonTag('maya','Hiring',this)">Hiring</button>
+            <button class="nchip" data-tag-for="maya" data-tag="Same industry" aria-pressed="false" onclick="togglePersonTag('maya','Same industry',this)">Same industry</button>
           </div>
-          <textarea>Intro her to Sarah. Loved the diary-study workflow demo.</textarea>
+          <textarea data-note-for="maya" oninput="setPersonNote('maya',this.value)">intro her to Sarah</textarea>
         </div>
         <div class="savenote"><span class="dot"></span>Saved automatically</div>
       </div>
@@ -1294,6 +1343,8 @@ const PROTOTYPE_STATE={
   linkedin:'https://linkedin.com/in/gauravi',
   conversationPrompt:'Designing for AI agents',
   cameraDecision:'prompt',
+  qrErrorMode:null,
+  syncState:'synced',
   onboarded:false,
   people:['maya','jordan','amara','dev','sofia','luis','tessa'],
   notes:{maya:'intro her to Sarah',dev:'coffee Friday',tessa:'portfolio review'},
@@ -1314,14 +1365,11 @@ function go(id){
   // restart reveal animations
   el.querySelectorAll('.rv').forEach(n=>{n.style.animation='none';n.offsetHeight;n.style.animation=''});
   clearTimeout(scanTimer);
-  if(id==='scan'){scanTimer=setTimeout(()=>{go(sponsorMode?'sponsor':'connected')},2600);}
-  if(id==='connecting'){scanTimer=setTimeout(()=>{go('connected')},2200)}
   if(id==='connected'){
     burst();
-    if(!PROTOTYPE_STATE.people.includes('maya'))PROTOTYPE_STATE.people.unshift('maya');
-    PROTOTYPE_STATE.pendingColdScan=false;
     sponsorMode=false;
   }
+  if(id==='connected'||id==='detail')syncPersonEditors('maya');
   if(id==='agenda')renderAgenda(document.getElementById('agenda-search')?.value || '');
   if(id==='list')renderPeople(document.getElementById('people-search')?.value || '');
   if(id==='settings'){
@@ -1358,7 +1406,8 @@ function verifyCode(){
     .map((input)=>input.value).join('');
   if(value!==PROTOTYPE_CODE)return toast('Enter the six-digit prototype code');
   setGuestMode(false);
-  go(PROTOTYPE_STATE.pendingColdScan?'connecting':'onboard');
+  if(PROTOTYPE_STATE.pendingColdScan)return completeScan();
+  go('onboard');
 }
 function fillCode(){
   const b=[...document.querySelectorAll('#codeboxes input')];
@@ -1375,6 +1424,55 @@ function finishOnboarding(){
 function grantCamera(){
   PROTOTYPE_STATE.cameraDecision='granted';
   go('scan');
+}
+function completeScan(result = 'person'){
+  clearTimeout(scanTimer);
+  if(result === 'invalid'){
+    PROTOTYPE_STATE.qrErrorMode = 'invalid';
+    return go('qrerror');
+  }
+  if(result === 'self'){
+    PROTOTYPE_STATE.qrErrorMode = 'self';
+    return go('qrerror');
+  }
+  if(result === 'duplicate'){
+    PROTOTYPE_STATE.qrErrorMode = 'duplicate';
+    return go('qrerror');
+  }
+  if(result === 'denied') return go('camdenied');
+  if(result === 'sponsor') return go('sponsor');
+  go('connecting');
+  scanTimer = setTimeout(() => saveConnection('maya'), 900);
+}
+function saveConnection(personId, syncState = 'synced'){
+  if(!PROTOTYPE_STATE.people.includes(personId)) PROTOTYPE_STATE.people.unshift(personId);
+  PROTOTYPE_STATE.syncState = syncState;
+  PROTOTYPE_STATE.pendingColdScan = false;
+  renderPeople();
+  go(syncState === 'pending' ? 'networkerror' : 'connected');
+}
+function setPersonNote(personId, value){
+  PROTOTYPE_STATE.notes[personId] = value;
+  document.querySelectorAll(`[data-note-for="${personId}"]`).forEach((field) => {
+    if(field.value !== value) field.value = value;
+  });
+}
+function togglePersonTag(personId, tag, button){
+  const current = new Set(PROTOTYPE_STATE.tags[personId] || []);
+  current.has(tag) ? current.delete(tag) : current.add(tag);
+  PROTOTYPE_STATE.tags[personId] = [...current];
+  button.setAttribute('aria-pressed', String(current.has(tag)));
+  button.classList.toggle('on', current.has(tag));
+}
+function syncPersonEditors(personId){
+  const note=PROTOTYPE_STATE.notes[personId] || '';
+  document.querySelectorAll(`[data-note-for="${personId}"]`).forEach((field)=>{field.value=note});
+  const tags=new Set(PROTOTYPE_STATE.tags[personId] || []);
+  document.querySelectorAll(`[data-tag-for="${personId}"]`).forEach((button)=>{
+    const selected=tags.has(button.dataset.tag);
+    button.setAttribute('aria-pressed',String(selected));
+    button.classList.toggle('on',selected);
+  });
 }
 function startSponsorScan(){
   sponsorMode=true;

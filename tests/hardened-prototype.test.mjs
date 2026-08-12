@@ -120,6 +120,25 @@ test('builds the utility hub and four-place navigation', () => {
   assert.match(html, /aria-label="Open profile"/);
 });
 
+test('implements the natural attendee connection journey', () => {
+  const html = readPrototype();
+  assert.match(screen(html, 'camperm'), /No images are saved/i);
+  assert.match(screen(html, 'scan'), /Fit the QR code inside the frame/i);
+  assert.match(screen(html, 'connecting'), /Saving to your people/i);
+  assert.match(screen(html, 'connected'), /Scan another code/);
+  assert.match(screen(html, 'detail'), /Met at Table Talks/);
+  assert.match(html, /function completeScan\(result = 'person'\)/);
+  assert.match(html, /function saveConnection\(personId, syncState = 'synced'\)/);
+  assert.match(html, /if\(PROTOTYPE_STATE\.pendingColdScan\)return completeScan\(\)/);
+  assert.match(screen(html, 'networkerror'), /onclick="saveConnection\('maya'\)">Try again/);
+});
+
+test('keeps saved contact actions legible on the warm sheet', () => {
+  const html = readPrototype();
+  assert.match(html, /#connected \.minipill:not\(\.li\)\{[^}]*color:var\(--ink\)/);
+  assert.match(html, /#connected \.minipill:not\(\.li\) svg\{[^}]*stroke:var\(--ink\)/);
+});
+
 test('uses semantic controls for event utilities and the interactive Maya row', () => {
   const html = readPrototype();
   const event = screen(html, 'event');
