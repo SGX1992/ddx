@@ -574,6 +574,50 @@ svg.ic{width:19px;height:19px;stroke:currentColor;stroke-width:2;fill:none;strok
 .actiondock{position:absolute;left:0;right:0;bottom:0;z-index:95;padding:16px 20px max(22px,calc(env(safe-area-inset-bottom) + 14px));background:linear-gradient(transparent,#000 24%,#000)}
 .actiondock .btn{box-shadow:0 10px 36px rgba(0,0,0,.5)}
 @media (prefers-reduced-motion: reduce){.statusline .spin{animation:none !important}}
+
+/* ====== EVENT LENS: ARRIVAL + IDENTITY ====== */
+.entry-event{background:var(--event-black);color:#fff}
+.entry-utility{background:var(--warm-paper);color:var(--ink)}
+.entry-event .topbar{background:linear-gradient(#060606 48%,transparent)}
+.entry-utility .topbar{background:linear-gradient(var(--warm-paper) 56%,transparent)}
+.entry-utility .iconbtn{color:var(--ink);border-color:rgba(17,17,15,.12);background:rgba(255,254,250,.75)}
+.entry-utility .eyebrow{color:#5c5c56;font-size:11px;letter-spacing:.13em;text-transform:uppercase}
+.entry-event .eyebrow{font-size:11px;letter-spacing:.13em;text-transform:uppercase}
+.entry-title{font-size:42px;line-height:.94;letter-spacing:-.06em;margin:12px 0 0}
+.entry-title em{display:block;font-family:var(--serif);font-weight:500;font-style:italic;color:var(--yellow);text-transform:none}
+.entry-copy{font-size:14px;line-height:1.55;margin-top:14px;max-width:330px;color:rgba(255,255,255,.7)}
+.entry-utility .entry-copy{color:var(--muted)}
+.entry-stage{min-height:100%;padding:110px 20px 32px;display:flex;flex-direction:column}
+.entry-stage.center{text-align:center;align-items:center;justify-content:center;padding-top:96px}
+.primary-action{all:unset;box-sizing:border-box;cursor:pointer;min-height:54px;width:100%;border-radius:16px;background:var(--yellow);color:#111;text-align:center;display:grid;place-items:center;font:760 16px var(--sans);margin-top:24px;touch-action:manipulation}
+.primary-action:active{transform:scale(.98)}
+.secondary-action{all:unset;box-sizing:border-box;cursor:pointer;color:inherit;text-align:center;font:650 13px var(--sans);padding:12px;touch-action:manipulation}
+.entry-event .secondary-action{color:rgba(255,255,255,.7)}
+.entry-utility .secondary-action{color:#5e5e59}
+.entry-field{margin-top:28px}
+.entry-field label{display:block;color:rgba(255,255,255,.68);font-size:13px;font-weight:650;margin-bottom:8px}
+.entry-event .input{background:#191917;border-color:#33332f}
+.entry-utility .input{background:var(--surface-white);border-color:rgba(17,17,15,.12);color:var(--ink);box-shadow:0 1px 1px rgba(17,17,15,.03)}
+.entry-utility .input::placeholder{color:#95958f}
+.entry-event-badge{margin-top:auto;padding:18px;border:1px solid rgba(255,242,0,.28);border-radius:18px;background:linear-gradient(135deg,rgba(255,242,0,.2),rgba(255,242,0,.05));color:#fff}
+.entry-event-badge b{display:block;font-size:15px}.entry-event-badge span{display:block;font:italic 16px var(--serif);color:var(--yellow);margin-top:2px}
+.entry-photo{position:absolute;inset:0 0 auto;height:47%;background-image:linear-gradient(180deg,rgba(6,6,6,.06),rgba(6,6,6,.74)),url('https://images.squarespace-cdn.com/content/v1/6484538437497e658ccebff0/1768757562327-RN33JOR9JU39MCMUMYZO/22_ASA5590.jpg?format=1500w');background-position:center;background-size:cover}
+.entry-photo-copy{position:absolute;z-index:2;left:20px;right:20px;top:124px}.entry-photo-copy .entry-title{color:#fff}.entry-photo-copy .entry-copy{max-width:260px}
+.warm-sheet{position:absolute;z-index:3;left:0;right:0;top:40%;bottom:0;padding:28px 20px 32px;border-radius:30px 30px 0 0;background:var(--warm-paper);color:var(--ink)}
+.warm-sheet::before{content:"";position:absolute;top:10px;left:50%;width:34px;height:4px;border-radius:99px;background:#c8c7c0;transform:translateX(-50%)}
+.warm-sheet .secondary-action{color:#5e5e59}
+.identity-line{display:flex;align-items:center;gap:12px}.identity-line .avatar{width:46px;height:46px;background:#111;color:var(--yellow);border:0}.identity-line b{display:block;font-size:16px;letter-spacing:-.02em}.identity-line span{display:block;margin-top:2px;color:var(--muted);font-size:12px}
+.retention-note{margin-top:16px;padding:13px 14px;border-radius:14px;background:var(--surface-white);font-size:13px;line-height:1.45;color:#5c5c56}.retention-note b{display:block;color:var(--ink);font-size:13px}
+.entry-utility .codeboxes input{background:var(--surface-white);border-color:rgba(17,17,15,.16);color:var(--ink)}
+.entry-utility .codeboxes input:focus{border-color:var(--ink);background:#fff}
+.entry-utility .mailrow{background:var(--surface-white);border-color:rgba(17,17,15,.1);color:var(--muted)}
+.entry-utility .mailrow b{color:var(--ink)}
+.entry-utility .resend,.entry-utility .resend button{color:#5e5e59}
+.entry-symbol{width:64px;height:64px;border-radius:20px;background:var(--surface-white);display:grid;place-items:center;font-size:25px;box-shadow:0 8px 22px rgba(17,17,15,.08);margin-bottom:18px}
+.identity-card{margin-top:22px;padding:15px;border-radius:18px;background:var(--surface-white);box-shadow:0 8px 24px rgba(17,17,15,.05)}
+.optional-group{margin-top:18px;border-radius:18px;overflow:hidden;background:var(--surface-white);box-shadow:0 6px 18px rgba(17,17,15,.045)}
+.optional-row{min-height:65px;padding:12px 14px;display:flex;align-items:center;gap:12px;border-bottom:1px solid rgba(17,17,15,.08)}
+.optional-row:last-child{border-bottom:0}.optional-icon{width:34px;height:34px;border-radius:11px;background:#111;color:var(--yellow);display:grid;place-items:center;flex:0 0 auto;font-weight:800}.optional-row b{display:block;font-size:14px}.optional-row span{display:block;color:var(--muted);font-size:12px;line-height:1.35;margin-top:2px}
 </style>
 </head>
 <body>
@@ -581,39 +625,36 @@ svg.ic{width:19px;height:19px;stroke:currentColor;stroke-width:2;fill:none;strok
   <div class="phone"><div class="app" id="app">
 
   <!-- ================= SIGN IN ================= -->
-  <section class="screen on" id="signin">
-    <div class="scroll" style="display:flex;flex-direction:column">
-      <div class="hero">
-        <div class="bigchev"><span></span><span></span></div>
-        <div class="wordmark rv"><div class="c"><span></span><span></span><span></span></div><b>DDX</b></div>
-        <h2 class="display rv">Collect<br>the room<span class="yr">.</span><span class="serifline">San Diego ’26</span></h2>
-        <p class="sub rv">Scan a badge, keep the person. Every conversation you have at DDX, saved with one camera flick.</p>
-        <div class="rv" style="margin-top:20px"><span class="tag"><span class="dot"></span>Sept 17 · UCSD Park &amp; Market</span></div>
+  <section class="screen on entry-event" id="signin">
+    <div class="topbar"><div class="wordmark"><div class="c"><span></span><span></span><span></span></div><b>DDX</b></div><span class="tag">San Diego ’26</span></div>
+    <div class="scroll"><div class="entry-stage">
+      <span class="eyebrow rv">DDX Connect</span>
+      <h2 class="entry-title rv">Collect<br>the room.<em>San Diego ’26</em></h2>
+      <p class="entry-copy rv">Enter the email on your DDX registration to make your badge and keep every conversation in one place.</p>
+      <div class="entry-field rv">
+        <label for="email">Registration email</label>
+        <input class="input" type="email" id="email" placeholder="you@studio.com" value="">
       </div>
-      <div class="form">
-        <div class="field rv">
-          <label>Your Luma registration email</label>
-          <input class="input" type="email" id="email" placeholder="you@studio.com" value="">
-        </div>
-        <button class="btn btn-y btn-block rv" onclick="sendLink()">Email me a code →</button>
-        <p class="finehint rv">We’ll send a 6-digit code and a sign-in link. No password needed.<br>
-          <a href="#" onclick="go('notfound');return false" style="color:#fff;text-decoration:underline;text-underline-offset:3px">Ticket booked under someone else's name?</a>
-        </p>
-        <button class="reviewlink rv" onclick="beginColdFlow()">Review hardened states <span aria-hidden="true">→</span></button>
-      </div>
-    </div>
+      <button class="primary-action rv" onclick="sendCode()">Continue</button>
+      <button class="secondary-action rv" onclick="go('notfound')">Ticket booked under someone else’s name?</button>
+      <p class="finehint rv">Email me a code — we’ll send a 6-digit code and a sign-in link. No password needed.</p>
+      <button class="reviewlink rv" onclick="beginColdFlow()">Review hardened states <span aria-hidden="true">→</span></button>
+      <div class="entry-event-badge rv"><b>DDX San Diego · Sept 17</b><span>The Inflection Point</span></div>
+    </div></div>
   </section>
 
   <!-- ================= MAGIC LINK SENT ================= -->
-  <section class="screen" id="sent">
-    <div class="topbar" style="background:#000">
+  <section class="screen entry-utility" id="sent">
+    <div class="topbar">
       <button class="iconbtn" aria-label="Back" onclick="go('signin')"><svg class="ic" viewBox="0 0 24 24"><path d="M19 12H5M12 19l-7-7 7-7"/></svg></button>
       <span></span><span style="width:44px"></span>
     </div>
-    <div class="scroll"><div class="safe" style="padding-top:120px">
-      <h2 class="display rv" style="font-size:34px">Enter your<br><span class="h-serif" style="text-transform:none;color:var(--yellow)">code</span></h2>
-      <p class="rv" style="color:var(--mut);font-size:14.5px;line-height:1.6;margin:16px 0 16px">We just emailed a 6-digit code to</p>
-      <div class="rv" style="margin-bottom:24px">
+    <div class="scroll"><div class="entry-stage center">
+      <div class="entry-symbol rv">✦</div>
+      <span class="eyebrow rv">Check your email</span>
+      <h2 class="entry-title rv">Enter your<em>code</em></h2>
+      <p class="entry-copy rv">We sent a six-digit code to</p>
+      <div class="rv" style="margin:14px 0 24px">
         <span class="mailrow"><b id="sentmail">you@studio.com</b><button onclick="go('signin')">Change</button></span>
       </div>
       <div class="codeboxes rv" id="codeboxes">
@@ -624,56 +665,42 @@ svg.ic{width:19px;height:19px;stroke:currentColor;stroke-width:2;fill:none;strok
         <input type="text" inputmode="numeric" maxlength="1" aria-label="Digit 5">
         <input type="text" inputmode="numeric" maxlength="1" aria-label="Digit 6">
       </div>
-      <p class="resend rv">Didn't get it? <button onclick="toast('Code re-sent ✓')">Resend</button> · or tap the link in the email</p>
-      <div class="rv" style="margin-top:32px">
-        <button class="btn btn-w btn-block" onclick="fillCode()">Autofill the code <span style="opacity:.55;font-weight:500">(demo)</span></button>
-      </div>
+      <button class="primary-action rv" onclick="verifyCode()">Verify code</button>
+      <p class="resend rv">Didn't get it? <button onclick="sendCode()">Resend</button></p>
     </div></div>
   </section>
 
   <!-- ============ NOT ON GUEST LIST (multi-ticket safety net) ============ -->
-  <section class="screen" id="notfound">
+  <section class="screen entry-utility" id="notfound">
     <div class="topbar">
       <button class="iconbtn" aria-label="Back" onclick="go('signin')"><svg class="ic" viewBox="0 0 24 24"><path d="M19 12H5M12 19l-7-7 7-7"/></svg></button>
       <span></span><span style="width:44px"></span>
     </div>
-    <div class="scroll"><div class="safe" style="padding-top:128px">
-      <div class="rv" style="width:64px;height:64px;border-radius:var(--r2);background:rgba(255,242,4,.1);display:flex;align-items:center;justify-content:center;margin-bottom:24px">
-        <svg style="width:28px;height:28px;stroke:var(--yellow);stroke-width:1.8;fill:none;stroke-linecap:round;stroke-linejoin:round" viewBox="0 0 24 24"><path d="M12 9v4M12 17v.01"/><path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/></svg>
-      </div>
-      <h2 class="display rv" style="font-size:32px">Not on the<br>guest list <span class="h-serif" style="text-transform:none;color:var(--yellow)">yet</span></h2>
-      <p class="rv" style="color:var(--mut);font-size:14.5px;line-height:1.6;margin-top:16px">
-        This usually means your ticket was booked under someone else's email — a team or group purchase. No problem: build your profile here and you'll get your own QR straight away.
-      </p>
-      <div class="rv" style="margin-top:28px;display:flex;flex-direction:column;gap:12px">
-        <button class="btn btn-y btn-block" onclick="setGuestMode(true);go('onboard')">Build my profile →</button>
-        <button class="btn btn-w btn-block" onclick="go('signin')">Try a different email</button>
-      </div>
-      <p class="finehint rv" style="margin-top:20px">At the event? The check-in desk can add you to the list in a few seconds.</p>
+    <div class="scroll"><div class="entry-stage center">
+      <div class="entry-symbol rv">⌕</div>
+      <span class="eyebrow rv">Registration check</span>
+      <h2 class="entry-title rv">Not on the<br><em>guest list yet</em></h2>
+      <p class="entry-copy rv">Try the email used for your DDX ticket, or ask the welcome desk for help.</p>
+      <div class="retention-note rv"><b>Nothing was lost</b>Your pending connection will still be here when you return.</div>
+      <button class="primary-action rv" onclick="go('signin')">Try another email</button>
+      <p class="finehint rv">At the event? The welcome desk can add you to the list.</p>
     </div></div>
   </section>
 
   <!-- ============ COLD QR HANDOFF ============ -->
-  <section class="screen" id="qrteaser">
-    <div class="topbar">
-      <button class="iconbtn" aria-label="Back" onclick="pendingColdScan=false;go('signin')"><svg class="ic" viewBox="0 0 24 24"><path d="M19 12H5M12 19l-7-7 7-7"/></svg></button>
-      <span class="tag"><span class="dot"></span>DDX connection</span><span style="width:44px"></span>
+  <section class="screen entry-event" id="qrteaser">
+    <div class="entry-photo"></div>
+    <div class="topbar"><button class="iconbtn" aria-label="Back" onclick="go('signin')"><svg class="ic" viewBox="0 0 24 24"><path d="M19 12H5M12 19l-7-7 7-7"/></svg></button><span class="tag">You just scanned</span><span style="width:44px"></span></div>
+    <div class="entry-photo-copy">
+      <span class="eyebrow rv">DDX San Diego · Table Talks</span>
+      <h2 class="entry-title rv">You met<br><em>Maya.</em></h2>
+      <p class="entry-copy rv">Save this connection in under a minute.</p>
     </div>
-    <div class="statewrap">
-      <span class="eyebrow rv">Badge found</span>
-      <h2 class="display rv" style="margin-top:8px">You met<br><span class="h-serif" style="text-transform:none;color:var(--yellow)">Maya</span></h2>
-      <p class="statecopy rv">You’re one quick sign-in away from adding Maya to your DDX people list. The connection will finish automatically when you return.</p>
-      <div class="personpeek rv">
-        <div class="avatar">MC</div><div class="ptext"><b>Maya Chen</b><span>Head of Design · Dscout<br>DDX San Diego ’26</span></div>
-      </div>
-      <button class="btn btn-y btn-block rv" onclick="continueColdFlow()">Sign in to save this connection →</button>
-      <div class="stategrid rv" aria-label="Prototype recovery-state shortcuts">
-        <button onclick="go('autherror')">Expired code</button>
-        <button onclick="go('networkerror')">Offline save</button>
-        <button onclick="go('qrerror')">QR exceptions</button>
-        <button onclick="go('camdenied')">Camera denied</button>
-        <button onclick="go('sponsor')" style="grid-column:1/-1">Sponsor rapid capture</button>
-      </div>
+    <div class="warm-sheet">
+      <div class="identity-line rv"><div class="avatar">MC</div><div><b>Maya Chen</b><span>Head of Design · Dscout</span></div></div>
+      <div class="retention-note rv"><b>Your scan is held safely</b>Continue and we’ll finish saving Maya after verification.</div>
+      <button class="primary-action rv" onclick="continueColdFlow()">Continue to save</button>
+      <button class="secondary-action rv" onclick="go('signin')">Sign in to save this connection</button>
     </div>
   </section>
 
@@ -697,6 +724,7 @@ svg.ic{width:19px;height:19px;stroke:currentColor;stroke-width:2;fill:none;strok
       <div class="stateicon rv"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v6M12 17v.01"/></svg></div>
       <h2 class="display rv">That code<br><span class="h-serif" style="text-transform:none;color:var(--yellow)">expired</span></h2>
       <p class="statecopy rv">Codes are short-lived for your security. Maya’s badge is still waiting, so you won’t need to scan again.</p>
+      <div class="retention-note rv"><b>Your pending scan is safe</b>We’ll finish saving it after verification.</div>
       <div class="stateactions rv">
         <button class="btn btn-y btn-block" onclick="resendColdCode()">Send a new code →</button>
         <button class="btn btn-w btn-block" onclick="go('qrteaser')">Back to badge</button>
@@ -752,28 +780,18 @@ svg.ic{width:19px;height:19px;stroke:currentColor;stroke-width:2;fill:none;strok
   </section>
 
   <!-- ================= ONBOARDING ================= -->
-  <section class="screen" id="onboard">
-    <div class="scroll"><div class="safe">
-      <span class="eyebrow rv">Almost in</span>
-      <h2 class="display rv" style="margin-top:8px">This is your<br><span class="h-serif" style="text-transform:none;color:var(--yellow)">badge</span></h2>
-      <div class="rv"><span class="lumatag" id="verifytag">✓ Found on the Luma guest list</span></div>
-      <p class="rv" style="color:var(--mut);font-size:14.5px;line-height:1.6;margin:-10px 0 24px">
-        Hi <b style="color:#fff">Gauravi</b> — we've got your name and email from your ticket. Just one thing left.
-      </p>
-      <div class="rv">
-        <div class="field">
-          <label>What do you do? <span style="color:var(--mut2);font-weight:500">· shows when someone scans you</span></label>
-          <input class="input" value="" placeholder="e.g. Product Designer at Acme" autocomplete="organization-title">
-        </div>
+  <section class="screen entry-utility" id="onboard">
+    <div class="scroll"><div class="entry-stage">
+      <span class="eyebrow rv">Found on the guest list</span>
+      <h2 class="entry-title rv">This is your<em>badge</em></h2>
+      <div class="identity-card rv"><div class="identity-line"><div class="avatar">GL</div><div><b>Gauravi Linjara</b><span>Product Designer</span></div></div></div>
+      <p class="entry-copy rv">What do you do? These details are optional and help new connections find a useful place to begin.</p>
+      <div class="optional-group rv">
+        <div class="optional-row"><div class="optional-icon">in</div><div><b>Add LinkedIn</b><span>Optional · helps people find you</span></div></div>
+        <div class="optional-row"><div class="optional-icon">✦</div><div><b>Conversation prompt</b><span>Designing for AI agents</span></div></div>
       </div>
-      <div class="switchrow rv">
-        <div class="t"><b>Share my email</b><span>People you connect with can see your email for follow-ups.</span></div>
-        <div class="switch on" onclick="this.classList.toggle('on')"></div>
-      </div>
-      <div class="rv" style="margin-top:24px">
-        <button class="btn btn-y btn-block" onclick="firstRun=true;go('home')">Show me my badge →</button>
-      </div>
-      <p class="finehint rv">You can add your LinkedIn, phone and photo later — we'll remind you.</p>
+      <button class="primary-action rv" onclick="finishOnboarding()">Create my badge</button>
+      <p class="finehint rv">You can change these details later.</p>
     </div></div>
   </section>
 
@@ -1216,7 +1234,8 @@ function setGuestMode(on){
   else{t.textContent='✓ Found on the Luma guest list';t.classList.remove('warn')}
 }
 let scanTimer=null;
-let pendingColdScan=false;
+const PROTOTYPE_CODE = '481902';
+const PROTOTYPE_STATE={pendingColdScan:false};
 let sponsorMode=false;
 // screens ordered by depth so transitions know which direction to move
 const DEPTH={signin:0,qrteaser:1,sent:1,notfound:1,autherror:2,onboard:2,connecting:3,networkerror:3,qrerror:4,camdenied:4,home:3,event:3,list:3,settings:3,agenda:4,camperm:4,scan:5,connected:6,sponsor:6,detail:4};
@@ -1233,7 +1252,7 @@ function go(id){
   clearTimeout(scanTimer);
   if(id==='scan'){scanTimer=setTimeout(()=>{go(sponsorMode?'sponsor':'connected')},2600);}
   if(id==='connecting'){scanTimer=setTimeout(()=>{go('connected')},2200)}
-  if(id==='connected'){burst();hasScanned=true;firstRun=false;pendingColdScan=false;sponsorMode=false}
+  if(id==='connected'){burst();hasScanned=true;firstRun=false;PROTOTYPE_STATE.pendingColdScan=false;sponsorMode=false}
   if(id==='agenda'){renderAgenda()}
   if(id==='home'){
     // first run: coach the one action that matters. After a scan: nudge for profile depth.
@@ -1250,7 +1269,7 @@ function go(id){
     document.querySelector('#list .pagehead .sub').innerHTML=isEmpty?'Nothing collected yet':'<b style="color:#fff">7</b> collected at DDX San Diego';
   }
 }
-function sendLink(){
+function sendCode(){
   const v=document.getElementById('email').value||'you@studio.com';
   document.getElementById('sentmail').textContent=v;
   setGuestMode(false);
@@ -1260,30 +1279,35 @@ function sendLink(){
 /* ---------- onboarding & first-run helpers ---------- */
 let firstRun=false, hasScanned=false;
 function beginColdFlow(){
-  pendingColdScan=true;
+  PROTOTYPE_STATE.pendingColdScan=true;
   go('qrteaser');
 }
 function continueColdFlow(){
-  pendingColdScan=true;
+  PROTOTYPE_STATE.pendingColdScan=true;
   go('signin');
   setTimeout(()=>document.getElementById('email').focus(),380);
 }
 function resendColdCode(){
-  pendingColdScan=true;
-  const v=document.getElementById('email').value||'you@studio.com';
-  document.getElementById('sentmail').textContent=v;
-  go('sent');
+  PROTOTYPE_STATE.pendingColdScan=true;
+  sendCode();
   toast('A fresh code is on the way ✓');
 }
-function afterVerify(){
+function verifyCode(){
+  const value=[...document.querySelectorAll('#codeboxes input')]
+    .map((input)=>input.value).join('');
+  if(value!==PROTOTYPE_CODE)return toast('Enter the six-digit prototype code');
   setGuestMode(false);
-  go(pendingColdScan?'connecting':'onboard');
+  go(PROTOTYPE_STATE.pendingColdScan?'connecting':'onboard');
 }
 function fillCode(){
   const b=[...document.querySelectorAll('#codeboxes input')];
-  const code='481902';
-  b.forEach((el,i)=>{setTimeout(()=>{el.value=code[i];el.classList.add('filled');
-    if(i===5){setTimeout(afterVerify,420)}},i*70)});
+  b.forEach((el,i)=>{setTimeout(()=>{el.value=PROTOTYPE_CODE[i];el.classList.add('filled');
+    if(i===5){setTimeout(verifyCode,420)}},i*70)});
+}
+function finishOnboarding(){
+  PROTOTYPE_STATE.pendingColdScan=false;
+  firstRun=true;
+  go('home');
 }
 function startSponsorScan(){
   sponsorMode=true;
@@ -1354,7 +1378,7 @@ function burst(){
       el.value=el.value.replace(/\D/g,'').slice(0,1);
       el.classList.toggle('filled',!!el.value);
       if(el.value&&i<5)b[i+1].focus();
-      if(b.every(x=>x.value)){setTimeout(afterVerify,300)}
+      if(b.every(x=>x.value)){setTimeout(verifyCode,300)}
     });
     el.addEventListener('keydown',e=>{
       if(e.key==='Backspace'&&!el.value&&i>0){b[i-1].focus();b[i-1].value='';b[i-1].classList.remove('filled')}
@@ -1363,7 +1387,7 @@ function burst(){
       const t=(e.clipboardData||window.clipboardData).getData('text').replace(/\D/g,'').slice(0,6);
       if(!t)return; e.preventDefault();
       t.split('').forEach((c,j)=>{if(b[j]){b[j].value=c;b[j].classList.add('filled')}});
-      if(t.length===6)setTimeout(afterVerify,300);
+      if(t.length===6)setTimeout(verifyCode,300);
       else b[Math.min(t.length,5)].focus();
     });
   });
@@ -1375,7 +1399,7 @@ function openHashScreen(){
   const target=document.getElementById(id);
   if(!target||!target.classList.contains('screen'))return;
   sponsorMode=id==='sponsor';
-  pendingColdScan=['qrteaser','connecting','autherror','networkerror'].includes(id);
+  PROTOTYPE_STATE.pendingColdScan=['qrteaser','connecting','autherror','networkerror'].includes(id);
   go(id);
 }
 window.addEventListener('hashchange',openHashScreen);

@@ -80,6 +80,20 @@ test('includes the cold-scan handoff and recovery screens', () => {
   assert.match(html, /Review hardened states/);
 });
 
+test('preserves a cold-scanned connection through authentication', () => {
+  const html = readPrototype();
+  assert.match(screen(html, 'qrteaser'), /You met[\s\S]*Maya/);
+  assert.match(screen(html, 'qrteaser'), /scan is held safely/i);
+  assert.match(screen(html, 'notfound'), /Nothing was lost/i);
+  assert.match(screen(html, 'autherror'), /pending scan is safe/i);
+  assert.match(html, /pendingColdScan:\s*false/);
+});
+
+test('uses the deterministic verification code', () => {
+  const html = readPrototype();
+  assert.match(html, /const PROTOTYPE_CODE = '481902'/);
+});
+
 test('includes a sponsor rapid-capture mode', () => {
   const html = readPrototype();
   const sponsor = screen(html, 'sponsor');
