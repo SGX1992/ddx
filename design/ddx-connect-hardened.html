@@ -1,0 +1,1380 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<meta name="theme-color" content="#000000">
+<title>DDX Connect — Hardened Prototype</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Archivo:ital,wght@0,400;0,500;0,600;0,700;0,800;0,900;1,400&family=Playfair+Display:ital,wght@1,500;1,600;1,700&display=swap" rel="stylesheet">
+<style>
+:root{
+  --yellow:#FFF204;
+  --black:#000000;
+  --ink:#0A0A0A;
+  --card:#121212;
+  --card2:#181818;
+  --line:rgba(255,255,255,.08);
+  --line2:rgba(255,255,255,.14);
+  --mut:rgba(255,255,255,.55);
+  --mut2:rgba(255,255,255,.52);
+  --tab-clearance:112px;
+  --sans:'Archivo','Helvetica Neue',Arial,sans-serif;
+  --serif:'Playfair Display',Georgia,serif;
+  --pill:300px;
+  /* one radius scale, four steps */
+  --r1:12px;   /* chips, tiles, small controls */
+  --r2:16px;   /* cards, inputs */
+  --r3:22px;   /* hero surfaces: badge, connect card */
+}
+*{margin:0;padding:0;box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+[hidden]{display:none !important}
+html,body{height:100%}
+body{
+  background:#0C0C0C;
+  font-family:var(--sans);
+  color:#fff;
+  -webkit-font-smoothing:antialiased;
+  overflow:hidden;
+}
+/* ============ DESKTOP STAGE / PHONE FRAME ============ */
+.stage{
+  height:100dvh;display:flex;align-items:center;justify-content:center;gap:48px;
+  background:
+    radial-gradient(1200px 600px at 80% -10%, rgba(255,242,4,.05), transparent 60%),
+    radial-gradient(900px 500px at 10% 110%, rgba(255,242,4,.04), transparent 60%),
+    #0C0C0C;
+}
+.stage::before{
+  content:"";position:fixed;inset:0;pointer-events:none;opacity:.5;
+  background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='140' height='140'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2'/%3E%3CfeColorMatrix values='0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 0 0 0 0.035 0'/%3E%3C/filter%3E%3Crect width='140' height='140' filter='url(%23n)'/%3E%3C/svg%3E");
+}
+.phone{
+  width:100%;max-width:430px;height:100dvh;background:var(--black);
+  overflow:hidden;position:relative;flex-shrink:0;
+  box-shadow:0 0 0 1px #222,0 0 120px -30px rgba(255,242,4,.14);
+}
+@media(max-width:479px){
+  .stage{display:block;background:#000}
+  .phone{max-width:none;box-shadow:none}
+}
+/* ============ APP ============ */
+.app{position:absolute;inset:0;background:var(--black)}
+.btn,.iconbtn,.person,.inforow.tap,.switch,.walletbtn,.minipill,.countpill,.side .screens button{touch-action:manipulation}
+button:focus-visible,.switch:focus-visible,.person:focus-visible,.inforow.tap:focus-visible{outline:2px solid var(--yellow);outline-offset:3px}
+.input:focus-visible,textarea:focus-visible{outline:none}
+.topbar{padding-top:max(56px, calc(env(safe-area-inset-top) + 20px))}
+@media (prefers-reduced-motion: reduce){
+  .screen.on{animation:none}
+  .rv,.screen.on .rv{animation:none !important;opacity:1 !important;transform:none !important}
+  .beam,.pulse-ring i,.blob,.spark{animation:none !important;display:none}
+  .btn:active,.iconbtn:active,.person:active,.inforow.tap:active,.walletbtn:active{transform:none}
+  .toast{transition:opacity .2s}
+}
+@media (prefers-reduced-transparency: reduce){
+  .iconbtn{background:#000;backdrop-filter:none}
+  .scanlabel span{background:#000;backdrop-filter:none}
+}
+.screen{position:absolute;inset:0;display:none;flex-direction:column;overflow:hidden}
+/* Screen transitions: forward pushes in from the right, back returns from the left.
+   Spatial consistency — you always know which way you moved. */
+.screen.on{display:flex;animation:pushIn .38s cubic-bezier(.32,.72,.28,1)}
+.screen.on.back{animation:popIn .34s cubic-bezier(.32,.72,.28,1)}
+@keyframes pushIn{from{opacity:0;transform:translateX(20px) scale(.995)}to{opacity:1;transform:none}}
+@keyframes popIn{from{opacity:0;transform:translateX(-16px) scale(.995)}to{opacity:1;transform:none}}
+/* staggered list entrance */
+.screen.on .person{opacity:0;animation:rowin .42s cubic-bezier(.22,.68,.32,1) forwards}
+.screen.on .person:nth-child(2){animation-delay:.03s}.screen.on .person:nth-child(3){animation-delay:.06s}
+.screen.on .person:nth-child(4){animation-delay:.09s}.screen.on .person:nth-child(5){animation-delay:.12s}
+.screen.on .person:nth-child(6){animation-delay:.15s}.screen.on .person:nth-child(7){animation-delay:.18s}
+.screen.on .person:nth-child(8){animation-delay:.21s}
+@keyframes rowin{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
+@media (prefers-reduced-motion: reduce){
+  .screen.on,.screen.on.back{animation:fadeonly .2s ease}
+  .screen.on .person{animation:none;opacity:1}
+}
+@keyframes fadeonly{from{opacity:0}to{opacity:1}}
+.scroll{flex:1;overflow-y:auto;overscroll-behavior:contain;scrollbar-width:none}
+.scroll::-webkit-scrollbar{display:none}
+.safe{padding:64px 20px 28px}
+/* wordmark */
+.wordmark{display:inline-flex;align-items:center;gap:8px}
+.wordmark .c{display:flex;gap:4px}
+.wordmark .c span{width:0;height:0;border-top:8px solid transparent;border-bottom:8px solid transparent;border-left:11px solid #fff}
+.wordmark .c span:last-child{border-left-color:var(--yellow)}
+.wordmark b{font-weight:800;font-size:17px;letter-spacing:.14em}
+/* type helpers */
+.eyebrow{font-size:14px;font-weight:700;letter-spacing:-.01em;text-transform:none;color:var(--yellow)}
+.h-serif{font-family:var(--serif);font-style:italic;font-weight:600}
+.display{font-weight:700;text-transform:uppercase;letter-spacing:-.02em;line-height:1.02}
+/* one in-app header system (large title). Editorial display type is reserved
+   for the entry funnel — sign-in, magic link, onboarding — where it's a brand moment. */
+.pagehead{display:flex;align-items:flex-end;justify-content:space-between;gap:16px;padding:64px 20px 2px}
+.pagehead h2{font-size:27px;font-weight:800;letter-spacing:-.03em;line-height:1.08}
+.pagehead h2 em{font-family:var(--serif);font-style:italic;font-weight:600;letter-spacing:-.01em;color:var(--yellow)}
+.pagehead .sub{display:block;font-size:13px;color:var(--mut);margin-top:4px;font-weight:500;letter-spacing:0}
+/* buttons */
+.btn{
+  all:unset;box-sizing:border-box;cursor:pointer;font-family:var(--sans);text-align:center;font-weight:700;font-size:16px;
+  border-radius:var(--pill);padding:16px 28px;display:flex;align-items:center;justify-content:center;gap:8px;
+  transition:transform .15s cubic-bezier(.34,1.56,.64,1),opacity .15s;user-select:none;
+}
+.btn:active{transform:scale(.965);transition-duration:.08s}
+.btn-y{background:var(--yellow);color:#000;box-shadow:none}
+.btn-w{background:transparent;color:#fff;border:1.5px solid #fff}
+.btn-g{background:#1C1C1C;color:#fff;border:1px solid var(--line)}
+.btn-block{width:100%}
+/* inputs */
+.field{margin-bottom:16px}
+.field label{display:block;font-size:13px;font-weight:600;letter-spacing:0;color:var(--mut);margin-bottom:8px}
+.input{
+  width:100%;background:#111;border:1.5px solid var(--line2);border-radius:var(--r2);color:#fff;
+  font-family:var(--sans);font-size:16px;font-weight:500;padding:16px 16px;outline:none;transition:border-color .2s, box-shadow .2s;
+}
+.input:focus{border-color:var(--yellow);box-shadow:0 0 0 4px rgba(255,242,4,.12)}
+.input::placeholder{color:var(--mut2)}
+/* top bars */
+.topbar{position:absolute;top:0;left:0;right:0;z-index:50;display:flex;align-items:center;justify-content:space-between;padding:56px 20px 12px;background:linear-gradient(#000 55%,transparent)}
+.iconbtn{all:unset;box-sizing:border-box;cursor:pointer;width:44px;height:44px;border-radius:50%;border:1px solid var(--line2);display:flex;align-items:center;justify-content:center;color:#fff;font-size:17px;background:rgba(0,0,0,.5);backdrop-filter:blur(8px);transition:transform .15s cubic-bezier(.34,1.56,.64,1)}
+.iconbtn:active{transform:scale(.9);transition-duration:.08s}
+svg.ic{width:19px;height:19px;stroke:currentColor;stroke-width:2;fill:none;stroke-linecap:round;stroke-linejoin:round}
+/* chips, misc */
+.tag{display:inline-flex;align-items:center;gap:8px;border:1px solid var(--line2);border-radius:var(--pill);padding:8px 16px;font-size:12.5px;font-weight:600;letter-spacing:.01em;color:var(--mut)}
+.tag .dot{width:6px;height:6px;border-radius:50%;background:var(--yellow);box-shadow:0 0 8px var(--yellow)}
+.avatar{border-radius:50%;background:#1C1C1C;display:flex;align-items:center;justify-content:center;font-weight:800;color:var(--yellow);border:1px solid var(--line2);flex-shrink:0;letter-spacing:-.02em}
+.toast{
+  position:absolute;left:50%;bottom:110px;transform:translateX(-50%) translateY(20px);background:#3ECF6E;color:#04180B;
+  font-size:13.5px;font-weight:700;padding:12px 24px;border-radius:var(--pill);opacity:0;pointer-events:none;
+  transition:.3s cubic-bezier(.34,1.56,.64,1);z-index:200;white-space:nowrap;box-shadow:0 10px 30px -12px rgba(0,0,0,.9);
+}
+.toast.show{opacity:1;transform:translateX(-50%) translateY(0)}
+/* reveal stagger */
+.rv{opacity:0;transform:translateY(16px)}
+.screen.on .rv{animation:rv .55s cubic-bezier(.22,.68,.32,1) forwards}
+.screen.on .rv:nth-child(1){animation-delay:.05s}.screen.on .rv:nth-child(2){animation-delay:.12s}
+.screen.on .rv:nth-child(3){animation-delay:.19s}.screen.on .rv:nth-child(4){animation-delay:.26s}
+.screen.on .rv:nth-child(5){animation-delay:.33s}.screen.on .rv:nth-child(6){animation-delay:.4s}
+.screen.on .rv:nth-child(7){animation-delay:.47s}
+@keyframes rv{to{opacity:1;transform:none}}
+
+/* ====== SIGN IN ====== */
+#signin .hero{
+  padding:84px 20px 32px;position:relative;overflow:hidden;
+}
+#signin .hero .bigchev{position:absolute;right:-70px;top:30px;display:flex;gap:8px;opacity:.14}
+#signin .hero .bigchev span{width:0;height:0;border-top:110px solid transparent;border-bottom:110px solid transparent;border-left:150px solid #fff}
+#signin .hero .bigchev span:last-child{border-left-color:var(--yellow)}
+#signin h2.display{font-size:52px;margin-top:24px}
+#signin .yr{color:var(--yellow)}
+#signin .serifline{font-family:var(--serif);font-style:italic;font-weight:600;font-size:40px;letter-spacing:.01em;color:#fff;display:block;margin-top:2px}
+#signin .sub{color:var(--mut);font-size:14.5px;line-height:1.6;margin-top:16px;max-width:300px}
+#signin .form{padding:8px 20px 40px;margin-top:auto}
+.finehint{font-size:12px;color:var(--mut2);text-align:center;margin-top:16px;line-height:1.5}
+
+/* ====== OTP CODE ENTRY (A1) ====== */
+.codeboxes{display:flex;gap:8px;justify-content:center;margin:8px 0 4px}
+.codeboxes input{
+  width:48px;height:60px;text-align:center;background:#111;border:1.5px solid var(--line2);border-radius:var(--r2);
+  color:#fff;font-family:var(--sans);font-size:26px;font-weight:700;outline:none;padding:0;
+  transition:border-color .15s,background .15s;-moz-appearance:textfield;
+}
+.codeboxes input::-webkit-outer-spin-button,.codeboxes input::-webkit-inner-spin-button{-webkit-appearance:none;margin:0}
+.codeboxes input:focus{border-color:var(--yellow);background:#0C0C0C}
+.codeboxes input.filled{border-color:rgba(255,255,255,.3)}
+.mailrow{display:inline-flex;align-items:center;gap:8px;background:#111;border:1px solid var(--line);border-radius:var(--pill);padding:8px 8px 8px 16px;font-size:13.5px;color:var(--mut)}
+.mailrow b{color:#fff;font-weight:600}
+.mailrow button{all:unset;cursor:pointer;font-size:12px;font-weight:700;color:var(--yellow);padding:4px 12px;border-radius:var(--pill);background:rgba(255,242,4,.1);touch-action:manipulation}
+.resend{font-size:13px;color:var(--mut2);text-align:center;margin-top:16px}
+.resend button{all:unset;cursor:pointer;color:#fff;font-weight:600;border-bottom:1px solid var(--line2);touch-action:manipulation}
+
+/* ====== COACH MARK (B1) ====== */
+.coach{display:flex;align-items:center;justify-content:center;gap:8px;margin:16px 20px 0;padding:12px 16px;
+  background:rgba(255,242,4,.08);border-radius:var(--r2);font-size:13.5px;font-weight:600;color:var(--yellow)}
+.coach svg{width:16px;height:16px;stroke:var(--yellow);stroke-width:2;fill:none;stroke-linecap:round;stroke-linejoin:round;flex-shrink:0}
+@keyframes tabpulse{0%,100%{transform:translateY(-9px) scale(1)}50%{transform:translateY(-9px) scale(1.11)}}
+.tabbar .scan.hint{animation:tabpulse 1.6s ease-in-out 3}
+@media (prefers-reduced-motion: reduce){.tabbar .scan.hint{animation:none}}
+
+/* ====== NOTE CHIPS (C2) ====== */
+.notechips{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:8px}
+.nchip{all:unset;box-sizing:border-box;cursor:pointer;touch-action:manipulation;font-family:var(--sans);
+  font-size:13px;font-weight:600;color:var(--mut);border:1px solid var(--line2);border-radius:var(--pill);
+  padding:8px 16px;transition:.15s}
+.nchip:active{transform:scale(.95)}
+.nchip.on{background:var(--yellow);border-color:var(--yellow);color:#000;font-weight:700}
+
+/* ====== CAMERA PRIMING (A4) ====== */
+#camperm .wrap{flex:1;display:flex;flex-direction:column;justify-content:center;padding:40px 20px}
+#camperm h2{margin-bottom:4px}
+.permicon{width:76px;height:76px;border-radius:24px;background:rgba(255,242,4,.1);display:flex;align-items:center;justify-content:center;margin-bottom:24px}
+.permicon svg{width:34px;height:34px;stroke:var(--yellow);stroke-width:1.7;fill:none;stroke-linecap:round;stroke-linejoin:round}
+.permlist{margin:24px 0 32px;display:flex;flex-direction:column;gap:12px}
+.permlist li{display:flex;gap:12px;align-items:flex-start;font-size:14px;color:var(--mut);line-height:1.5;list-style:none}
+.permlist svg{width:17px;height:17px;stroke:#3ECF6E;stroke-width:2.2;fill:none;stroke-linecap:round;stroke-linejoin:round;flex-shrink:0;margin-top:2px}
+
+/* ====== EMPTY STATE (B3) ====== */
+.emptywrap{padding:40px 20px 0;text-align:center}
+.emptywrap .ghost{opacity:.3;pointer-events:none;margin-bottom:24px;filter:blur(.2px)}
+.emptywrap h3{font-size:19px;font-weight:700;letter-spacing:-.02em}
+.emptywrap p{font-size:14px;color:var(--mut);line-height:1.55;margin-top:8px;max-width:280px;margin-inline:auto}
+
+/* ====== PROGRESSIVE PROFILE NUDGE (A3) ====== */
+.nudge{display:flex;align-items:center;gap:12px;margin:16px 20px 0;padding:12px 16px;background:#101010;border:1px solid var(--line);border-radius:var(--r2);cursor:pointer}
+.nudge:active{background:#161616}
+.nudge .n1{flex:1;min-width:0}
+.nudge b{display:block;font-size:14px;font-weight:700}
+.nudge span{display:block;font-size:12.5px;color:var(--mut);margin-top:2px}
+.nudge .x{all:unset;cursor:pointer;width:30px;height:30px;display:flex;align-items:center;justify-content:center;color:var(--mut2);flex-shrink:0}
+.nudge .x svg{width:15px;height:15px;stroke:currentColor;stroke-width:2;fill:none;stroke-linecap:round}
+
+/* ====== MAGIC SENT ====== */
+#sent .wrap{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:40px 32px}
+.pulse-ring{position:relative;width:120px;height:120px;display:flex;align-items:center;justify-content:center;margin-bottom:32px}
+.pulse-ring .core{width:84px;height:84px;border-radius:50%;background:var(--yellow);display:flex;align-items:center;justify-content:center;color:#000;z-index:2}
+.pulse-ring .core svg{width:34px;height:34px;stroke:#000;stroke-width:2;fill:none;stroke-linecap:round;stroke-linejoin:round}
+.pulse-ring i{position:absolute;inset:0;border-radius:50%;border:1.5px solid var(--yellow);animation:pulse 2.2s ease-out infinite}
+.pulse-ring i:nth-child(2){animation-delay:.7s}.pulse-ring i:nth-child(3){animation-delay:1.4s}
+@keyframes pulse{0%{transform:scale(.7);opacity:.9}100%{transform:scale(1.55);opacity:0}}
+#sent h2{font-size:32px}
+#sent .mail{color:var(--yellow);font-weight:700}
+
+/* ====== ONBOARDING ====== */
+.stepdots{display:flex;gap:8px;margin-bottom:24px}
+.stepdots i{height:4px;border-radius:4px;background:#242424;flex:1}
+.stepdots i.on{background:var(--yellow)}
+#onboard h2{font-size:36px}
+.lumatag{display:inline-flex;align-items:center;gap:8px;background:rgba(62,207,110,.10);border:1px solid rgba(62,207,110,.45);color:#3ECF6E;font-size:11.5px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;border-radius:var(--pill);padding:8px 16px;margin:16px 0 24px}
+.lumatag.warn{background:rgba(255,242,4,.09);border-color:rgba(255,242,4,.4);color:var(--yellow)}
+.switchrow{display:flex;align-items:center;justify-content:space-between;gap:16px;background:#111;border:1px solid var(--line);border-radius:var(--r2);padding:16px 16px;margin-top:8px}
+.switchrow .t b{display:block;font-size:14.5px;font-weight:700}
+.switchrow .t span{font-size:12px;color:var(--mut);line-height:1.45;display:block;margin-top:4px}
+.switch{width:52px;height:30px;border-radius:30px;background:#2A2A2A;position:relative;cursor:pointer;transition:.2s;flex-shrink:0}
+.switch::after{content:"";position:absolute;top:3px;left:3px;width:24px;height:24px;border-radius:50%;background:#777;transition:.2s cubic-bezier(.34,1.56,.64,1)}
+.switch.on{background:var(--yellow)}
+.switch.on::after{left:25px;background:#000}
+
+/* ====== HOME / MY QR ====== */
+#home .scroll{display:flex;flex-direction:column}
+#home .scroll>*{flex-shrink:0}
+#home .head{padding:64px 24px 8px;display:flex;align-items:flex-start;justify-content:space-between}
+#home .greet .h-serif{font-size:26px;color:#fff}
+#home .greet .eyebrow{display:block;margin-bottom:8px}
+.badge{
+  margin:24px 20px 0;background:#F7F7F2;color:#000;border-radius:var(--r3);overflow:hidden;position:relative;
+  box-shadow:0 30px 80px -20px rgba(0,0,0,.8);
+}
+.badge .bhead{background:#0A0A0A;color:#fff;padding:14px 20px;display:flex;align-items:center;justify-content:space-between;border-bottom:3px solid var(--yellow)}
+.badge .bhead .ev{font-size:10.5px;font-weight:800;letter-spacing:.26em;text-transform:uppercase}
+.badge .bhead .ev em{color:var(--yellow);font-style:normal}
+.badge .qrwrap{padding:20px 20px 4px;display:flex;justify-content:center}
+.qrbox{background:#fff;border-radius:var(--r2);padding:12px;box-shadow:inset 0 0 0 1px rgba(0,0,0,.07)}
+.qrbox svg{display:block;width:172px;height:172px}
+.badge .who{text-align:center;padding:4px 20px 8px}
+.badge .who b{font-size:20px;font-weight:800;letter-spacing:-.02em}
+.badge .who span{display:block;font-size:13px;color:#555;margin-top:4px;font-weight:500}
+.badge .perf{display:flex;align-items:center;gap:8px;padding:0 16px;margin-top:12px}
+.badge .perf i{flex:1;border-top:2px dashed #D8D8CE}
+.badge .perf s{width:22px;height:22px;border-radius:50%;background:var(--black);text-decoration:none;margin:-11px -29px;z-index:2}
+.badge .foot{display:flex;align-items:center;justify-content:space-between;padding:12px 20px;font-size:10px;font-weight:700;letter-spacing:.22em;text-transform:uppercase;color:#777}
+.badge .foot em{font-family:var(--serif);font-style:italic;font-size:13px;letter-spacing:0;text-transform:none;color:#000}
+#home .hint{text-align:center;color:var(--mut);font-size:13px;margin:16px auto 0;line-height:1.5;max-width:264px}
+#home .hint b{color:#fff}
+#home .scroll{padding-bottom:128px}
+#home .actions .btn{flex:1;font-size:14.5px;padding:16px 8px}
+.countpill{display:inline-flex;align-items:center;gap:8px;background:#161616;border:1px solid var(--line);border-radius:var(--pill);padding:8px 16px;font-size:12px;font-weight:600;color:var(--mut)}
+.countpill b{color:var(--yellow);font-size:14px}
+
+/* ====== SCANNER ====== */
+#scan{background:#050505}
+.viewport{position:absolute;inset:0;overflow:hidden}
+.viewport .cam{
+  position:absolute;inset:0;
+  background:
+    radial-gradient(420px 300px at 30% 35%, rgba(70,70,66,.55), transparent 70%),
+    radial-gradient(380px 320px at 75% 65%, rgba(48,48,44,.5), transparent 70%),
+    linear-gradient(160deg,#1B1B19 0%,#0B0B0A 60%,#050505 100%);
+  filter:saturate(.8);
+}
+.viewport .blob{position:absolute;border-radius:50%;filter:blur(46px);opacity:.5;animation:blob 7s ease-in-out infinite alternate}
+.viewport .blob.b1{width:220px;height:220px;background:#3A3A33;top:18%;left:8%}
+.viewport .blob.b2{width:180px;height:180px;background:#2E2E28;bottom:22%;right:10%;animation-delay:2s}
+@keyframes blob{from{transform:translate(0,0) scale(1)}to{transform:translate(26px,-18px) scale(1.12)}}
+.reticle{position:absolute;top:50%;left:50%;transform:translate(-50%,-54%);width:262px;height:262px}
+.reticle i{position:absolute;width:52px;height:52px;border:0 solid var(--yellow)}
+.reticle i:nth-child(1){top:0;left:0;border-top-width:4px;border-left-width:4px;border-top-left-radius:22px}
+.reticle i:nth-child(2){top:0;right:0;border-top-width:4px;border-right-width:4px;border-top-right-radius:22px}
+.reticle i:nth-child(3){bottom:0;left:0;border-bottom-width:4px;border-left-width:4px;border-bottom-left-radius:22px}
+.reticle i:nth-child(4){bottom:0;right:0;border-bottom-width:4px;border-right-width:4px;border-bottom-right-radius:22px}
+.beam{position:absolute;left:10px;right:10px;top:0;height:3px;border-radius:3px;background:linear-gradient(90deg,transparent,var(--yellow),transparent);box-shadow:0 0 24px 3px rgba(255,242,4,.55);animation:beam 2.1s cubic-bezier(.45,0,.55,1) infinite}
+@keyframes beam{0%,100%{top:8px}50%{top:calc(100% - 10px)}}
+.scanlabel{position:absolute;left:0;right:0;top:calc(50% + 128px);text-align:center}
+.scanlabel span{display:inline-flex;align-items:center;gap:8px;background:rgba(0,0,0,.55);backdrop-filter:blur(10px);border:1px solid var(--line2);padding:8px 20px;border-radius:var(--pill);font-size:12.5px;font-weight:600;letter-spacing:.06em;color:#fff}
+.scanlabel .spin{width:13px;height:13px;padding:0;border:2px solid rgba(255,242,4,.25);border-top-color:var(--yellow);border-radius:50%;background:none;animation:spin .8s linear infinite;flex-shrink:0}
+@keyframes spin{to{transform:rotate(360deg)}}
+#scan .torch{position:absolute;bottom:44px;left:50%;transform:translateX(-50%)}
+
+/* ====== CONNECT SUCCESS ====== */
+#connected .wrap{flex:1;display:flex;flex-direction:column;padding:76px 20px max(24px, calc(env(safe-area-inset-bottom) + 12px));overflow-y:auto;scrollbar-width:none}
+#connected .wrap::-webkit-scrollbar{display:none}
+#connected .wrap>*{flex-shrink:0}
+.burst{position:relative;height:0}
+.spark{position:absolute;width:7px;height:7px;border-radius:2px;background:var(--yellow);opacity:0;animation:spark .9s cubic-bezier(.2,.7,.3,1) forwards}
+@keyframes spark{0%{opacity:1;transform:translate(0,0) scale(1) rotate(0)}100%{opacity:0;transform:translate(var(--dx),var(--dy)) scale(.3) rotate(220deg)}}
+.concard{background:linear-gradient(170deg,#171717,#0E0E0E);border:1px solid var(--line2);border-radius:var(--r3);padding:32px 24px 24px;text-align:center;position:relative;overflow:hidden}
+.concard::before{content:"";position:absolute;inset:0;background:radial-gradient(320px 160px at 50% -40px,rgba(255,242,4,.14),transparent 70%)}
+.concard .avatar{width:88px;height:88px;font-size:30px;margin:0 auto;border:2px solid var(--yellow);box-shadow:none}
+.concard h3{font-size:26px;font-weight:800;margin-top:16px;letter-spacing:-.01em}
+.concard .role{color:var(--mut);font-size:14px;margin-top:4px;line-height:1.5}
+.concard .role b{color:#fff;font-weight:600}
+.concard .links{display:flex;justify-content:center;gap:8px;margin-top:16px}
+.minipill{display:inline-flex;align-items:center;gap:8px;font-size:12px;font-weight:700;border:1px solid var(--line2);border-radius:var(--pill);padding:8px 16px;color:#fff}
+.minipill svg{width:13px;height:13px;flex-shrink:0}
+.minipill.li{background:#0A66C2;border-color:#0A66C2;color:#fff}
+.stamp{
+  position:absolute;top:20px;right:-38px;transform:rotate(35deg);background:var(--yellow);color:#000;
+  font-size:10px;font-weight:800;letter-spacing:.24em;text-transform:uppercase;padding:8px 44px;
+}
+.walletbtn{all:unset;box-sizing:border-box;cursor:pointer;display:inline-flex;align-items:center;gap:8px;background:#000;border:1.5px solid #fff;border-radius:var(--r1);padding:8px 16px;font-family:var(--sans);font-weight:600;font-size:13.5px;color:#fff;transition:transform .15s}
+.walletbtn:active{transform:scale(.95)}
+.walletbtn svg{width:18px;height:18px;stroke:#fff;stroke-width:1.8;fill:none;stroke-linecap:round;stroke-linejoin:round}
+.icebreak{margin:16px auto 0;max-width:290px;background:rgba(255,242,4,.08);border-radius:var(--r2);padding:16px 16px;text-align:center;position:relative}
+.icebreak .lbl{display:block;font-size:12.5px;font-weight:700;letter-spacing:-.01em;color:var(--yellow);margin-bottom:4px}
+.icebreak em{font-family:var(--serif);font-style:italic;font-weight:600;font-size:17.5px;color:#fff;line-height:1.3}
+.notebox{margin-top:16px;text-align:left}
+.notebox textarea{
+  width:100%;min-height:88px;background:#111;border:1.5px solid var(--line2);border-radius:var(--r2);color:#fff;
+  font-family:var(--sans);font-size:15px;padding:16px 16px;outline:none;resize:none;transition:border-color .2s;
+}
+.notebox textarea:focus{border-color:var(--yellow)}
+.savenote{font-size:12.5px;color:var(--mut2);font-weight:600;margin-top:8px;display:flex;align-items:center;gap:8px}
+.savenote .dot{width:6px;height:6px;border-radius:50%;background:#3ECF6E}
+#connected .cta{display:flex;flex-direction:column;gap:12px;margin-top:auto;padding-top:28px}
+.ctarow{display:flex;gap:12px}
+.ctarow .btn{flex:1;font-size:15px;padding:16px 12px}
+.mettime{font-family:var(--serif);font-style:italic;font-size:15px;color:var(--yellow);margin-top:12px}
+/* the timestamped event record — the actual differentiator vs LinkedIn */
+.record{display:inline-flex;align-items:center;gap:8px;margin-top:16px;background:rgba(255,255,255,.05);border:1px solid var(--line2);border-radius:var(--pill);padding:8px 16px}
+.record svg{width:14px;height:14px;stroke:var(--yellow);stroke-width:2;fill:none;stroke-linecap:round;stroke-linejoin:round;flex-shrink:0}
+.record b{font-size:12.5px;font-weight:700;color:#fff}
+.record span{font-size:12.5px;font-weight:500;color:var(--mut)}
+
+/* ====== CONNECTIONS LIST ====== */
+#list .head{padding:64px 20px 4px}
+#list h2{font-size:40px}
+#list h2 em{font-family:var(--serif);font-style:italic;text-transform:none;font-weight:600;color:var(--yellow)}
+#list .meta{display:flex;align-items:center;justify-content:space-between;margin-top:16px;padding:0 24px}
+.search{margin:16px 20px 2px;position:relative}
+.search svg{position:absolute;left:16px;top:50%;transform:translateY(-50%);width:17px;height:17px;stroke:var(--mut2);stroke-width:2;fill:none}
+.search input{width:100%;background:#101010;border:1.5px solid transparent;border-radius:var(--pill);color:#fff;font-family:var(--sans);font-size:15px;padding:16px 16px 16px 44px;outline:none;transition:border-color .2s,background .2s}
+.search input:focus{border-color:var(--yellow);background:#0C0C0C}
+.daylabel{padding:24px 20px 8px;font-size:12.5px;font-weight:700;letter-spacing:0;color:var(--mut2)}
+.person{display:flex;align-items:center;gap:12px;padding:12px;cursor:pointer;transition:background .15s,transform .12s ease-out;border-radius:var(--r2);margin:0 8px}
+.person:active{background:#141414;transform:scale(.985)}
+.person .avatar{width:44px;height:44px;font-size:14.5px;font-weight:700;background:#1A1A1A;color:rgba(255,255,255,.82);border-color:transparent}
+.person .info{flex:1;min-width:0}
+.person .info b{display:block;font-size:15.5px;font-weight:700;letter-spacing:-.015em}
+.person .info span{display:block;font-size:12.5px;color:var(--mut);margin-top:1px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.person .info .note{color:rgba(255,255,255,.42);font-size:12px;margin-top:2px;font-style:normal;font-family:var(--sans)}
+.person time{font-size:12px;font-weight:600;font-variant-numeric:tabular-nums;color:var(--mut2);letter-spacing:0;text-transform:none}
+#list .scroll{padding-bottom:120px}
+/* ====== SPONSOR PRESENCE ====== */
+.presented{padding:24px 20px 0;text-align:center}
+.presented .lbl{font-size:10.5px;font-weight:700;letter-spacing:.2em;text-transform:uppercase;color:var(--mut2)}
+.logorow{display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:8px 20px;margin-top:12px}
+.logorow span{font-size:13px;font-weight:800;letter-spacing:-.01em;color:rgba(255,255,255,.5)}
+/* ====== EVENT HUB ====== */
+#event .scroll{padding-bottom:128px}
+#event .head{padding:64px 20px 4px}
+#event h2{font-size:34px}
+.hubcard{margin:16px 20px 0;background:#111;border:1px solid var(--line);border-radius:var(--r2);padding:16px;display:flex;align-items:center;gap:16px;cursor:pointer;transition:background .15s,transform .12s ease-out}
+.hubcard:active{background:#161616;transform:scale(.99)}
+.hubcard .ico{width:44px;height:44px;border-radius:var(--r1);background:rgba(255,242,4,.1);display:flex;align-items:center;justify-content:center;flex-shrink:0}
+.hubcard .ico svg{width:20px;height:20px;stroke:var(--yellow);stroke-width:1.9;fill:none;stroke-linecap:round;stroke-linejoin:round}
+.hubcard .tx{flex:1;min-width:0}
+.hubcard .tx b{display:block;font-size:15.5px;font-weight:700}
+.hubcard .tx span{display:block;font-size:12.5px;color:var(--mut);margin-top:4px}
+.hubcard .chev{width:16px;height:16px;stroke:var(--mut2);stroke-width:2;fill:none;stroke-linecap:round;flex-shrink:0}
+/* ====== AGENDA ====== */
+#agenda .scroll{padding-bottom:128px}
+.filterbar{position:absolute;top:max(104px, calc(env(safe-area-inset-top) + 68px));left:0;right:0;z-index:55;display:flex;gap:8px;overflow-x:auto;padding:8px 20px 16px;background:#000;scrollbar-width:none;border-bottom:1px solid var(--line)}
+.filterbar::-webkit-scrollbar{display:none}
+.chip{all:unset;box-sizing:border-box;cursor:pointer;flex-shrink:0;font-family:var(--sans);font-size:13px;font-weight:600;color:var(--mut);border:1px solid var(--line2);border-radius:var(--pill);padding:8px 16px;touch-action:manipulation;transition:.15s}
+.chip:active{transform:scale(.95)}
+.chip.on{background:var(--yellow);border-color:var(--yellow);color:#000;font-weight:700}
+.slot{display:flex;gap:16px;padding:0 20px}
+.rail{width:52px;flex-shrink:0;position:relative;padding-top:16px}
+.rail .t{font-size:13px;font-weight:700;font-variant-numeric:tabular-nums;color:#fff;letter-spacing:-.01em}
+.rail .m{font-size:10.5px;font-weight:600;color:var(--mut2);margin-top:1px}
+.rail::after{content:"";position:absolute;left:-11px;top:24px;bottom:-18px;width:1px;background:var(--line)}
+.slot:last-child .rail::after{display:none}
+.rail .dot{position:absolute;left:-15px;top:22px;width:9px;height:9px;border-radius:50%;background:#2A2A2A;border:2px solid #000;z-index:2}
+.slot.past .rail .t,.slot.past .rail .m{color:var(--mut2)}
+.slot.past .sess{opacity:.45}
+.slot.live .rail .dot{background:var(--yellow);box-shadow:0 0 0 4px rgba(255,242,4,.18)}
+.slotcards{flex:1;min-width:0;padding:16px 0 4px;display:flex;flex-direction:column;gap:8px}
+.sess{background:#101010;border:1px solid var(--line);border-radius:var(--r2);padding:16px 16px;transition:border-color .15s,transform .12s ease-out;cursor:pointer}
+.sess:active{transform:scale(.99)}
+.sess.livecard{border-color:rgba(255,242,4,.4);background:linear-gradient(160deg,#1A1808,#0F0F0C)}
+.sess .top{display:flex;align-items:center;gap:8px;margin-bottom:8px}
+.room{font-size:10px;font-weight:800;letter-spacing:.1em;text-transform:uppercase;padding:4px 8px;border-radius:6px;background:#1E1E1E;color:var(--mut)}
+.room.main{background:rgba(255,242,4,.14);color:var(--yellow)}
+.room.work{background:rgba(62,207,110,.14);color:#3ECF6E}
+.room.net{background:rgba(255,255,255,.08);color:rgba(255,255,255,.6)}
+.nowtag{font-size:10px;font-weight:800;letter-spacing:.1em;text-transform:uppercase;color:#000;background:var(--yellow);padding:4px 8px;border-radius:6px}
+.star{all:unset;box-sizing:border-box;cursor:pointer;margin-left:auto;width:32px;height:32px;margin:-6px -6px -6px auto;display:flex;align-items:center;justify-content:center;touch-action:manipulation}
+.star svg{width:18px;height:18px;stroke:var(--mut2);stroke-width:1.8;fill:none;transition:.15s}
+.star.on svg{stroke:var(--yellow);fill:var(--yellow)}
+.star:active svg{transform:scale(.85)}
+.sess b{display:block;font-size:15px;font-weight:700;line-height:1.32;letter-spacing:-.01em}
+.sess .spk{display:block;font-size:12.5px;color:var(--mut);margin-top:8px;line-height:1.45}
+.sess .spk i{font-style:normal;color:rgba(255,255,255,.78);font-weight:600}
+.emptyfilter{text-align:center;color:var(--mut2);font-size:14px;padding:60px 32px}
+.sponsorblock{margin:24px 20px 0}
+.sponsorblock .shead{display:flex;align-items:baseline;justify-content:space-between;margin-bottom:12px;padding:0 4px}
+.sponsorblock .shead b{font-size:14px;font-weight:700}
+.sponsorblock .shead span{font-size:11.5px;color:var(--mut2);font-weight:600}
+.sgrid{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.stile{
+  position:relative;overflow:hidden;background:#101010;border:1px solid var(--line);border-radius:var(--r2);
+  padding:20px 16px;display:flex;align-items:center;justify-content:center;min-height:76px;cursor:pointer;
+  transition:border-color .2s,transform .18s cubic-bezier(.34,1.56,.64,1),background .2s;
+}
+.stile:active{transform:scale(.96)}
+.stile:hover{border-color:rgba(255,242,4,.3);background:#141410}
+.stile b{position:relative;font-size:14px;font-weight:800;color:rgba(255,255,255,.72);text-align:center;letter-spacing:-.01em;transition:color .2s}
+.stile:hover b{color:#fff}
+/* light sweeps across the tile - reads as a surface catching light */
+.stile::after{content:"";position:absolute;top:0;bottom:0;width:44%;left:-60%;transform:skewX(-18deg);
+  background:linear-gradient(100deg,transparent,rgba(255,255,255,.07),transparent)}
+.stile:hover::after{animation:sweep .9s ease-out}
+@keyframes sweep{to{left:130%}}
+.stile.lead{
+  grid-column:1/-1;min-height:108px;flex-direction:column;gap:8px;
+  background:radial-gradient(120% 140% at 50% -20%, rgba(255,242,4,.13), transparent 62%), #0F0F0C;
+  border-color:rgba(255,242,4,.32);
+}
+.stile.lead .tag2{display:inline-flex;align-items:center;gap:8px;font-size:9.5px;font-weight:800;letter-spacing:.2em;text-transform:uppercase;color:var(--yellow)}
+.stile.lead .tag2::before,.stile.lead .tag2::after{content:"";width:16px;height:1px;background:rgba(255,242,4,.45)}
+.stile.lead b{font-size:20px;color:#fff}
+/* staggered entrance */
+.sgrid .stile{opacity:0;transform:translateY(10px) scale(.98)}
+.screen.on .sgrid .stile{animation:tilein .5s cubic-bezier(.22,.68,.32,1) forwards}
+.screen.on .sgrid .stile:nth-child(1){animation-delay:.04s}
+.screen.on .sgrid .stile:nth-child(2){animation-delay:.10s}
+.screen.on .sgrid .stile:nth-child(3){animation-delay:.16s}
+.screen.on .sgrid .stile:nth-child(4){animation-delay:.22s}
+.screen.on .sgrid .stile:nth-child(5){animation-delay:.28s}
+@keyframes tilein{to{opacity:1;transform:none}}
+/* home-screen partner marquee */
+.marquee{overflow:hidden;-webkit-mask-image:linear-gradient(90deg,transparent,#000 14%,#000 86%,transparent);mask-image:linear-gradient(90deg,transparent,#000 14%,#000 86%,transparent)}
+.mtrack{display:flex;gap:32px;width:max-content;animation:marq 26s linear infinite}
+.marquee:hover .mtrack{animation-play-state:paused}
+.mtrack span{font-size:14px;font-weight:800;letter-spacing:-.01em;color:rgba(255,255,255,.4);white-space:nowrap}
+[data-static-partners] .marquee{-webkit-mask-image:none;mask-image:none}
+[data-static-partners] .mtrack{animation:none;width:100%;flex-wrap:wrap;justify-content:center;gap:9px 20px}
+@keyframes marq{to{transform:translateX(-50%)}}
+@media (prefers-reduced-motion: reduce){
+  .mtrack{animation:none}
+  .screen.on .sgrid .stile{animation:none;opacity:1;transform:none}
+  .stile:hover::after{animation:none}
+}
+/* ====== BOTTOM TAB BAR (Blinq/Popl pattern) ====== */
+/* One tab bar component. 5 equal grid columns = mathematically even spacing,
+   scan action dead-centre with two destinations either side. */
+.tabbar{
+  position:absolute;left:0;right:0;bottom:0;z-index:90;
+  display:grid;grid-template-columns:repeat(5,1fr);align-items:center;
+  padding:8px 4px max(12px, calc(env(safe-area-inset-bottom) + 6px));
+  background:rgba(6,6,6,.84);backdrop-filter:blur(24px) saturate(170%);
+  border-top:1px solid rgba(255,255,255,.06);
+}
+@supports not (backdrop-filter: blur(1px)){.tabbar{background:#060606}}
+@media (prefers-reduced-transparency: reduce){.tabbar{background:#000;backdrop-filter:none}}
+.tabbar .titem{
+  all:unset;box-sizing:border-box;cursor:pointer;touch-action:manipulation;
+  display:flex;flex-direction:column;align-items:center;justify-content:flex-end;gap:4px;
+  height:44px;font-family:var(--sans);font-size:10px;font-weight:600;letter-spacing:.01em;
+  color:var(--mut2);transition:color .15s;
+}
+.tabbar .titem .ib{height:22px;display:flex;align-items:center;justify-content:center}
+.tabbar .titem svg{width:21px;height:21px;stroke:currentColor;stroke-width:1.7;fill:none;stroke-linecap:round;stroke-linejoin:round}
+.tabbar .titem.on{color:var(--yellow)}
+.tabbar .titem.on svg{stroke-width:2}
+.tabbar .scancell{display:flex;align-items:center;justify-content:center}
+.tabbar .scan{
+  all:unset;box-sizing:border-box;cursor:pointer;touch-action:manipulation;
+  width:52px;height:52px;border-radius:50%;background:var(--yellow);
+  display:flex;align-items:center;justify-content:center;transform:translateY(-9px);
+  box-shadow:0 0 0 5px #000;transition:transform .15s cubic-bezier(.34,1.56,.64,1);
+}
+.tabbar .scan:active{transform:translateY(-9px) scale(.9);transition-duration:.08s}
+.tabbar .scan svg{width:23px;height:23px;stroke:#000;stroke-width:2;fill:none;stroke-linecap:round;stroke-linejoin:round}
+
+/* ====== DETAIL ====== */
+#detail .wrap{flex:1;overflow-y:auto;padding:76px 20px 32px;scrollbar-width:none}
+#detail .wrap::-webkit-scrollbar{display:none}
+.dethead{text-align:center;padding:24px 0 8px;display:flex;flex-direction:column;align-items:center}
+.dethead .avatar{width:96px;height:96px;font-size:32px;margin:0 auto 20px;border:2px solid var(--yellow)}
+.dethead h3{font-size:28px;font-weight:800;letter-spacing:-.01em}
+.dethead p{color:var(--mut);font-size:14.5px;margin-top:8px}
+.dethead .mettime{font-size:14px;margin-top:8px}
+.infocard{background:#111;border:1px solid var(--line);border-radius:var(--r2);margin-top:24px;overflow:hidden}
+.inforow{display:flex;align-items:center;gap:16px;padding:16px;border-bottom:1px solid var(--line)}
+.inforow:last-child{border-bottom:none}
+.inforow.tap{cursor:pointer;transition:background .15s,transform .12s ease-out}
+.inforow.tap:active{background:#1A1A1A;transform:scale(.99)}
+.inforow>svg{width:18px;height:18px;stroke:var(--yellow);stroke-width:2;fill:none;stroke-linecap:round;stroke-linejoin:round;flex-shrink:0}
+.inforow .v{font-size:15px;font-weight:600;min-width:0}
+.inforow .v small{display:block;font-size:12px;font-weight:600;color:var(--mut2);letter-spacing:0;margin-bottom:4px}
+.inforow .act{margin-left:auto;width:16px;height:16px;stroke:var(--mut2);stroke-width:2;fill:none;stroke-linecap:round;stroke-linejoin:round;flex-shrink:0}
+
+/* ====== SETTINGS ====== */
+#settings .head{padding:64px 20px 8px}
+#settings h2{font-size:36px}
+#settings .form{padding:8px 20px calc(var(--tab-clearance) + 72px)!important}
+.profiledock{position:absolute;left:0;right:0;bottom:72px;z-index:89;padding:28px 20px 12px;background:linear-gradient(transparent,#000 30%)}
+.profiledock .btn{padding-block:14px}
+.signout{margin-top:24px;text-align:center}
+.signout button{all:unset;cursor:pointer;color:var(--mut2);font-size:13.5px;font-weight:600;font-family:var(--sans);letter-spacing:.04em;border-bottom:1px solid var(--line2);padding-bottom:2px}
+
+/* ====== HARDENED STATES ====== */
+.statewrap{flex:1;display:flex;flex-direction:column;justify-content:center;padding:116px 20px 32px;overflow-y:auto}
+.stateicon{width:72px;height:72px;border-radius:24px;background:rgba(255,242,4,.1);border:1px solid rgba(255,242,4,.22);display:flex;align-items:center;justify-content:center;margin-bottom:24px}
+.stateicon svg{width:32px;height:32px;stroke:var(--yellow);stroke-width:1.8;fill:none;stroke-linecap:round;stroke-linejoin:round}
+.statewrap h2{font-size:34px}
+.statecopy{color:var(--mut);font-size:14.5px;line-height:1.6;margin-top:14px;max-width:350px}
+.personpeek{display:flex;align-items:center;gap:14px;margin:24px 0;background:linear-gradient(155deg,#181818,#101010);border:1px solid var(--line2);border-radius:var(--r2);padding:16px}
+.personpeek .avatar{width:48px;height:48px;font-size:16px;border-color:rgba(255,242,4,.45)}
+.personpeek .ptext{min-width:0;flex:1}.personpeek b{display:block;font-size:15.5px}.personpeek span{display:block;color:var(--mut);font-size:12.5px;line-height:1.45;margin-top:3px}
+.stateactions{display:flex;flex-direction:column;gap:10px;margin-top:24px}
+.reviewlink{all:unset;box-sizing:border-box;cursor:pointer;display:flex;align-items:center;justify-content:center;gap:8px;color:var(--mut);font:600 12.5px var(--sans);margin:18px auto 0;padding:8px 12px;border-bottom:1px solid var(--line2)}
+.stategrid{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:18px}
+.stategrid button{all:unset;box-sizing:border-box;cursor:pointer;min-height:64px;padding:12px;background:#111;border:1px solid var(--line);border-radius:var(--r1);font:650 12px/1.35 var(--sans);color:#fff}
+.stategrid button:active{background:#181818;transform:scale(.98)}
+.statusline{display:flex;align-items:center;gap:12px;margin:28px 0;color:var(--mut);font-size:13.5px;font-weight:600}
+.statusline .spin{width:18px;height:18px;border:2px solid rgba(255,242,4,.2);border-top-color:var(--yellow);border-radius:50%;animation:spin .8s linear infinite;flex-shrink:0}
+.errorstack{display:flex;flex-direction:column;gap:10px;margin-top:24px}
+.errorrow{display:flex;gap:12px;align-items:flex-start;padding:14px;background:#111;border:1px solid var(--line);border-radius:var(--r1)}
+.errorrow .mark{width:28px;height:28px;border-radius:50%;display:flex;align-items:center;justify-content:center;background:rgba(255,242,4,.1);color:var(--yellow);font-size:13px;font-weight:800;flex-shrink:0}
+.errorrow b{display:block;font-size:13.5px}.errorrow span{display:block;color:var(--mut);font-size:12px;line-height:1.45;margin-top:3px}
+
+/* Rapid sponsor loop keeps the next scan above the browser safe area. */
+#sponsor .statewrap{justify-content:flex-start;padding-top:124px;padding-bottom:152px}
+.sponsorhead{display:flex;justify-content:space-between;align-items:flex-end;gap:16px}
+.sponsorhead .count{font-size:13px;color:var(--mut);text-align:right}.sponsorhead .count b{display:block;color:var(--yellow);font-size:24px}
+.capturecard{margin-top:24px;background:linear-gradient(160deg,#181818,#0E0E0E);border:1px solid rgba(255,242,4,.26);border-radius:var(--r3);padding:22px}
+.capturecard .saved{display:inline-flex;align-items:center;gap:7px;color:#3ECF6E;font-size:11px;font-weight:800;letter-spacing:.12em;text-transform:uppercase}.capturecard .saved::before{content:"";width:7px;height:7px;border-radius:50%;background:#3ECF6E}
+.capturecard .personpeek{margin:16px 0 0;background:transparent;border:0;padding:0}
+.capturemeta{display:flex;justify-content:space-between;gap:12px;margin-top:18px;padding-top:16px;border-top:1px solid var(--line);color:var(--mut);font-size:12px}
+.actiondock{position:absolute;left:0;right:0;bottom:0;z-index:95;padding:16px 20px max(22px,calc(env(safe-area-inset-bottom) + 14px));background:linear-gradient(transparent,#000 24%,#000)}
+.actiondock .btn{box-shadow:0 10px 36px rgba(0,0,0,.5)}
+@media (prefers-reduced-motion: reduce){.statusline .spin{animation:none !important}}
+</style>
+</head>
+<body>
+<div class="stage">
+  <div class="phone"><div class="app" id="app">
+
+  <!-- ================= SIGN IN ================= -->
+  <section class="screen on" id="signin">
+    <div class="scroll" style="display:flex;flex-direction:column">
+      <div class="hero">
+        <div class="bigchev"><span></span><span></span></div>
+        <div class="wordmark rv"><div class="c"><span></span><span></span><span></span></div><b>DDX</b></div>
+        <h2 class="display rv">Collect<br>the room<span class="yr">.</span><span class="serifline">San Diego ’26</span></h2>
+        <p class="sub rv">Scan a badge, keep the person. Every conversation you have at DDX, saved with one camera flick.</p>
+        <div class="rv" style="margin-top:20px"><span class="tag"><span class="dot"></span>Sept 17 · UCSD Park &amp; Market</span></div>
+      </div>
+      <div class="form">
+        <div class="field rv">
+          <label>Your Luma registration email</label>
+          <input class="input" type="email" id="email" placeholder="you@studio.com" value="">
+        </div>
+        <button class="btn btn-y btn-block rv" onclick="sendLink()">Email me a code →</button>
+        <p class="finehint rv">We’ll send a 6-digit code and a sign-in link. No password needed.<br>
+          <a href="#" onclick="go('notfound');return false" style="color:#fff;text-decoration:underline;text-underline-offset:3px">Ticket booked under someone else's name?</a>
+        </p>
+        <button class="reviewlink rv" onclick="beginColdFlow()">Review hardened states <span aria-hidden="true">→</span></button>
+      </div>
+    </div>
+  </section>
+
+  <!-- ================= MAGIC LINK SENT ================= -->
+  <section class="screen" id="sent">
+    <div class="topbar" style="background:#000">
+      <button class="iconbtn" aria-label="Back" onclick="go('signin')"><svg class="ic" viewBox="0 0 24 24"><path d="M19 12H5M12 19l-7-7 7-7"/></svg></button>
+      <span></span><span style="width:44px"></span>
+    </div>
+    <div class="scroll"><div class="safe" style="padding-top:120px">
+      <h2 class="display rv" style="font-size:34px">Enter your<br><span class="h-serif" style="text-transform:none;color:var(--yellow)">code</span></h2>
+      <p class="rv" style="color:var(--mut);font-size:14.5px;line-height:1.6;margin:16px 0 16px">We just emailed a 6-digit code to</p>
+      <div class="rv" style="margin-bottom:24px">
+        <span class="mailrow"><b id="sentmail">you@studio.com</b><button onclick="go('signin')">Change</button></span>
+      </div>
+      <div class="codeboxes rv" id="codeboxes">
+        <input type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="1" aria-label="Digit 1">
+        <input type="text" inputmode="numeric" maxlength="1" aria-label="Digit 2">
+        <input type="text" inputmode="numeric" maxlength="1" aria-label="Digit 3">
+        <input type="text" inputmode="numeric" maxlength="1" aria-label="Digit 4">
+        <input type="text" inputmode="numeric" maxlength="1" aria-label="Digit 5">
+        <input type="text" inputmode="numeric" maxlength="1" aria-label="Digit 6">
+      </div>
+      <p class="resend rv">Didn't get it? <button onclick="toast('Code re-sent ✓')">Resend</button> · or tap the link in the email</p>
+      <div class="rv" style="margin-top:32px">
+        <button class="btn btn-w btn-block" onclick="fillCode()">Autofill the code <span style="opacity:.55;font-weight:500">(demo)</span></button>
+      </div>
+    </div></div>
+  </section>
+
+  <!-- ============ NOT ON GUEST LIST (multi-ticket safety net) ============ -->
+  <section class="screen" id="notfound">
+    <div class="topbar">
+      <button class="iconbtn" aria-label="Back" onclick="go('signin')"><svg class="ic" viewBox="0 0 24 24"><path d="M19 12H5M12 19l-7-7 7-7"/></svg></button>
+      <span></span><span style="width:44px"></span>
+    </div>
+    <div class="scroll"><div class="safe" style="padding-top:128px">
+      <div class="rv" style="width:64px;height:64px;border-radius:var(--r2);background:rgba(255,242,4,.1);display:flex;align-items:center;justify-content:center;margin-bottom:24px">
+        <svg style="width:28px;height:28px;stroke:var(--yellow);stroke-width:1.8;fill:none;stroke-linecap:round;stroke-linejoin:round" viewBox="0 0 24 24"><path d="M12 9v4M12 17v.01"/><path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/></svg>
+      </div>
+      <h2 class="display rv" style="font-size:32px">Not on the<br>guest list <span class="h-serif" style="text-transform:none;color:var(--yellow)">yet</span></h2>
+      <p class="rv" style="color:var(--mut);font-size:14.5px;line-height:1.6;margin-top:16px">
+        This usually means your ticket was booked under someone else's email — a team or group purchase. No problem: build your profile here and you'll get your own QR straight away.
+      </p>
+      <div class="rv" style="margin-top:28px;display:flex;flex-direction:column;gap:12px">
+        <button class="btn btn-y btn-block" onclick="setGuestMode(true);go('onboard')">Build my profile →</button>
+        <button class="btn btn-w btn-block" onclick="go('signin')">Try a different email</button>
+      </div>
+      <p class="finehint rv" style="margin-top:20px">At the event? The check-in desk can add you to the list in a few seconds.</p>
+    </div></div>
+  </section>
+
+  <!-- ============ COLD QR HANDOFF ============ -->
+  <section class="screen" id="qrteaser">
+    <div class="topbar">
+      <button class="iconbtn" aria-label="Back" onclick="pendingColdScan=false;go('signin')"><svg class="ic" viewBox="0 0 24 24"><path d="M19 12H5M12 19l-7-7 7-7"/></svg></button>
+      <span class="tag"><span class="dot"></span>DDX connection</span><span style="width:44px"></span>
+    </div>
+    <div class="statewrap">
+      <span class="eyebrow rv">Badge found</span>
+      <h2 class="display rv" style="margin-top:8px">You met<br><span class="h-serif" style="text-transform:none;color:var(--yellow)">Maya</span></h2>
+      <p class="statecopy rv">You’re one quick sign-in away from adding Maya to your DDX people list. The connection will finish automatically when you return.</p>
+      <div class="personpeek rv">
+        <div class="avatar">MC</div><div class="ptext"><b>Maya Chen</b><span>Head of Design · Dscout<br>DDX San Diego ’26</span></div>
+      </div>
+      <button class="btn btn-y btn-block rv" onclick="continueColdFlow()">Sign in to save this connection →</button>
+      <div class="stategrid rv" aria-label="Prototype recovery-state shortcuts">
+        <button onclick="go('autherror')">Expired code</button>
+        <button onclick="go('networkerror')">Offline save</button>
+        <button onclick="go('qrerror')">QR exceptions</button>
+        <button onclick="go('camdenied')">Camera denied</button>
+        <button onclick="go('sponsor')" style="grid-column:1/-1">Sponsor rapid capture</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============ AUTH RETURN / CONNECTION CLAIM ============ -->
+  <section class="screen" id="connecting">
+    <div class="topbar"><span style="width:44px"></span><span class="tag"><span class="dot"></span>Secure handoff</span><span style="width:44px"></span></div>
+    <div class="statewrap">
+      <div class="stateicon rv"><svg viewBox="0 0 24 24"><path d="M12 3v3M12 18v3M3 12h3M18 12h3"/><circle cx="12" cy="12" r="4"/></svg></div>
+      <h2 class="display rv">Finishing your<br><span class="h-serif" style="text-transform:none;color:var(--yellow)">connection</span></h2>
+      <p class="statecopy rv">You’re signed in. We’re safely claiming the badge you scanned before authentication.</p>
+      <div class="personpeek rv"><div class="avatar">MC</div><div class="ptext"><b>Maya Chen</b><span>Saving to your people list…</span></div></div>
+      <div class="statusline rv"><span class="spin"></span>Restoring your scan and checking for duplicates</div>
+      <button class="btn btn-w btn-block rv" onclick="go('connected')">Finish connection now</button>
+    </div>
+  </section>
+
+  <!-- ============ AUTH FAILURE ============ -->
+  <section class="screen" id="autherror">
+    <div class="topbar"><button class="iconbtn" aria-label="Back" onclick="go('qrteaser')"><svg class="ic" viewBox="0 0 24 24"><path d="M19 12H5M12 19l-7-7 7-7"/></svg></button><span></span><span style="width:44px"></span></div>
+    <div class="statewrap">
+      <div class="stateicon rv"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v6M12 17v.01"/></svg></div>
+      <h2 class="display rv">That code<br><span class="h-serif" style="text-transform:none;color:var(--yellow)">expired</span></h2>
+      <p class="statecopy rv">Codes are short-lived for your security. Maya’s badge is still waiting, so you won’t need to scan again.</p>
+      <div class="stateactions rv">
+        <button class="btn btn-y btn-block" onclick="resendColdCode()">Send a new code →</button>
+        <button class="btn btn-w btn-block" onclick="go('qrteaser')">Back to badge</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============ NETWORK / OFFLINE RECOVERY ============ -->
+  <section class="screen" id="networkerror">
+    <div class="topbar"><button class="iconbtn" aria-label="Back" onclick="go('qrteaser')"><svg class="ic" viewBox="0 0 24 24"><path d="M19 12H5M12 19l-7-7 7-7"/></svg></button><span class="tag">Saved on this device</span><span style="width:44px"></span></div>
+    <div class="statewrap">
+      <div class="stateicon rv"><svg viewBox="0 0 24 24"><path d="M5 12.5a10 10 0 0 1 14 0M8.5 16a5 5 0 0 1 7 0M3 3l18 18"/></svg></div>
+      <h2 class="display rv">Couldn’t save<br><span class="h-serif" style="text-transform:none;color:var(--yellow)">yet</span></h2>
+      <p class="statecopy rv">The venue connection dropped. We kept Maya’s badge on this device and will retry when you’re back online.</p>
+      <div class="personpeek rv"><div class="avatar">MC</div><div class="ptext"><b>Maya Chen</b><span>Pending sync · scanned at 11:42 am</span></div></div>
+      <div class="stateactions rv">
+        <button class="btn btn-y btn-block" onclick="go('connecting')">Try again →</button>
+        <button class="btn btn-w btn-block" onclick="go('home')">Keep browsing</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============ QR EXCEPTIONS ============ -->
+  <section class="screen" id="qrerror">
+    <div class="topbar"><button class="iconbtn" aria-label="Back" onclick="go('qrteaser')"><svg class="ic" viewBox="0 0 24 24"><path d="M19 12H5M12 19l-7-7 7-7"/></svg></button><span></span><span style="width:44px"></span></div>
+    <div class="statewrap" style="justify-content:flex-start">
+      <span class="eyebrow rv">Scanner recovery</span>
+      <h2 class="display rv" style="margin-top:8px;font-size:31px">Clear answers,<br><span class="h-serif" style="text-transform:none;color:var(--yellow)">no dead ends</span></h2>
+      <div class="errorstack rv">
+        <div class="errorrow"><span class="mark">!</span><div><b>That isn’t a DDX code</b><span>Keep the scanner open and point it at the QR on an attendee badge.</span></div></div>
+        <div class="errorrow"><span class="mark">YOU</span><div><b>This is your own badge</b><span>Ask the other person to show theirs. Only one of you needs to scan.</span></div></div>
+        <div class="errorrow"><span class="mark">✓</span><div><b>You already met Maya</b><span>Open the existing connection instead of creating a duplicate.</span></div></div>
+      </div>
+      <div class="stateactions rv">
+        <button class="btn btn-y btn-block" onclick="go('scan')">Scan another badge →</button>
+        <button class="btn btn-w btn-block" onclick="go('detail')">Open Maya</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============ CAMERA DENIED ============ -->
+  <section class="screen" id="camdenied">
+    <div class="topbar"><button class="iconbtn" aria-label="Back" onclick="go('camperm')"><svg class="ic" viewBox="0 0 24 24"><path d="M19 12H5M12 19l-7-7 7-7"/></svg></button><span></span><span style="width:44px"></span></div>
+    <div class="statewrap">
+      <div class="stateicon rv"><svg viewBox="0 0 24 24"><path d="M3 8.5A2.5 2.5 0 0 1 5.5 6h13A2.5 2.5 0 0 1 21 8.5v9a2.5 2.5 0 0 1-2.5 2.5h-13A2.5 2.5 0 0 1 3 17.5z"/><path d="M4 4l16 16"/></svg></div>
+      <h2 class="display rv">Camera access<br><span class="h-serif" style="text-transform:none;color:var(--yellow)">is off</span></h2>
+      <p class="statecopy rv">Turn on camera access in your browser’s site settings, then come back and retry. No images are stored.</p>
+      <div class="stateactions rv">
+        <button class="btn btn-y btn-block" onclick="go('scan')">I’ve enabled it — retry</button>
+        <button class="btn btn-w btn-block" onclick="toast('Open your camera app and scan any DDX badge')">Use your phone camera instead</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- ================= ONBOARDING ================= -->
+  <section class="screen" id="onboard">
+    <div class="scroll"><div class="safe">
+      <span class="eyebrow rv">Almost in</span>
+      <h2 class="display rv" style="margin-top:8px">This is your<br><span class="h-serif" style="text-transform:none;color:var(--yellow)">badge</span></h2>
+      <div class="rv"><span class="lumatag" id="verifytag">✓ Found on the Luma guest list</span></div>
+      <p class="rv" style="color:var(--mut);font-size:14.5px;line-height:1.6;margin:-10px 0 24px">
+        Hi <b style="color:#fff">Gauravi</b> — we've got your name and email from your ticket. Just one thing left.
+      </p>
+      <div class="rv">
+        <div class="field">
+          <label>What do you do? <span style="color:var(--mut2);font-weight:500">· shows when someone scans you</span></label>
+          <input class="input" value="" placeholder="e.g. Product Designer at Acme" autocomplete="organization-title">
+        </div>
+      </div>
+      <div class="switchrow rv">
+        <div class="t"><b>Share my email</b><span>People you connect with can see your email for follow-ups.</span></div>
+        <div class="switch on" onclick="this.classList.toggle('on')"></div>
+      </div>
+      <div class="rv" style="margin-top:24px">
+        <button class="btn btn-y btn-block" onclick="firstRun=true;go('home')">Show me my badge →</button>
+      </div>
+      <p class="finehint rv">You can add your LinkedIn, phone and photo later — we'll remind you.</p>
+    </div></div>
+  </section>
+
+  <!-- ============ CAMERA PRIMING (A4) ============ -->
+  <section class="screen" id="camperm">
+    <div class="topbar" style="background:#000">
+      <button class="iconbtn" aria-label="Back" onclick="go('home')"><svg class="ic" viewBox="0 0 24 24"><path d="M19 12H5M12 19l-7-7 7-7"/></svg></button>
+      <span></span><span style="width:44px"></span>
+    </div>
+    <div class="wrap">
+      <div class="permicon rv"><svg viewBox="0 0 24 24"><path d="M3 8.5A2.5 2.5 0 0 1 5.5 6h1.9a1 1 0 0 0 .84-.46l.92-1.42A1 1 0 0 1 10 3.6h4a1 1 0 0 1 .84.52l.92 1.42A1 1 0 0 0 16.6 6h1.9A2.5 2.5 0 0 1 21 8.5v9a2.5 2.5 0 0 1-2.5 2.5h-13A2.5 2.5 0 0 1 3 17.5z"/><circle cx="12" cy="12.6" r="3.6"/></svg></div>
+      <h2 class="display rv" style="font-size:31px">Let's turn on<br>your camera</h2>
+      <ul class="permlist rv">
+        <li><svg viewBox="0 0 24 24"><path d="m5 13 4 4L19 7"/></svg><span>Used only to read DDX badge codes</span></li>
+        <li><svg viewBox="0 0 24 24"><path d="m5 13 4 4L19 7"/></svg><span>No photos are taken, stored or uploaded</span></li>
+        <li><svg viewBox="0 0 24 24"><path d="m5 13 4 4L19 7"/></svg><span>You can turn it off any time in your browser</span></li>
+      </ul>
+      <button class="btn btn-y btn-block rv" onclick="go('scan')">Allow camera →</button>
+      <p class="finehint rv">Prefer not to? Your phone's own camera app can scan DDX codes too.</p>
+      <button class="reviewlink rv" onclick="go('camdenied')">Preview permission-denied recovery</button>
+    </div>
+  </section>
+
+  <!-- ================= HOME / MY QR ================= -->
+  <section class="screen" id="home">
+    <div class="scroll">
+      <div class="pagehead">
+        <div class="rv">
+          <h2><em>Hi, Gauravi</em></h2>
+          <span class="sub">DDX San Diego · Sept 17</span>
+        </div>
+      </div>
+      <div class="badge rv">
+        <div class="bhead">
+          <span class="ev">DDX <em>’26</em> · Attendee</span>
+          <div class="c" style="display:flex;gap:4px"><span style="width:0;height:0;border-top:7px solid transparent;border-bottom:7px solid transparent;border-left:10px solid #fff"></span><span style="width:0;height:0;border-top:7px solid transparent;border-bottom:7px solid transparent;border-left:10px solid var(--yellow)"></span></div>
+        </div>
+        <div class="qrwrap"><div class="qrbox"><svg id="myqr" viewBox="0 0 29 29" shape-rendering="crispEdges"></svg></div></div>
+        <div class="who"><b>Gauravi Linjara</b><span>Product Designer</span></div>
+        <div class="perf"><s></s><i></i><s></s></div>
+        <div class="foot"><span>№ 0417</span><em>The Inflection Point</em><span>SD ’26</span></div>
+      </div>
+      <p class="hint rv">Only one of you needs to scan — you'll both get the connection.</p>
+      <div class="coach rv" id="coachmark" hidden>
+        <svg viewBox="0 0 24 24"><path d="M12 19V5M5 12l7-7 7 7"/></svg>
+        Tap <b>Scan</b> below to collect someone
+      </div>
+      <div class="nudge rv" id="nudge" hidden onclick="go('settings')">
+        <div class="ico" style="width:38px;height:38px;border-radius:var(--r1);background:rgba(255,242,4,.1);display:flex;align-items:center;justify-content:center;flex-shrink:0">
+          <svg style="width:18px;height:18px;stroke:var(--yellow);stroke-width:1.9;fill:none;stroke-linecap:round;stroke-linejoin:round" viewBox="0 0 24 24"><path d="M8 11v6M8 8v.01M12 17v-4a2 2 0 0 1 4 0v4"/><rect x="3" y="3" width="18" height="18" rx="3"/></svg>
+        </div>
+        <div class="n1"><b>Add your LinkedIn</b><span>So the 7 people you've met can find you</span></div>
+        <button class="x" aria-label="Dismiss" onclick="event.stopPropagation();this.closest('.nudge').hidden=true"><svg viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12"/></svg></button>
+      </div>
+      <div class="rv" style="text-align:center;margin-top:16px">
+        <button class="walletbtn" onclick="toast('Added to Apple Wallet ✓')">
+          <svg viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="M3 10h18M3 13h18"/></svg>
+          Add to Apple Wallet
+        </button>
+      </div>
+      <div class="presented rv" data-static-partners>
+        <span class="lbl">Presented by</span>
+        <div class="marquee" style="margin-top:12px">
+          <div class="mtrack">
+            <span>FreshForm</span><span>dscout</span><span>GAIN Conversion</span><span>SD Design Week</span><span>Burnham Center</span>
+          </div>
+        </div>
+      </div>
+    </div>
+    <div class="tabbar" data-tab="home"></div>
+  </section>
+
+  <!-- ================= AGENDA ================= -->
+  <section class="screen" id="agenda">
+    <div class="topbar" style="background:#000;padding-bottom:16px">
+      <button class="iconbtn" aria-label="Back" onclick="go('event')"><svg class="ic" viewBox="0 0 24 24"><path d="M19 12H5M12 19l-7-7 7-7"/></svg></button>
+      <div style="text-align:center"><div style="font-size:15px;font-weight:700">Agenda</div><div style="font-size:11.5px;color:var(--mut)">Thursday, Sept 17</div></div>
+      <span style="width:44px"></span>
+    </div>
+    <div class="filterbar" id="filters"></div>
+    <div class="scroll" style="padding-top:176px">
+      <div id="agendalist"></div>
+    </div>
+    <div class="tabbar" data-tab="event"></div>
+  </section>
+
+  <!-- ================= EVENT HUB (MVP2 option) ================= -->
+  <section class="screen" id="event">
+    <div class="scroll">
+      <div class="pagehead">
+        <div class="rv">
+          <h2>DDX <em>San Diego</em></h2>
+          <span class="sub">Thursday, Sept 17 · Park &amp; Market</span>
+        </div>
+      </div>
+
+      <div class="hubcard rv" onclick="copyText('DDX2026guest','Wi-Fi password copied ✓')">
+        <div class="ico"><svg viewBox="0 0 24 24"><path d="M5 12.5a10 10 0 0 1 14 0M2 9a15 15 0 0 1 20 0M8.5 16a5 5 0 0 1 7 0"/><path d="M12 20v.01"/></svg></div>
+        <div class="tx"><b>Venue Wi-Fi</b><span>UCSD-Guest · tap to copy password</span></div>
+        <svg class="chev" viewBox="0 0 24 24"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg>
+      </div>
+
+      <div class="hubcard rv" onclick="go('agenda')" style="border-color:rgba(255,242,4,.3);background:linear-gradient(160deg,#1A1808,#0F0F0C)">
+        <div class="ico"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="17" rx="2"/><path d="M8 2v4M16 2v4M3 10h18"/></svg></div>
+        <div class="tx"><b>Now · 11:30</b><span>Table Talks &amp; Light Break · Lobby</span></div>
+        <svg class="chev" viewBox="0 0 24 24"><path d="m9 18 6-6-6-6"/></svg>
+      </div>
+      <div class="hubcard rv" onclick="go('agenda')">
+        <div class="ico"><svg viewBox="0 0 24 24"><path d="M8 6h13M8 12h13M8 18h13M3 6v.01M3 12v.01M3 18v.01"/></svg></div>
+        <div class="tx"><b>Full agenda</b><span>25 speakers · 3 panels · 6 workshops</span></div>
+        <svg class="chev" viewBox="0 0 24 24"><path d="m9 18 6-6-6-6"/></svg>
+      </div>
+
+      <div class="hubcard rv">
+        <div class="ico"><svg viewBox="0 0 24 24"><path d="m9 3 6 3 6-3v15l-6 3-6-3-6 3V6z"/><path d="M9 3v15M15 6v15"/></svg></div>
+        <div class="tx"><b>Venue map</b><span>Park &amp; Market · stages, workshops, food</span></div>
+        <svg class="chev" viewBox="0 0 24 24"><path d="m9 18 6-6-6-6"/></svg>
+      </div>
+
+      <div class="sponsorblock rv">
+        <div class="shead"><b>Partners</b><span>Tap to visit</span></div>
+        <div class="sgrid">
+          <div class="stile lead" onclick="toast('Opening freshform.com…')"><span class="tag2">Presenting partner</span><b>FreshForm</b></div>
+          <div class="stile" onclick="toast('Opening dscout.com…')"><b>dscout</b></div>
+          <div class="stile" onclick="toast('Opening gainconversion.com…')"><b>GAIN Conversion</b></div>
+          <div class="stile" onclick="toast('Opening sdweek.org…')"><b>SD Design Week</b></div>
+          <div class="stile" onclick="toast('Opening burnhamfoundation.org…')"><b>Burnham Center</b></div>
+        </div>
+      </div>
+    </div>
+    <div class="tabbar" data-tab="event"></div>
+  </section>
+
+  <!-- ================= SCANNER ================= -->
+  <section class="screen" id="scan">
+    <div class="viewport">
+      <div class="cam"></div>
+      <div class="blob b1"></div><div class="blob b2"></div>
+      <div class="reticle"><i></i><i></i><i></i><i></i><div class="beam"></div></div>
+      <div class="scanlabel"><span><span class="spin"></span>Looking for a DDX code…</span></div>
+    </div>
+    <div class="topbar" style="background:linear-gradient(rgba(0,0,0,.75),transparent)">
+      <button class="iconbtn" aria-label="Back" onclick="go(sponsorMode?'sponsor':'home')"><svg class="ic" viewBox="0 0 24 24"><path d="M19 12H5M12 19l-7-7 7-7"/></svg></button>
+      <span class="tag" style="background:rgba(0,0,0,.5)"><span class="dot"></span>Scanning</span>
+      <button class="iconbtn" aria-label="Toggle flashlight"><svg class="ic" viewBox="0 0 24 24"><path d="M12 2v7M9 5l3-3 3 3"/><circle cx="12" cy="15" r="5"/></svg></button>
+    </div>
+  </section>
+
+  <!-- ================= CONNECTED ================= -->
+  <section class="screen" id="connected">
+    <div class="topbar">
+      <button class="iconbtn" aria-label="Close" onclick="go('home')"><svg class="ic" viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12"/></svg></button>
+      <span class="eyebrow" style="margin-right:64px">Saved</span>
+      <span style="width:42px"></span>
+    </div>
+    <div class="wrap">
+      <div class="burst" id="burst"></div>
+      <div class="concard rv">
+        <div class="stamp">Connected</div>
+        <div class="avatar">MC</div>
+        <h3>Maya Chen</h3>
+        <p class="role">Head of Design · <b>Dscout</b></p>
+        <div class="links">
+          <span class="minipill li" style="cursor:pointer" onclick="window.open('https://www.linkedin.com/in/mayachen','_blank')"><svg viewBox="0 0 24 24" fill="#fff"><path d="M20.45 20.45h-3.55v-5.57c0-1.33-.03-3.04-1.85-3.04-1.86 0-2.14 1.45-2.14 2.94v5.67H9.36V9h3.41v1.56h.05c.47-.9 1.63-1.85 3.36-1.85 3.6 0 4.27 2.37 4.27 5.45v6.29zM5.34 7.43a2.06 2.06 0 1 1 0-4.12 2.06 2.06 0 0 1 0 4.12zM7.12 20.45H3.56V9h3.56v11.45z"/></svg>LinkedIn</span>
+          <span class="minipill" style="cursor:pointer" onclick="copyEmail('maya@dscout.com')"><svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h16v12H4z"/><path d="m4 7 8 6 8-6"/></svg>maya@dscout.com</span>
+        </div>
+        <div class="icebreak"><span class="lbl">Ask me about</span><em>“running diary studies with AI agents”</em></div>
+        <div class="record"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg><b>11:42 am</b><span>during Table Talks</span></div>
+      </div>
+      <div class="notebox rv">
+        <div class="field" style="margin:0"><label>Private note · only you see this</label>
+          <div class="notechips">
+            <button class="nchip" onclick="this.classList.toggle('on')">Follow up</button>
+            <button class="nchip" onclick="this.classList.toggle('on')">Wants intro</button>
+            <button class="nchip" onclick="this.classList.toggle('on')">Hiring</button>
+            <button class="nchip" onclick="this.classList.toggle('on')">Same industry</button>
+          </div>
+          <textarea id="notefield" placeholder="Anything else worth remembering?"></textarea>
+        </div>
+        <div class="savenote"><span class="dot"></span>Saved automatically</div>
+      </div>
+      <div class="cta">
+        <button class="btn btn-y btn-block rv" onclick="go('scan')">Scan another →</button>
+        <div class="ctarow rv">
+          <button class="btn btn-g" onclick="toast('Saved to iPhone contacts ✓')">Save to contacts</button>
+          <button class="btn btn-w" onclick="go('list')">Done</button>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ================= SPONSOR RAPID CAPTURE ================= -->
+  <section class="screen" id="sponsor">
+    <div class="topbar">
+      <button class="iconbtn" aria-label="Exit sponsor capture" onclick="sponsorMode=false;go('home')"><svg class="ic" viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12"/></svg></button>
+      <span class="tag"><span class="dot"></span>Sponsor mode</span><span style="width:44px"></span>
+    </div>
+    <div class="statewrap">
+      <div class="sponsorhead rv">
+        <div><span class="eyebrow">Rapid loop</span><h2 class="display" style="font-size:30px;margin-top:7px;max-width:190px">Sponsor capture</h2></div>
+        <div class="count" aria-label="12 collected"><b>12</b> collected</div>
+      </div>
+      <div class="capturecard rv">
+        <span class="saved">Saved just now</span>
+        <div class="personpeek"><div class="avatar">MC</div><div class="ptext"><b>Maya Chen</b><span>Head of Design · Dscout</span></div></div>
+        <div class="capturemeta"><span>11:42 am</span><span>Table Talks</span></div>
+      </div>
+      <button class="reviewlink rv" onclick="toggleSponsorNotes()" aria-expanded="false" id="sponsornotesbutton">Add a note before the next scan</button>
+      <div class="notebox rv" id="sponsornotes" hidden>
+        <div class="notechips">
+          <button class="nchip" onclick="this.classList.toggle('on')">Qualified lead</button>
+          <button class="nchip" onclick="this.classList.toggle('on')">Follow up</button>
+          <button class="nchip" onclick="this.classList.toggle('on')">Send demo</button>
+        </div>
+        <textarea placeholder="Optional private note"></textarea>
+        <div class="savenote"><span class="dot"></span>Saved automatically</div>
+      </div>
+    </div>
+    <div class="actiondock"><button class="btn btn-y btn-block" onclick="startSponsorScan()">Scan next →</button></div>
+  </section>
+
+  <!-- ================= CONNECTIONS LIST ================= -->
+  <section class="screen" id="list">
+    <div class="scroll">
+      <div class="pagehead">
+        <div class="rv">
+          <h2>People</h2>
+          <span class="sub"><b style="color:#fff">7</b> collected at DDX San Diego</span>
+        </div>
+        <button class="iconbtn rv" aria-label="Export CSV" onclick="toast('connections.csv exported ✓')"><svg class="ic" viewBox="0 0 24 24"><path d="M12 3v12M8 11l4 4 4-4M4 21h16"/></svg></button>
+      </div>
+      <div class="search rv">
+        <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+        <input placeholder="Search name, company, note…" oninput="filterList(this.value)">
+      </div>
+      <div id="peoplelist">
+        <div class="daylabel">DDX San Diego · Sept 17</div>
+        <div class="person" onclick="go('detail')">
+          <div class="avatar">MC</div>
+          <div class="info"><b>Maya Chen</b><span>Head of Design · Dscout</span><span class="note">during Table Talks · “intro her to Sarah”</span></div>
+          <time>11:42</time>
+        </div>
+        <div class="person"><div class="avatar">JR</div><div class="info"><b>Jordan Reyes</b><span>Staff PM · FreshForm</span><span class="note">during Your Customer Is Not Human</span></div><time>11:10</time></div>
+        <div class="person"><div class="avatar">AO</div><div class="info"><b>Amara Okafor</b><span>UX Research Lead · GAIN</span><span class="note">during Localizing UX Research</span></div><time>10:31</time></div>
+        <div class="person"><div class="avatar">DP</div><div class="info"><b>Dev Patel</b><span>Founder · Tidepool Labs</span><span class="note">during Opening Keynote · “coffee Friday”</span></div><time>10:02</time></div>
+        <div class="person"><div class="avatar">SK</div><div class="info"><b>Sofia Kim</b><span>Design Systems · Qualcomm</span><span class="note">during Opening Keynote</span></div><time>09:48</time></div>
+        <div class="person"><div class="avatar">LM</div><div class="info"><b>Luis Morales</b><span>Sr. Product Designer · Intuit</span><span class="note">during Coffee &amp; Networking</span></div><time>09:15</time></div>
+        <div class="person"><div class="avatar">TW</div><div class="info"><b>Tessa Wright</b><span>MFA Student · UCSD</span><span class="note">during Coffee &amp; Networking · “portfolio review”</span></div><time>08:52</time></div>
+      </div>
+      <div id="peopleempty" hidden>
+        <div class="emptywrap">
+          <div class="ghost">
+            <div class="person" style="margin:0"><div class="avatar">AO</div><div class="info"><b>Amara Okafor</b><span>UX Research Lead · GAIN</span><span class="note">during Localizing UX Research</span></div><time>10:31</time></div>
+          </div>
+          <h3>Your people will land here</h3>
+          <p>Scan someone's badge and they'll appear with the time — and the session you were both in.</p>
+          <div style="margin-top:24px"><button class="btn btn-y" style="display:inline-flex" onclick="go('camperm')">Scan your first badge →</button></div>
+        </div>
+      </div>
+    </div>
+    <div class="tabbar" data-tab="list"></div>
+  </section>
+
+  <!-- ================= DETAIL ================= -->
+  <section class="screen" id="detail">
+    <div class="topbar">
+      <button class="iconbtn" aria-label="Back to connections" onclick="go('list')"><svg class="ic" viewBox="0 0 24 24"><path d="M19 12H5M12 19l-7-7 7-7"/></svg></button>
+      <span></span>
+      <span style="width:42px"></span>
+    </div>
+    <div class="wrap">
+      <div class="dethead rv">
+        <div class="avatar">MC</div>
+        <h3>Maya Chen</h3>
+        <p>Head of Design · Dscout</p>
+        <div class="record"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg><b>Sept 17, 11:42 am</b><span>during Table Talks</span></div>
+      </div>
+      <div class="infocard rv">
+        <div class="inforow tap" onclick="copyEmail('maya@dscout.com')"><svg viewBox="0 0 24 24"><path d="M4 6h16v12H4z"/><path d="m4 7 8 6 8-6"/></svg><div class="v"><small>Email · tap to copy</small>maya@dscout.com</div><svg class="act" viewBox="0 0 24 24"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg></div>
+        <div class="inforow tap" onclick="copyText('+1 619 555 0142','Phone copied ✓')"><svg viewBox="0 0 24 24"><path d="M22 16.9v3a2 2 0 0 1-2.2 2 19.8 19.8 0 0 1-8.6-3.1 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.1 4.2 2 2 0 0 1 4.1 2h3a2 2 0 0 1 2 1.7c.1 1 .4 1.9.7 2.8a2 2 0 0 1-.4 2.1L8.1 9.9a16 16 0 0 0 6 6l1.3-1.3a2 2 0 0 1 2.1-.4c.9.3 1.8.6 2.8.7a2 2 0 0 1 1.7 2z"/></svg><div class="v"><small>Phone · tap to copy</small>+1 619 555 0142</div><svg class="act" viewBox="0 0 24 24"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg></div>
+        <div class="inforow tap" onclick="window.open('https://www.linkedin.com/in/mayachen','_blank')"><svg viewBox="0 0 24 24" style="stroke:none;fill:#0A66C2"><path d="M20.45 20.45h-3.55v-5.57c0-1.33-.03-3.04-1.85-3.04-1.86 0-2.14 1.45-2.14 2.94v5.67H9.36V9h3.41v1.56h.05c.47-.9 1.63-1.85 3.36-1.85 3.6 0 4.27 2.37 4.27 5.45v6.29zM5.34 7.43a2.06 2.06 0 1 1 0-4.12 2.06 2.06 0 0 1 0 4.12zM7.12 20.45H3.56V9h3.56v11.45z"/></svg><div class="v"><small>LinkedIn · opens profile</small>linkedin.com/in/mayachen</div><svg class="act" viewBox="0 0 24 24"><path d="M7 17 17 7M9 7h8v8"/></svg></div>
+        <div class="inforow"><svg viewBox="0 0 24 24"><path d="M21 11.5a8.38 8.38 0 0 1-8.5 8.5 8.5 8.5 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 8.5-8.5 8.38 8.38 0 0 1 8.5 8.5z"/></svg><div class="v"><small>Ask them about</small>“running diary studies with AI agents”</div></div>
+      </div>
+      <div class="ctarow rv" style="margin-top:20px">
+        <button class="btn btn-y" onclick="toast('Opening your mail app…')"><svg style="width:17px;height:17px;stroke:#000;stroke-width:2;fill:none;stroke-linecap:round;stroke-linejoin:round" viewBox="0 0 24 24"><path d="M4 6h16v12H4z"/><path d="m4 7 8 6 8-6"/></svg>Email Maya</button>
+        <button class="btn btn-g" onclick="toast('Saved to iPhone contacts ✓')">Save to contacts</button>
+      </div>
+      <div class="notebox rv" style="margin-top:24px">
+        <div class="field" style="margin:0"><label>Private note</label>
+          <div class="notechips">
+            <button class="nchip on" onclick="this.classList.toggle('on')">Follow up</button>
+            <button class="nchip on" onclick="this.classList.toggle('on')">Wants intro</button>
+            <button class="nchip" onclick="this.classList.toggle('on')">Hiring</button>
+            <button class="nchip" onclick="this.classList.toggle('on')">Same industry</button>
+          </div>
+          <textarea>Intro her to Sarah. Loved the diary-study workflow demo.</textarea>
+        </div>
+        <div class="savenote"><span class="dot"></span>Saved automatically</div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ================= SETTINGS ================= -->
+  <section class="screen" id="settings">
+    <div class="scroll">
+      <div class="pagehead">
+        <div class="rv"><h2>Profile</h2><span class="sub">Your details &amp; sharing</span></div>
+      </div>
+      <div class="form" style="padding-bottom:128px">
+        <div class="rv">
+          <div class="field"><label>Full name</label><input class="input" value="Gauravi Linjara"></div>
+          <div class="field"><label>Headline</label><input class="input" value="Product Designer"></div>
+          <div class="field"><label>Company</label><input class="input" placeholder="Where do you work?"></div>
+          <div class="field"><label>LinkedIn</label><input class="input" placeholder="linkedin.com/in/…"></div>
+          <div class="field"><label>Ask me about…</label>
+            <input class="input" id="icebreaker" placeholder="e.g. designing for AI agents">
+            <div class="notechips" style="margin:8px 0 0">
+              <button class="nchip" onclick="setIce(this)">design systems at scale</button>
+              <button class="nchip" onclick="setIce(this)">research with AI agents</button>
+              <button class="nchip" onclick="setIce(this)">breaking into UX</button>
+            </div>
+          </div>
+        </div>
+        <div class="switchrow rv">
+          <div class="t"><b>Share my email</b><span>Connections can see your email for follow-ups.</span></div>
+          <div class="switch on" onclick="this.classList.toggle('on')"></div>
+        </div>
+        <div class="signout rv"><button onclick="go('signin')">Sign out</button></div>
+      </div>
+    </div>
+    <div class="profiledock"><button class="btn btn-y btn-block" onclick="toast('Profile saved ✓')">Save profile</button></div>
+    <div class="tabbar" data-tab="settings"></div>
+  </section>
+
+  <div class="toast" id="toast" role="status" aria-live="polite">Saved</div>
+  </div></div>
+</div>
+
+<script>
+/* ---------- navigation ---------- */
+const screens=[...document.querySelectorAll('.screen')];
+/* ---------- tab bar: defined once, injected everywhere ---------- */
+const TABS=[
+  {id:'event',  label:'Event',  d:'<path d="M4 10.5 12 4l8 6.5V19a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 4 19z"/>'},
+  {id:'home',   label:'My QR',  d:'<rect x="3.5" y="3.5" width="7" height="7" rx="1.6"/><rect x="13.5" y="3.5" width="7" height="7" rx="1.6"/><rect x="3.5" y="13.5" width="7" height="7" rx="1.6"/><rect x="13.5" y="13.5" width="3" height="3" rx=".8"/><rect x="17.5" y="17.5" width="3" height="3" rx=".8"/>'},
+  {id:'list',   label:'People', d:'<circle cx="9.5" cy="8.5" r="3.3"/><path d="M3.8 19.6a5.7 5.7 0 0 1 11.4 0"/><circle cx="17.6" cy="9.4" r="2.4"/><path d="M16.4 14.4a4.7 4.7 0 0 1 3.8 5.2"/>'},
+  {id:'settings',label:'Profile',d:'<circle cx="12" cy="8.2" r="3.5"/><path d="M5.2 20a6.8 6.8 0 0 1 13.6 0"/>'},
+];
+const SCAN_D='<path d="M4 8V6a2 2 0 0 1 2-2h2M16 4h2a2 2 0 0 1 2 2v2M20 16v2a2 2 0 0 1-2 2h-2M8 20H6a2 2 0 0 1-2-2v-2"/><path d="M7.5 12h9"/>';
+function renderTabs(){
+  document.querySelectorAll('.tabbar').forEach(bar=>{
+    const active=bar.dataset.tab;
+    const item=t=>`<button class="titem${t.id===active?' on':''}"${t.id===active?' aria-current="page"':''} onclick="go('${t.id}')">
+      <span class="ib"><svg viewBox="0 0 24 24">${t.d}</svg></span>${t.label}</button>`;
+    bar.innerHTML =
+      item(TABS[0]) + item(TABS[1]) +
+      `<span class="scancell"><button class="scan" aria-label="Scan a badge" onclick="go(hasScanned?'scan':'camperm')"><svg viewBox="0 0 24 24">${SCAN_D}</svg></button></span>` +
+      item(TABS[2]) + item(TABS[3]);
+  });
+}
+renderTabs();
+
+/* ---------- agenda (real DDX San Diego schedule) ---------- */
+const NOW = 11*60+35; // demo "current time" = 11:35am
+const SESSIONS = [
+ {s:'09:00',e:'09:45',r:'net', t:'Open Doors: Coffee & Networking', k:'Welcome from the host & partners'},
+ {s:'09:45',e:'10:00',r:'main',t:'Opening Keynote', k:'Federico Casalegno|EVP of Design, Samsung'},
+ {s:'10:00',e:'10:30',r:'main',t:'Session to be announced', k:''},
+ {s:'10:30',e:'11:00',r:'main',t:'The State of Humanity-Centric Innovation', k:'Rowan Salama|Lead Product Researcher, Careem (Uber)'},
+ {s:'10:30',e:'11:00',r:'foyer',t:'Localizing UX Research', k:'Scott Robinson|CEO, FreshForm'},
+ {s:'11:00',e:'11:30',r:'main',t:'Your Customer Is Not Human', k:''},
+ {s:'11:30',e:'12:00',r:'net', t:'Table Talks & Light Break', k:'Scott Robinson, Elizabeth Yeongmin, Natashia Tjandra|Coffee, networking & expert discussions'},
+ {s:'12:00',e:'13:00',r:'main',t:'Drive, Play, Eat. Lessons learned from designers shaping our culture', k:'Brian LeDuc & Grace Rieger LeDuc|Learning Designed · Oteemo'},
+ {s:'12:00',e:'13:00',r:'work',t:'Workshop: Service Design / Service Jam', k:''},
+ {s:'13:00',e:'14:00',r:'net', t:'Lunch: Food, Drinks & Networking', k:''},
+ {s:'14:00',e:'14:30',r:'main',t:'F*** Productivity: Make Space for Creative Joy', k:'Stephanie Mencarelli|VP of Design, Adobe'},
+ {s:'14:00',e:'14:30',r:'main',t:'Startup World Cup — Qualification for $1M Award', k:'Pegasus Tech Ventures|6 ventures on the Future(s) of Digital Innovation'},
+ {s:'14:00',e:'15:00',r:'foyer',t:'Fireside Chat', k:'Kevin Wong|VP of Product Design, Webflow'},
+ {s:'14:30',e:'15:00',r:'main',t:'Design Didn’t Change — AI Just Exposed What Was Missing', k:''},
+ {s:'15:00',e:'15:30',r:'net', t:'Light Break & Fireside', k:'Scott Robinson & Alexander Danilowicz|FreshForm · Magic Patterns'},
+ {s:'15:30',e:'16:15',r:'main',t:'Session to be announced', k:'Lindsay Roxon|Sr. Research Strategist, Amazon'},
+ {s:'15:30',e:'16:15',r:'work',t:'Workshop: Playful Career Experiments for Thriving in the AI Era', k:''},
+ {s:'16:15',e:'16:45',r:'main',t:'When Qual Meets Scale: How AI Is Changing Human-Centered Research', k:'Diana Tobey & Natashia Tjandra|IDEO · EA Games'},
+ {s:'16:45',e:'17:15',r:'net', t:'Light Break: Coffee & Networking', k:''},
+ {s:'17:15',e:'18:00',r:'main',t:'Panel: Expectations and realities of being an enterprise design leader today', k:'Casalegno, Mencarelli, Wong · mod. Sebastian Gier|Samsung · Adobe · Webflow'},
+ {s:'17:15',e:'18:00',r:'work',t:'Workshop: From Optimizing Interfaces to Designing Organizations', k:'Twisha Shah-Brandenburg|Principal, Target'},
+ {s:'18:00',e:'20:00',r:'net', t:'Happy Hour: Food, Drinks & Open Networking', k:''},
+];
+const ROOMS = {main:'Main Stage', foyer:'Foyer', work:'Workshop', net:'Lobby'};
+const FILTERS = [['all','All'],['mine','My schedule'],['main','Main Stage'],['foyer','Foyer'],['work','Workshops'],['net','Networking']];
+const starred = new Set(['10:30|The State of Humanity-Centric Innovation']);
+let curFilter='all';
+const mins = t => +t.slice(0,2)*60 + +t.slice(3);
+const fmt = t => {let h=+t.slice(0,2),m=t.slice(3);const ap=h>=12?'pm':'am';h=h%12||12;return [h+':'+m,ap]};
+
+function renderAgenda(){
+  const fb=document.getElementById('filters');
+  fb.innerHTML=FILTERS.map(([k,l])=>`<button class="chip${k===curFilter?' on':''}" onclick="setFilter('${k}')">${l}</button>`).join('');
+  const rows=SESSIONS.filter(x=>{
+    if(curFilter==='all')return true;
+    if(curFilter==='mine')return starred.has(x.s+'|'+x.t);
+    return x.r===curFilter;
+  });
+  const box=document.getElementById('agendalist');
+  if(!rows.length){box.innerHTML='<p class="emptyfilter">Nothing starred yet. Tap the star on a session to build your own schedule.</p>';return}
+  const slots=[];
+  rows.forEach(x=>{const g=slots.find(g=>g.s===x.s); g?g.items.push(x):slots.push({s:x.s,items:[x]})});
+  box.innerHTML=slots.map(g=>{
+    const st=mins(g.s), en=Math.max(...g.items.map(i=>mins(i.e)));
+    const live=NOW>=st&&NOW<en, past=NOW>=en;
+    const [hh,ap]=fmt(g.s);
+    return `<div class="slot${live?' live':past?' past':''}">
+      <div class="rail"><div class="dot"></div><div class="t">${hh}</div><div class="m">${ap}</div></div>
+      <div class="slotcards">${g.items.map(x=>{
+        const [nm,sub]=(x.k||'').split('|');
+        const key=x.s+'|'+x.t, on=starred.has(key);
+        return `<div class="sess${live?' livecard':''}">
+          <div class="top">
+            <span class="room ${x.r}">${ROOMS[x.r]}</span>
+            ${live?'<span class="nowtag">Now</span>':''}
+            <button class="star${on?' on':''}" aria-label="Save session" onclick="event.stopPropagation();toggleStar('${key.replace(/'/g,"\\'")}',this)">
+              <svg viewBox="0 0 24 24"><path d="m12 3 2.9 5.9 6.5.9-4.7 4.6 1.1 6.5L12 17.8 6.2 20.9l1.1-6.5L2.6 9.8l6.5-.9z"/></svg>
+            </button>
+          </div>
+          <b>${x.t}</b>
+          ${nm?`<span class="spk"><i>${nm}</i>${sub?' · '+sub:''}</span>`:''}
+        </div>`}).join('')}</div>
+    </div>`}).join('');
+}
+function setFilter(k){curFilter=k;renderAgenda()}
+function toggleStar(key,el){
+  starred.has(key)?starred.delete(key):starred.add(key);
+  el.classList.toggle('on');
+  toast(starred.has(key)?'Added to your schedule ✓':'Removed from your schedule');
+  if(curFilter==='mine')renderAgenda();
+}
+function setGuestMode(on){
+  const t=document.getElementById('verifytag'); if(!t)return;
+  if(on){t.textContent='Guest profile · not on the ticket list';t.classList.add('warn')}
+  else{t.textContent='✓ Found on the Luma guest list';t.classList.remove('warn')}
+}
+let scanTimer=null;
+let pendingColdScan=false;
+let sponsorMode=false;
+// screens ordered by depth so transitions know which direction to move
+const DEPTH={signin:0,qrteaser:1,sent:1,notfound:1,autherror:2,onboard:2,connecting:3,networkerror:3,qrerror:4,camdenied:4,home:3,event:3,list:3,settings:3,agenda:4,camperm:4,scan:5,connected:6,sponsor:6,detail:4};
+let curScreen='signin';
+function go(id){
+  const back=(DEPTH[id]??0)<(DEPTH[curScreen]??0);
+  curScreen=id;
+  screens.forEach(s=>s.classList.remove('on','back'));
+  const el=document.getElementById(id);
+  el.classList.add('on');
+  if(back)el.classList.add('back');
+  // restart reveal animations
+  el.querySelectorAll('.rv').forEach(n=>{n.style.animation='none';n.offsetHeight;n.style.animation=''});
+  clearTimeout(scanTimer);
+  if(id==='scan'){scanTimer=setTimeout(()=>{go(sponsorMode?'sponsor':'connected')},2600);}
+  if(id==='connecting'){scanTimer=setTimeout(()=>{go('connected')},2200)}
+  if(id==='connected'){burst();hasScanned=true;firstRun=false;pendingColdScan=false;sponsorMode=false}
+  if(id==='agenda'){renderAgenda()}
+  if(id==='home'){
+    // first run: coach the one action that matters. After a scan: nudge for profile depth.
+    document.getElementById('coachmark').hidden=!firstRun;
+    document.getElementById('nudge').hidden=!hasScanned;
+    if(firstRun){const s=el.querySelector('.tabbar .scan');if(s){s.classList.remove('hint');void s.offsetWidth;s.classList.add('hint')}}
+  }
+  if(id==='list'){
+    // empty state only makes sense before the first scan
+    const isEmpty=firstRun&&!hasScanned;
+    document.getElementById('peopleempty').hidden=!isEmpty;
+    document.getElementById('peoplelist').hidden=isEmpty;
+    document.querySelector('#list .search').hidden=isEmpty;
+    document.querySelector('#list .pagehead .sub').innerHTML=isEmpty?'Nothing collected yet':'<b style="color:#fff">7</b> collected at DDX San Diego';
+  }
+}
+function sendLink(){
+  const v=document.getElementById('email').value||'you@studio.com';
+  document.getElementById('sentmail').textContent=v;
+  setGuestMode(false);
+  go('sent');
+  setTimeout(()=>{const f=document.querySelector('#codeboxes input');if(f)f.focus()},380);
+}
+/* ---------- onboarding & first-run helpers ---------- */
+let firstRun=false, hasScanned=false;
+function beginColdFlow(){
+  pendingColdScan=true;
+  go('qrteaser');
+}
+function continueColdFlow(){
+  pendingColdScan=true;
+  go('signin');
+  setTimeout(()=>document.getElementById('email').focus(),380);
+}
+function resendColdCode(){
+  pendingColdScan=true;
+  const v=document.getElementById('email').value||'you@studio.com';
+  document.getElementById('sentmail').textContent=v;
+  go('sent');
+  toast('A fresh code is on the way ✓');
+}
+function afterVerify(){
+  setGuestMode(false);
+  go(pendingColdScan?'connecting':'onboard');
+}
+function fillCode(){
+  const b=[...document.querySelectorAll('#codeboxes input')];
+  const code='481902';
+  b.forEach((el,i)=>{setTimeout(()=>{el.value=code[i];el.classList.add('filled');
+    if(i===5){setTimeout(afterVerify,420)}},i*70)});
+}
+function startSponsorScan(){
+  sponsorMode=true;
+  go('scan');
+}
+function toggleSponsorNotes(){
+  const panel=document.getElementById('sponsornotes');
+  const button=document.getElementById('sponsornotesbutton');
+  panel.hidden=!panel.hidden;
+  button.setAttribute('aria-expanded',String(!panel.hidden));
+  button.textContent=panel.hidden?'Add a note before the next scan':'Hide optional note';
+}
+function setIce(el){
+  document.getElementById('icebreaker').value=el.textContent;
+  document.querySelectorAll('#settings .nchip').forEach(c=>c.classList.remove('on'));
+  el.classList.add('on');
+}
+function togglePeopleEmpty(){
+  const empty=document.getElementById('peopleempty').hidden;
+  document.getElementById('peopleempty').hidden=!empty;
+  document.getElementById('peoplelist').hidden=empty;
+  document.querySelector('#list .search').hidden=empty;
+}
+function copyText(val,msg){
+  if(navigator.clipboard&&navigator.clipboard.writeText){navigator.clipboard.writeText(val).catch(()=>{})}
+  toast(msg);
+}
+function copyEmail(addr){copyText(addr,'Email copied ✓')}
+function toast(msg){
+  const t=document.getElementById('toast');t.textContent=msg;t.classList.add('show');
+  setTimeout(()=>t.classList.remove('show'),1900);
+}
+/* ---------- confetti burst on connect ---------- */
+function burst(){
+  const b=document.getElementById('burst');b.innerHTML='';
+  for(let i=0;i<18;i++){
+    const s=document.createElement('i');s.className='spark';
+    const a=Math.random()*Math.PI*2,d=60+Math.random()*110;
+    s.style.setProperty('--dx',Math.cos(a)*d+'px');
+    s.style.setProperty('--dy',Math.sin(a)*d-40+'px');
+    s.style.left='50%';s.style.top='90px';
+    s.style.animationDelay=(Math.random()*.15)+'s';
+    if(Math.random()<.35)s.style.background='#fff';
+    b.appendChild(s);
+  }
+}
+/* ---------- deterministic pseudo-QR ---------- */
+(function drawQR(){
+  const svg=document.getElementById('myqr');const N=29;let seed=20260917;
+  const rnd=()=>{seed=(seed*1103515245+12345)&0x7fffffff;return seed/0x7fffffff};
+  let cells='';
+  const finder=(x,y)=>{
+    cells+=`<rect x="${x}" y="${y}" width="7" height="7" fill="#000"/><rect x="${x+1}" y="${y+1}" width="5" height="5" fill="#fff"/><rect x="${x+2}" y="${y+2}" width="3" height="3" fill="#000"/>`;
+  };
+  const inFinder=(x,y)=>(x<8&&y<8)||(x>N-9&&y<8)||(x<8&&y>N-9);
+  for(let y=0;y<N;y++)for(let x=0;x<N;x++){
+    if(inFinder(x,y))continue;
+    if(rnd()<0.44)cells+=`<rect x="${x}" y="${y}" width="1" height="1" fill="#000"/>`;
+  }
+  finder(0,0);finder(N-7,0);finder(0,N-7);
+  svg.innerHTML=cells;
+})();
+/* OTP box behaviour: auto-advance, backspace, paste-whole-code */
+(function(){
+  const b=[...document.querySelectorAll('#codeboxes input')];
+  b.forEach((el,i)=>{
+    el.addEventListener('input',()=>{
+      el.value=el.value.replace(/\D/g,'').slice(0,1);
+      el.classList.toggle('filled',!!el.value);
+      if(el.value&&i<5)b[i+1].focus();
+      if(b.every(x=>x.value)){setTimeout(afterVerify,300)}
+    });
+    el.addEventListener('keydown',e=>{
+      if(e.key==='Backspace'&&!el.value&&i>0){b[i-1].focus();b[i-1].value='';b[i-1].classList.remove('filled')}
+    });
+    el.addEventListener('paste',e=>{
+      const t=(e.clipboardData||window.clipboardData).getData('text').replace(/\D/g,'').slice(0,6);
+      if(!t)return; e.preventDefault();
+      t.split('').forEach((c,j)=>{if(b[j]){b[j].value=c;b[j].classList.add('filled')}});
+      if(t.length===6)setTimeout(afterVerify,300);
+      else b[Math.min(t.length,5)].focus();
+    });
+  });
+})();
+
+/* Direct-linkable review states make design handoff and QA deterministic. */
+function openHashScreen(){
+  const id=location.hash.slice(1);
+  const target=document.getElementById(id);
+  if(!target||!target.classList.contains('screen'))return;
+  sponsorMode=id==='sponsor';
+  pendingColdScan=['qrteaser','connecting','autherror','networkerror'].includes(id);
+  go(id);
+}
+window.addEventListener('hashchange',openHashScreen);
+openHashScreen();
+</script>
+</body>
+</html>
