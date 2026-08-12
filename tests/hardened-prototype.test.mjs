@@ -120,6 +120,60 @@ test('builds the utility hub and four-place navigation', () => {
   assert.match(html, /aria-label="Open profile"/);
 });
 
+test('uses semantic controls for event utilities and the interactive Maya row', () => {
+  const html = readPrototype();
+  const event = screen(html, 'event');
+  assert.match(event, /<button[^>]+class="hubcard[^>]*>[\s\S]*?Next session/);
+  assert.match(event, /<button[^>]+class="hubcard[^>]*>[\s\S]*?Full agenda/);
+  assert.match(event, /<button[^>]+class="hubcard[^>]*>[\s\S]*?Venue Wi-Fi/);
+  assert.match(html, /<button type="button" class="person" aria-label="Open \$\{person\.name\}" onclick="go\('detail'\)">/);
+});
+
+test('gives agenda and people searches persistent accessible labels', () => {
+  const html = readPrototype();
+  assert.match(screen(html, 'agenda'), /<label class="sr-only" for="agenda-search">Search sessions<\/label>/);
+  assert.match(screen(html, 'list'), /<label class="sr-only" for="people-search">Search your people<\/label>/);
+});
+
+test('keeps Task 3 controls and support text at accessible minimum sizes', () => {
+  const html = readPrototype();
+  for (const selector of ['.walletbtn', '.chip', '.profile-row input', '.signout button']) {
+    const rule = html.match(new RegExp(`${selector.replace('.', '\\.') }\\{([^}]*)\\}`));
+    assert.ok(rule, `${selector} should have a CSS rule`);
+    assert.match(rule[1], /min-height:(?:4[4-9]|[5-9]\d|\d{3,})px/);
+  }
+  for (const selector of ['.event-meta small', '.profile-group-title', '.profile-row label', '.agenda-date']) {
+    const rule = html.match(new RegExp(`${selector.replace('.', '\\.') }\\{([^}]*)\\}`));
+    assert.ok(rule, `${selector} should have a CSS rule`);
+    assert.match(rule[1], /font-size:(?:1[2-9]|[2-9]\d|\d{3,})px/);
+  }
+});
+
+test('compensates hub headers for the device top safe area', () => {
+  const html = readPrototype();
+  for (const selector of ['.pagehead', '.hub-photo-header']) {
+    const rule = html.match(new RegExp(`${selector.replace('.', '\\.') }\\{([^}]*)\\}`));
+    assert.ok(rule, `${selector} should have a CSS rule`);
+    assert.match(rule[1], /env\(safe-area-inset-top\)/);
+  }
+});
+
+test('returns from profile to the hub screen that opened it', () => {
+  const html = readPrototype();
+  assert.match(screen(html, 'event'), /onclick="openProfile\('event'\)"/);
+  assert.match(screen(html, 'list'), /onclick="openProfile\('list'\)"/);
+  assert.match(screen(html, 'settings'), /onclick="closeProfile\(\)"/);
+  assert.match(html, /function openProfile\(origin\)[\s\S]*profileReturnScreen=origin[\s\S]*go\('settings'\)/);
+  assert.match(html, /function closeProfile\(\)\{go\(profileReturnScreen\)\}/);
+});
+
+test('shows the scan-first CTA only when the collection is empty', () => {
+  const html = readPrototype();
+  assert.match(screen(html, 'list'), /id="scan-first-cta"/);
+  assert.match(html, /const scanFirst=document\.getElementById\('scan-first-cta'\)/);
+  assert.match(html, /scanFirst\.hidden=hasPeople/);
+});
+
 test('makes badge setup optional details editable', () => {
   const onboard = screen(readPrototype(), 'onboard');
   assert.match(onboard, /<input[^>]+id="linkedin"[^>]+type="url"/);

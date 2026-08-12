@@ -30,6 +30,7 @@
 }
 *{margin:0;padding:0;box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 [hidden]{display:none !important}
+.sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
 html,body{height:100%}
 body{
   background:#0C0C0C;
@@ -114,7 +115,7 @@ button:focus-visible,.switch:focus-visible,.person:focus-visible,.inforow.tap:fo
 .display{font-weight:700;text-transform:uppercase;letter-spacing:-.02em;line-height:1.02}
 /* one in-app header system (large title). Editorial display type is reserved
    for the entry funnel — sign-in, magic link, onboarding — where it's a brand moment. */
-.pagehead{display:flex;align-items:flex-end;justify-content:space-between;gap:16px;padding:64px 20px 2px}
+.pagehead{display:flex;align-items:flex-end;justify-content:space-between;gap:16px;padding:max(64px,calc(env(safe-area-inset-top) + 20px)) 20px 2px}
 .pagehead h2{font-size:27px;font-weight:800;letter-spacing:-.03em;line-height:1.08}
 .pagehead h2 em{font-family:var(--serif);font-style:italic;font-weight:600;letter-spacing:-.01em;color:var(--yellow)}
 .pagehead .sub{display:block;font-size:13px;color:var(--mut);margin-top:4px;font-weight:500;letter-spacing:0}
@@ -339,7 +340,7 @@ svg.ic{width:19px;height:19px;stroke:currentColor;stroke-width:2;fill:none;strok
   position:absolute;top:20px;right:-38px;transform:rotate(35deg);background:var(--yellow);color:#000;
   font-size:10px;font-weight:800;letter-spacing:.24em;text-transform:uppercase;padding:8px 44px;
 }
-.walletbtn{all:unset;box-sizing:border-box;cursor:pointer;display:inline-flex;align-items:center;gap:8px;background:#000;border:1.5px solid #fff;border-radius:var(--r1);padding:8px 16px;font-family:var(--sans);font-weight:600;font-size:13.5px;color:#fff;transition:transform .15s}
+.walletbtn{all:unset;box-sizing:border-box;cursor:pointer;display:inline-flex;align-items:center;gap:8px;min-height:44px;background:#000;border:1.5px solid #fff;border-radius:var(--r1);padding:8px 16px;font-family:var(--sans);font-weight:600;font-size:13.5px;color:#fff;transition:transform .15s}
 .walletbtn:active{transform:scale(.95)}
 .walletbtn svg{width:18px;height:18px;stroke:#fff;stroke-width:1.8;fill:none;stroke-linecap:round;stroke-linejoin:round}
 .icebreak{margin:16px auto 0;max-width:290px;background:rgba(255,242,4,.08);border-radius:var(--r2);padding:16px 16px;text-align:center;position:relative}
@@ -373,7 +374,7 @@ svg.ic{width:19px;height:19px;stroke:currentColor;stroke-width:2;fill:none;strok
 .search input{width:100%;background:#101010;border:1.5px solid transparent;border-radius:var(--pill);color:#fff;font-family:var(--sans);font-size:15px;padding:16px 16px 16px 44px;outline:none;transition:border-color .2s,background .2s}
 .search input:focus{border-color:var(--yellow);background:#0C0C0C}
 .daylabel{padding:24px 20px 8px;font-size:12.5px;font-weight:700;letter-spacing:0;color:var(--mut2)}
-.person{display:flex;align-items:center;gap:12px;padding:12px;cursor:pointer;transition:background .15s,transform .12s ease-out;border-radius:var(--r2);margin:0 8px}
+.person{all:unset;box-sizing:border-box;width:calc(100% - 16px);display:flex;align-items:center;gap:12px;padding:12px;cursor:pointer;font-family:var(--sans);color:inherit;text-align:left;transition:background .15s,transform .12s ease-out;border-radius:var(--r2);margin:0 8px}
 .person:active{background:#141414;transform:scale(.985)}
 .person .avatar{width:44px;height:44px;font-size:14.5px;font-weight:700;background:#1A1A1A;color:rgba(255,255,255,.82);border-color:transparent}
 .person .info{flex:1;min-width:0}
@@ -391,7 +392,7 @@ svg.ic{width:19px;height:19px;stroke:currentColor;stroke-width:2;fill:none;strok
 #event .scroll{padding-bottom:128px}
 #event .head{padding:64px 20px 4px}
 #event h2{font-size:34px}
-.hubcard{margin:16px 20px 0;background:#111;border:1px solid var(--line);border-radius:var(--r2);padding:16px;display:flex;align-items:center;gap:16px;cursor:pointer;transition:background .15s,transform .12s ease-out}
+.hubcard{all:unset;box-sizing:border-box;width:calc(100% - 40px);margin:16px 20px 0;background:#111;border:1px solid var(--line);border-radius:var(--r2);padding:16px;display:flex;align-items:center;gap:16px;cursor:pointer;font-family:var(--sans);color:#fff;text-align:left;touch-action:manipulation;transition:background .15s,transform .12s ease-out}
 .hubcard:active{background:#161616;transform:scale(.99)}
 .hubcard .ico{width:44px;height:44px;border-radius:var(--r1);background:rgba(255,242,4,.1);display:flex;align-items:center;justify-content:center;flex-shrink:0}
 .hubcard .ico svg{width:20px;height:20px;stroke:var(--yellow);stroke-width:1.9;fill:none;stroke-linecap:round;stroke-linejoin:round}
@@ -403,7 +404,7 @@ svg.ic{width:19px;height:19px;stroke:currentColor;stroke-width:2;fill:none;strok
 #agenda .scroll{padding-bottom:128px}
 .filterbar{position:absolute;top:max(104px, calc(env(safe-area-inset-top) + 68px));left:0;right:0;z-index:55;display:flex;gap:8px;overflow-x:auto;padding:8px 20px 16px;background:#000;scrollbar-width:none;border-bottom:1px solid var(--line)}
 .filterbar::-webkit-scrollbar{display:none}
-.chip{all:unset;box-sizing:border-box;cursor:pointer;flex-shrink:0;font-family:var(--sans);font-size:13px;font-weight:600;color:var(--mut);border:1px solid var(--line2);border-radius:var(--pill);padding:8px 16px;touch-action:manipulation;transition:.15s}
+.chip{all:unset;box-sizing:border-box;cursor:pointer;flex-shrink:0;min-height:44px;font-family:var(--sans);font-size:13px;font-weight:600;color:var(--mut);border:1px solid var(--line2);border-radius:var(--pill);padding:8px 16px;touch-action:manipulation;transition:.15s}
 .chip:active{transform:scale(.95)}
 .chip.on{background:var(--yellow);border-color:var(--yellow);color:#000;font-weight:700}
 .slot{display:flex;gap:16px;padding:0 20px}
@@ -532,7 +533,7 @@ svg.ic{width:19px;height:19px;stroke:currentColor;stroke-width:2;fill:none;strok
 .profiledock{position:absolute;left:0;right:0;bottom:72px;z-index:89;padding:28px 20px 12px;background:linear-gradient(transparent,#000 30%)}
 .profiledock .btn{padding-block:14px}
 .signout{margin-top:24px;text-align:center}
-.signout button{all:unset;cursor:pointer;color:var(--mut2);font-size:13.5px;font-weight:600;font-family:var(--sans);letter-spacing:.04em;border-bottom:1px solid var(--line2);padding-bottom:2px}
+.signout button{all:unset;box-sizing:border-box;cursor:pointer;display:inline-flex;align-items:center;min-height:44px;color:var(--mut2);font-size:13.5px;font-weight:600;font-family:var(--sans);letter-spacing:.04em;border-bottom:1px solid var(--line2);padding:8px}
 
 /* ====== HARDENED STATES ====== */
 .statewrap{flex:1;display:flex;flex-direction:column;justify-content:center;padding:116px 20px 32px;overflow-y:auto}
@@ -615,7 +616,7 @@ svg.ic{width:19px;height:19px;stroke:currentColor;stroke-width:2;fill:none;strok
 .icon-button{all:unset;box-sizing:border-box;cursor:pointer;display:grid;place-items:center;width:44px;height:44px;border-radius:50%;font:800 13px var(--sans);touch-action:manipulation}
 .profile-entry{background:var(--yellow);color:#111;box-shadow:0 0 0 1px rgba(255,242,0,.2)}
 .utility-surface .profile-entry{background:#111;color:var(--yellow)}
-.hub-photo-header{height:236px;padding:70px 20px 24px;position:relative;display:flex;flex-direction:column;justify-content:flex-end;background:linear-gradient(180deg,rgba(6,6,6,.02),rgba(6,6,6,.76)),url('https://images.squarespace-cdn.com/content/v1/6484538437497e658ccebff0/1768757562327-RN33JOR9JU39MCMUMYZO/22_ASA5590.jpg?format=1500w') center/cover;color:#fff}
+.hub-photo-header{height:236px;padding:max(70px,calc(env(safe-area-inset-top) + 28px)) 20px 24px;position:relative;display:flex;flex-direction:column;justify-content:flex-end;background:linear-gradient(180deg,rgba(6,6,6,.02),rgba(6,6,6,.76)),url('https://images.squarespace-cdn.com/content/v1/6484538437497e658ccebff0/1768757562327-RN33JOR9JU39MCMUMYZO/22_ASA5590.jpg?format=1500w') center/cover;color:#fff}
 .hub-photo-header .eyebrow{font-size:12px;letter-spacing:.14em;text-transform:uppercase}.hub-photo-header h2{font-size:34px;letter-spacing:-.04em;margin-top:5px}.hub-photo-header p{font-size:13px;color:rgba(255,255,255,.78);margin-top:5px}
 .hub-sheet{position:relative;margin-top:-26px;min-height:calc(100dvh - 210px);padding:24px 20px 132px;border-radius:30px 30px 0 0;background:var(--warm-paper);color:var(--ink)}
 .qr-identity-card{background:var(--surface-white);border-radius:22px;padding:18px;box-shadow:0 12px 34px rgba(17,17,15,.08)}
@@ -624,16 +625,17 @@ svg.ic{width:19px;height:19px;stroke:currentColor;stroke-width:2;fill:none;strok
 .scan-explainer{font-size:13.5px;line-height:1.5;color:var(--muted);text-align:center;margin:16px auto 0;max-width:300px}.scan-explainer b{color:var(--ink)}
 .hub-sheet .walletbtn{display:flex;margin:16px auto 0}
 .hub-head{display:flex;align-items:center;justify-content:space-between;gap:16px}
-.event-meta{margin:18px 20px 0;padding:16px;border:1px solid var(--line);border-radius:18px;background:#111;display:grid;grid-template-columns:1fr 1fr;gap:14px}.event-meta small{display:block;color:var(--mut2);font-size:11px;margin-bottom:4px}.event-meta b{font-size:14px}
+.event-meta{margin:18px 20px 0;padding:16px;border:1px solid var(--line);border-radius:18px;background:#111;display:grid;grid-template-columns:1fr 1fr;gap:14px}.event-meta small{display:block;color:var(--mut2);font-size:12px;margin-bottom:4px}.event-meta b{font-size:14px}
 #agenda .scroll{padding-top:112px}.agenda-search{margin-top:8px}.agenda-search input{background:#101010}.agenda-controls .filterbar{position:static;background:transparent;border-bottom:0;padding:12px 20px 6px}
 .utility-surface .pagehead h2,.utility-surface .person .info b{color:var(--ink)}.utility-surface .pagehead .sub,.utility-surface .person .info span,.utility-surface .daylabel{color:var(--muted)}
 .utility-surface .search input{background:var(--surface-white);color:var(--ink);border-color:rgba(17,17,15,.1)}.utility-surface .search input:focus{background:#fff;border-color:var(--ink)}
 .utility-surface .search svg{stroke:var(--muted)}
-.utility-surface .person{border-bottom:1px solid rgba(17,17,15,.07);border-radius:0;margin:0 20px;padding:14px 0}.utility-surface .person .avatar{background:#111;color:var(--yellow)}.utility-surface .person .info .note,.utility-surface .person time{color:#7c7c76}
+.utility-surface .person{width:calc(100% - 40px);border-bottom:1px solid rgba(17,17,15,.07);border-radius:0;margin:0 20px;padding:14px 0}.utility-surface .person .avatar{background:#111;color:var(--yellow)}.utility-surface .person .info .note,.utility-surface .person time{color:#7c7c76}
 .utility-surface .emptywrap p{color:var(--muted)}
 .utility-surface .profiledock{background:linear-gradient(transparent,var(--warm-paper) 30%)}
-.profile-groups{padding:6px 20px 148px}.profile-group{margin-top:14px;border-radius:18px;overflow:hidden;background:var(--surface-white);box-shadow:0 6px 20px rgba(17,17,15,.05)}.profile-group-title{padding:16px 4px 7px;color:#686862;font-size:11px;font-weight:800;letter-spacing:.11em;text-transform:uppercase}
-.profile-row{min-height:66px;padding:13px 15px;border-bottom:1px solid rgba(17,17,15,.08);display:flex;align-items:center;gap:13px}.profile-row:last-child{border-bottom:0}.profile-row .optional-icon{width:36px;height:36px}.profile-row label{display:block;font-size:11px;font-weight:700;color:var(--muted);margin-bottom:4px}.profile-row input{width:100%;border:0;outline:0;background:transparent;color:var(--ink);font:600 14px var(--sans)}.profile-row .copy{font-size:13px;line-height:1.45}.profile-row .copy b{display:block;font-size:14px}.profile-row .copy span{display:block;color:var(--muted);margin-top:3px}
+.profile-groups{padding:6px 20px 148px}.profile-group{margin-top:14px;border-radius:18px;overflow:hidden;background:var(--surface-white);box-shadow:0 6px 20px rgba(17,17,15,.05)}.profile-group-title{padding:16px 4px 7px;color:#686862;font-size:12px;font-weight:800;letter-spacing:.11em;text-transform:uppercase}
+.profile-row{min-height:66px;padding:13px 15px;border-bottom:1px solid rgba(17,17,15,.08);display:flex;align-items:center;gap:13px}.profile-row:last-child{border-bottom:0}.profile-row .optional-icon{width:36px;height:36px}.profile-row label{display:block;font-size:12px;font-weight:700;color:var(--muted);margin-bottom:4px}.profile-row input{width:100%;min-height:44px;border:0;outline:0;background:transparent;color:var(--ink);font:600 14px var(--sans)}.profile-row .copy{font-size:13px;line-height:1.45}.profile-row .copy b{display:block;font-size:14px}.profile-row .copy span{display:block;color:var(--muted);margin-top:3px}
+.agenda-date{font-size:12px;color:var(--mut)}
 </style>
 </head>
 <body>
@@ -861,12 +863,13 @@ svg.ic{width:19px;height:19px;stroke:currentColor;stroke-width:2;fill:none;strok
   <section class="screen" id="agenda">
     <div class="topbar" style="background:#000;padding-bottom:16px">
       <button class="iconbtn" aria-label="Back" onclick="go('event')"><svg class="ic" viewBox="0 0 24 24"><path d="M19 12H5M12 19l-7-7 7-7"/></svg></button>
-      <div style="text-align:center"><div style="font-size:15px;font-weight:700">Agenda</div><div style="font-size:11.5px;color:var(--mut)">Thursday, Sept 17</div></div>
+      <div style="text-align:center"><div style="font-size:15px;font-weight:700">Agenda</div><div class="agenda-date">Thursday, Sept 17</div></div>
       <span style="width:44px"></span>
     </div>
     <div class="scroll">
       <div class="agenda-controls">
         <div class="search agenda-search">
+          <label class="sr-only" for="agenda-search">Search sessions</label>
           <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
           <input id="agenda-search" placeholder="Search sessions" oninput="renderAgenda(this.value)">
         </div>
@@ -885,7 +888,7 @@ svg.ic{width:19px;height:19px;stroke:currentColor;stroke-width:2;fill:none;strok
           <h2>DDX San Diego</h2>
           <span class="sub">Thursday, September 17 · Park &amp; Market</span>
         </div>
-        <button class="icon-button profile-entry" aria-label="Open profile" onclick="go('settings')">GL</button>
+        <button class="icon-button profile-entry" aria-label="Open profile" onclick="openProfile('event')">GL</button>
       </div>
 
       <div class="event-meta rv">
@@ -893,16 +896,16 @@ svg.ic{width:19px;height:19px;stroke:currentColor;stroke-width:2;fill:none;strok
         <div><small>Weather</small><b>72° · Sunny</b></div>
       </div>
 
-      <div class="hubcard rv" onclick="go('agenda')" style="border-color:rgba(255,242,4,.3);background:linear-gradient(160deg,#1A1808,#0F0F0C)">
+      <button type="button" class="hubcard rv" onclick="go('agenda')" aria-label="Open next session in agenda" style="border-color:rgba(255,242,4,.3);background:linear-gradient(160deg,#1A1808,#0F0F0C)">
         <div class="ico"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="17" rx="2"/><path d="M8 2v4M16 2v4M3 10h18"/></svg></div>
         <div class="tx"><b>Next session · 12:00</b><span>Drive, Play, Eat · Main Stage</span></div>
         <svg class="chev" viewBox="0 0 24 24"><path d="m9 18 6-6-6-6"/></svg>
-      </div>
-      <div class="hubcard rv" onclick="go('agenda')">
+      </button>
+      <button type="button" class="hubcard rv" onclick="go('agenda')" aria-label="Open full agenda">
         <div class="ico"><svg viewBox="0 0 24 24"><path d="M8 6h13M8 12h13M8 18h13M3 6v.01M3 12v.01M3 18v.01"/></svg></div>
         <div class="tx"><b>Full agenda</b><span>25 speakers · 3 panels · 6 workshops</span></div>
         <svg class="chev" viewBox="0 0 24 24"><path d="m9 18 6-6-6-6"/></svg>
-      </div>
+      </button>
 
       <div class="hubcard rv">
         <div class="ico"><svg viewBox="0 0 24 24"><path d="m9 3 6 3 6-3v15l-6 3-6-3-6 3V6z"/><path d="M9 3v15M15 6v15"/></svg></div>
@@ -910,11 +913,11 @@ svg.ic{width:19px;height:19px;stroke:currentColor;stroke-width:2;fill:none;strok
         <svg class="chev" viewBox="0 0 24 24"><path d="m9 18 6-6-6-6"/></svg>
       </div>
 
-      <div class="hubcard rv" onclick="copyText('DDX2026guest','Wi-Fi password copied ✓')">
+      <button type="button" class="hubcard rv" onclick="copyText('DDX2026guest','Wi-Fi password copied ✓')" aria-label="Copy venue Wi-Fi password">
         <div class="ico"><svg viewBox="0 0 24 24"><path d="M5 12.5a10 10 0 0 1 14 0M2 9a15 15 0 0 1 20 0M8.5 16a5 5 0 0 1 7 0"/><path d="M12 20v.01"/></svg></div>
         <div class="tx"><b>Venue Wi-Fi</b><span>UCSD-Guest · tap to copy password</span></div>
         <svg class="chev" viewBox="0 0 24 24"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg>
-      </div>
+      </button>
 
       <div class="sponsorblock rv">
         <div class="shead"><b>Partners</b><span>Tap to visit</span></div>
@@ -1026,9 +1029,10 @@ svg.ic{width:19px;height:19px;stroke:currentColor;stroke-width:2;fill:none;strok
           <h2>People</h2>
           <span class="sub" id="peoplecount">Collected at DDX San Diego</span>
         </div>
-        <button class="icon-button profile-entry" aria-label="Open profile" onclick="go('settings')">GL</button>
+        <button class="icon-button profile-entry" aria-label="Open profile" onclick="openProfile('list')">GL</button>
       </div>
       <div class="search rv">
+        <label class="sr-only" for="people-search">Search your people</label>
         <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
         <input id="people-search" placeholder="Search your people" oninput="renderPeople(this.value)">
       </div>
@@ -1040,7 +1044,7 @@ svg.ic{width:19px;height:19px;stroke:currentColor;stroke-width:2;fill:none;strok
         <div class="emptywrap">
           <h3>Your people will land here</h3>
           <p>Scan someone's badge and they'll appear with the time — and the session you were both in.</p>
-          <div style="margin-top:24px"><button class="btn btn-y" style="display:inline-flex" onclick="go(PROTOTYPE_STATE.cameraDecision === 'granted' ? 'scan' : 'camperm')">Scan your first badge →</button></div>
+          <div id="scan-first-cta" style="margin-top:24px"><button class="btn btn-y" style="display:inline-flex" onclick="go(PROTOTYPE_STATE.cameraDecision === 'granted' ? 'scan' : 'camperm')">Scan your first badge →</button></div>
         </div>
       </div>
     </div>
@@ -1091,7 +1095,7 @@ svg.ic{width:19px;height:19px;stroke:currentColor;stroke-width:2;fill:none;strok
     <div class="scroll">
       <div class="pagehead">
         <div class="rv"><h2>Profile</h2><span class="sub">Your badge and sharing details</span></div>
-        <button class="icon-button profile-entry" aria-label="Close profile" onclick="go('event')">×</button>
+        <button class="icon-button profile-entry" aria-label="Close profile" onclick="closeProfile()">×</button>
       </div>
       <div class="profile-groups">
         <div class="profile-group-title rv">Identity</div>
@@ -1198,9 +1202,11 @@ function renderPeopleRows(rows){
   const empty=document.getElementById('peopleempty');
   const search=document.querySelector('#list .search');
   const count=document.getElementById('peoplecount');
+  const scanFirst=document.getElementById('scan-first-cta');
   if(!box||!list||!empty)return;
   count.textContent=hasPeople?`${PROTOTYPE_STATE.people.length} collected at DDX San Diego`:'Nothing collected yet';
   search.hidden=!hasPeople;
+  scanFirst.hidden=hasPeople;
   list.hidden=!rows.length;
   empty.hidden=!!rows.length;
   const heading=empty.querySelector('h3');
@@ -1210,10 +1216,12 @@ function renderPeopleRows(rows){
   box.innerHTML=rows.map((person)=>{
     const note=PROTOTYPE_STATE.notes[person.id] || '';
     const tags=PROTOTYPE_STATE.tags[person.id] || [];
-    return `<div class="person"${person.id==='maya'?" onclick=\"go('detail')\"":''}>
-      <div class="avatar">${person.initials}</div>
+    const content=`<div class="avatar">${person.initials}</div>
       <div class="info"><b>${person.name}</b><span>${person.role} · ${person.org}</span><span class="note">during ${person.context}${note?' · “'+note+'”':''}${tags.length?' · '+tags.join(' · '):''}</span></div>
-      <time>${person.time}</time>
+      <time>${person.time}</time>`;
+    if(person.id==='maya')return `<button type="button" class="person" aria-label="Open ${person.name}" onclick="go('detail')">${content}</button>`;
+    return `<div class="person">
+      ${content}
     </div>`;
   }).join('');
 }
@@ -1292,6 +1300,7 @@ const PROTOTYPE_STATE={
   tags:{maya:['Follow up','Wants intro'],dev:['Follow up'],tessa:['Portfolio']},
 };
 let sponsorMode=false;
+let profileReturnScreen='event';
 // screens ordered by depth so transitions know which direction to move
 const DEPTH={signin:0,qrteaser:1,sent:1,notfound:1,autherror:2,onboard:2,connecting:3,networkerror:3,qrerror:4,camdenied:4,home:3,event:3,list:3,settings:3,agenda:4,camperm:4,scan:5,connected:6,sponsor:6,detail:4};
 let curScreen='signin';
@@ -1320,6 +1329,8 @@ function go(id){
     document.getElementById('icebreaker').value=PROTOTYPE_STATE.conversationPrompt;
   }
 }
+function openProfile(origin){profileReturnScreen=origin;go('settings')}
+function closeProfile(){go(profileReturnScreen)}
 function sendCode(){
   const v=document.getElementById('email').value||'you@studio.com';
   document.getElementById('sentmail').textContent=v;
