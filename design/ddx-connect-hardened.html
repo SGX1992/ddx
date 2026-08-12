@@ -9,17 +9,18 @@
 <link href="https://fonts.googleapis.com/css2?family=Archivo:ital,wght@0,400;0,500;0,600;0,700;0,800;0,900;1,400&family=Playfair+Display:ital,wght@1,500;1,600;1,700&display=swap" rel="stylesheet">
 <style>
 :root{
-  --yellow:#FFF204;
-  --black:#000000;
-  --ink:#0A0A0A;
+  --ddx-yellow:#FFF200;--event-black:#060606;--warm-paper:#F3F2ED;
+  --surface-white:#FFFEFA;--ink:#11110F;--muted:#72726D;
+  --safe-bottom:max(18px,env(safe-area-inset-bottom));--tab-clearance:104px;
+  --yellow:var(--ddx-yellow);
+  --black:var(--event-black);
   --card:#121212;
   --card2:#181818;
   --line:rgba(255,255,255,.08);
   --line2:rgba(255,255,255,.14);
   --mut:rgba(255,255,255,.55);
   --mut2:rgba(255,255,255,.52);
-  --tab-clearance:112px;
-  --sans:'Archivo','Helvetica Neue',Arial,sans-serif;
+  --sans:-apple-system,BlinkMacSystemFont,"SF Pro Display","Helvetica Neue",Arial,sans-serif;
   --serif:'Playfair Display',Georgia,serif;
   --pill:300px;
   /* one radius scale, four steps */
@@ -32,11 +33,15 @@
 html,body{height:100%}
 body{
   background:#0C0C0C;
-  font-family:var(--sans);
+  font-family:-apple-system,BlinkMacSystemFont,"SF Pro Display","Helvetica Neue",Arial,sans-serif;
   color:#fff;
   -webkit-font-smoothing:antialiased;
   overflow:hidden;
 }
+.event-surface{background:var(--event-black);color:#fff}
+.utility-surface{background:var(--warm-paper);color:var(--ink)}
+.glass-nav{background:rgba(24,24,22,.68);border:1px solid rgba(255,255,255,.16);backdrop-filter:blur(22px) saturate(135%)}
+.content-sheet{background:var(--warm-paper);color:var(--ink);border-radius:36px 36px 0 0}
 /* ============ DESKTOP STAGE / PHONE FRAME ============ */
 .stage{
   height:100dvh;display:flex;align-items:center;justify-content:center;gap:48px;
@@ -224,7 +229,7 @@ svg.ic{width:19px;height:19px;stroke:currentColor;stroke-width:2;fill:none;strok
 .nudge .n1{flex:1;min-width:0}
 .nudge b{display:block;font-size:14px;font-weight:700}
 .nudge span{display:block;font-size:12.5px;color:var(--mut);margin-top:2px}
-.nudge .x{all:unset;cursor:pointer;width:30px;height:30px;display:flex;align-items:center;justify-content:center;color:var(--mut2);flex-shrink:0}
+.nudge .x{all:unset;cursor:pointer;width:44px;height:44px;display:flex;align-items:center;justify-content:center;color:var(--mut2);flex-shrink:0}
 .nudge .x svg{width:15px;height:15px;stroke:currentColor;stroke-width:2;fill:none;stroke-linecap:round}
 
 /* ====== MAGIC SENT ====== */

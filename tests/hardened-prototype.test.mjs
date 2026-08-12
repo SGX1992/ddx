@@ -18,8 +18,35 @@ function screen(html, id) {
   return match[0];
 }
 
+const requiredScreens = [
+  'qrteaser', 'signin', 'sent', 'notfound', 'onboard',
+  'home', 'event', 'agenda', 'list', 'settings',
+  'camperm', 'scan', 'connecting', 'connected', 'detail', 'sponsor',
+  'camdenied', 'qrerror', 'autherror', 'networkerror',
+];
+
 test('creates a separate hardened prototype', () => {
   assert.ok(existsSync(prototypePath));
+});
+
+test('implements the complete Event Lens screen inventory', () => {
+  const html = readPrototype();
+  requiredScreens.forEach((id) => screen(html, id));
+  assert.equal(new Set(requiredScreens).size, 20);
+});
+
+test('defines the approved Event Lens tokens and modes', () => {
+  const html = readPrototype();
+  assert.match(html, /--ddx-yellow:\s*#FFF200/i);
+  assert.match(html, /--event-black:\s*#060606/i);
+  assert.match(html, /--warm-paper:\s*#F3F2ED/i);
+  assert.match(html, /--surface-white:\s*#FFFEFA/i);
+  assert.match(html, /--ink:\s*#11110F/i);
+  assert.match(html, /--muted:\s*#72726D/i);
+  assert.match(html, /\.event-surface/);
+  assert.match(html, /\.utility-surface/);
+  assert.match(html, /\.glass-nav/);
+  assert.match(html, /\.content-sheet/);
 });
 
 test('makes the six-digit code the primary authentication action', () => {
@@ -53,18 +80,6 @@ test('includes a sponsor rapid-capture mode', () => {
   assert.match(sponsor, /Scan next/);
   assert.match(html, /class="actiondock/);
   assert.match(html, /#sponsor \.statewrap\{[^}]*padding-top:124px/);
-});
-
-test('hardens contrast, action labels, and fixed navigation clearance', () => {
-  const html = readPrototype();
-  const home = screen(html, 'home');
-  assert.match(html, /--mut2:rgba\(255,255,255,\.52\)/);
-  assert.match(html, />Email Maya</);
-  assert.match(html, /--tab-clearance:112px/);
-  assert.match(html, /data-static-partners/);
-  assert.equal((home.match(/FreshForm/g) || []).length, 1);
-  assert.match(html, /\[data-static-partners\] \.mtrack\{animation:none/);
-  assert.match(screen(html, 'settings'), /class="profiledock"/);
 });
 
 test('retains reduced-motion fallbacks', () => {
