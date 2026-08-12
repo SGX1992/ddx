@@ -108,6 +108,18 @@ test('keeps Task 2 supporting text and secondary controls accessible', () => {
   }
 });
 
+test('builds the utility hub and four-place navigation', () => {
+  const html = readPrototype();
+  assert.match(screen(html, 'home'), /One person scans[\s\S]*both/i);
+  assert.match(screen(html, 'event'), /DDX San Diego[\s\S]*September 17/i);
+  assert.match(screen(html, 'agenda'), /Search sessions/);
+  assert.match(screen(html, 'list'), /Search your people/);
+  assert.match(screen(html, 'settings'), /What others receive/i);
+  assert.match(html, /id:'scan',\s*label:'Scan'/);
+  assert.doesNotMatch(html, /id:'settings',\s*label:'Profile'/);
+  assert.match(html, /aria-label="Open profile"/);
+});
+
 test('makes badge setup optional details editable', () => {
   const onboard = screen(readPrototype(), 'onboard');
   assert.match(onboard, /<input[^>]+id="linkedin"[^>]+type="url"/);

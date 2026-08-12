@@ -483,12 +483,11 @@ svg.ic{width:19px;height:19px;stroke:currentColor;stroke-width:2;fill:none;strok
   .screen.on .sgrid .stile{animation:none;opacity:1;transform:none}
   .stile:hover::after{animation:none}
 }
-/* ====== BOTTOM TAB BAR (Blinq/Popl pattern) ====== */
-/* One tab bar component. 5 equal grid columns = mathematically even spacing,
-   scan action dead-centre with two destinations either side. */
+/* ====== BOTTOM TAB BAR ====== */
+/* Four primary places. Profile lives in the screen header, not the tab bar. */
 .tabbar{
   position:absolute;left:0;right:0;bottom:0;z-index:90;
-  display:grid;grid-template-columns:repeat(5,1fr);align-items:center;
+  display:grid;grid-template-columns:repeat(4,1fr);align-items:center;
   padding:8px 4px max(12px, calc(env(safe-area-inset-bottom) + 6px));
   background:rgba(6,6,6,.84);backdrop-filter:blur(24px) saturate(170%);
   border-top:1px solid rgba(255,255,255,.06);
@@ -505,15 +504,8 @@ svg.ic{width:19px;height:19px;stroke:currentColor;stroke-width:2;fill:none;strok
 .tabbar .titem svg{width:21px;height:21px;stroke:currentColor;stroke-width:1.7;fill:none;stroke-linecap:round;stroke-linejoin:round}
 .tabbar .titem.on{color:var(--yellow)}
 .tabbar .titem.on svg{stroke-width:2}
-.tabbar .scancell{display:flex;align-items:center;justify-content:center}
-.tabbar .scan{
-  all:unset;box-sizing:border-box;cursor:pointer;touch-action:manipulation;
-  width:52px;height:52px;border-radius:50%;background:var(--yellow);
-  display:flex;align-items:center;justify-content:center;transform:translateY(-9px);
-  box-shadow:0 0 0 5px #000;transition:transform .15s cubic-bezier(.34,1.56,.64,1);
-}
-.tabbar .scan:active{transform:translateY(-9px) scale(.9);transition-duration:.08s}
-.tabbar .scan svg{width:23px;height:23px;stroke:#000;stroke-width:2;fill:none;stroke-linecap:round;stroke-linejoin:round}
+.tabbar .titem.scan .ib{width:34px;height:28px;border-radius:10px;background:var(--yellow);color:#000}
+.tabbar .titem.scan svg{stroke:#000;stroke-width:2}
 
 /* ====== DETAIL ====== */
 #detail .wrap{flex:1;overflow-y:auto;padding:76px 20px 32px;scrollbar-width:none}
@@ -618,6 +610,30 @@ svg.ic{width:19px;height:19px;stroke:currentColor;stroke-width:2;fill:none;strok
 .optional-group{margin-top:18px;border-radius:18px;overflow:hidden;background:var(--surface-white);box-shadow:0 6px 18px rgba(17,17,15,.045)}
 .optional-row{min-height:65px;padding:12px 14px;display:flex;align-items:flex-start;gap:12px;border-bottom:1px solid rgba(17,17,15,.08);cursor:text}
 .optional-row:last-child{border-bottom:0}.optional-icon{width:34px;height:34px;border-radius:11px;background:#111;color:var(--yellow);display:grid;place-items:center;flex:0 0 auto;font-weight:800}.optional-copy{display:block;flex:1;min-width:0}.optional-row b{display:block;font-size:14px}.optional-row span{display:block;color:var(--muted);font-size:12px;line-height:1.35;margin-top:2px}.optional-input{width:100%;min-height:36px;margin-top:7px;padding:7px 0;border:0;border-bottom:1px solid rgba(17,17,15,.16);outline:none;background:transparent;color:var(--ink);font:500 14px var(--sans)}.optional-input:focus{border-bottom-color:var(--ink)}
+
+/* ====== EVENT LENS HUB ====== */
+.icon-button{all:unset;box-sizing:border-box;cursor:pointer;display:grid;place-items:center;width:44px;height:44px;border-radius:50%;font:800 13px var(--sans);touch-action:manipulation}
+.profile-entry{background:var(--yellow);color:#111;box-shadow:0 0 0 1px rgba(255,242,0,.2)}
+.utility-surface .profile-entry{background:#111;color:var(--yellow)}
+.hub-photo-header{height:236px;padding:70px 20px 24px;position:relative;display:flex;flex-direction:column;justify-content:flex-end;background:linear-gradient(180deg,rgba(6,6,6,.02),rgba(6,6,6,.76)),url('https://images.squarespace-cdn.com/content/v1/6484538437497e658ccebff0/1768757562327-RN33JOR9JU39MCMUMYZO/22_ASA5590.jpg?format=1500w') center/cover;color:#fff}
+.hub-photo-header .eyebrow{font-size:12px;letter-spacing:.14em;text-transform:uppercase}.hub-photo-header h2{font-size:34px;letter-spacing:-.04em;margin-top:5px}.hub-photo-header p{font-size:13px;color:rgba(255,255,255,.78);margin-top:5px}
+.hub-sheet{position:relative;margin-top:-26px;min-height:calc(100dvh - 210px);padding:24px 20px 132px;border-radius:30px 30px 0 0;background:var(--warm-paper);color:var(--ink)}
+.qr-identity-card{background:var(--surface-white);border-radius:22px;padding:18px;box-shadow:0 12px 34px rgba(17,17,15,.08)}
+.qr-identity-card .qrbox{width:min(58vw,210px);aspect-ratio:1;margin:auto;padding:14px;border-radius:18px}.qr-identity-card .qrbox svg{width:100%;height:100%}
+.qr-identity-card .identity-line{justify-content:center;margin-top:14px}.qr-identity-card .identity-line .avatar{width:44px;height:44px}
+.scan-explainer{font-size:13.5px;line-height:1.5;color:var(--muted);text-align:center;margin:16px auto 0;max-width:300px}.scan-explainer b{color:var(--ink)}
+.hub-sheet .walletbtn{display:flex;margin:16px auto 0}
+.hub-head{display:flex;align-items:center;justify-content:space-between;gap:16px}
+.event-meta{margin:18px 20px 0;padding:16px;border:1px solid var(--line);border-radius:18px;background:#111;display:grid;grid-template-columns:1fr 1fr;gap:14px}.event-meta small{display:block;color:var(--mut2);font-size:11px;margin-bottom:4px}.event-meta b{font-size:14px}
+#agenda .scroll{padding-top:112px}.agenda-search{margin-top:8px}.agenda-search input{background:#101010}.agenda-controls .filterbar{position:static;background:transparent;border-bottom:0;padding:12px 20px 6px}
+.utility-surface .pagehead h2,.utility-surface .person .info b{color:var(--ink)}.utility-surface .pagehead .sub,.utility-surface .person .info span,.utility-surface .daylabel{color:var(--muted)}
+.utility-surface .search input{background:var(--surface-white);color:var(--ink);border-color:rgba(17,17,15,.1)}.utility-surface .search input:focus{background:#fff;border-color:var(--ink)}
+.utility-surface .search svg{stroke:var(--muted)}
+.utility-surface .person{border-bottom:1px solid rgba(17,17,15,.07);border-radius:0;margin:0 20px;padding:14px 0}.utility-surface .person .avatar{background:#111;color:var(--yellow)}.utility-surface .person .info .note,.utility-surface .person time{color:#7c7c76}
+.utility-surface .emptywrap p{color:var(--muted)}
+.utility-surface .profiledock{background:linear-gradient(transparent,var(--warm-paper) 30%)}
+.profile-groups{padding:6px 20px 148px}.profile-group{margin-top:14px;border-radius:18px;overflow:hidden;background:var(--surface-white);box-shadow:0 6px 20px rgba(17,17,15,.05)}.profile-group-title{padding:16px 4px 7px;color:#686862;font-size:11px;font-weight:800;letter-spacing:.11em;text-transform:uppercase}
+.profile-row{min-height:66px;padding:13px 15px;border-bottom:1px solid rgba(17,17,15,.08);display:flex;align-items:center;gap:13px}.profile-row:last-child{border-bottom:0}.profile-row .optional-icon{width:36px;height:36px}.profile-row label{display:block;font-size:11px;font-weight:700;color:var(--muted);margin-bottom:4px}.profile-row input{width:100%;border:0;outline:0;background:transparent;color:var(--ink);font:600 14px var(--sans)}.profile-row .copy{font-size:13px;line-height:1.45}.profile-row .copy b{display:block;font-size:14px}.profile-row .copy span{display:block;color:var(--muted);margin-top:3px}
 </style>
 </head>
 <body>
@@ -809,56 +825,33 @@ svg.ic{width:19px;height:19px;stroke:currentColor;stroke-width:2;fill:none;strok
         <li><svg viewBox="0 0 24 24"><path d="m5 13 4 4L19 7"/></svg><span>No photos are taken, stored or uploaded</span></li>
         <li><svg viewBox="0 0 24 24"><path d="m5 13 4 4L19 7"/></svg><span>You can turn it off any time in your browser</span></li>
       </ul>
-      <button class="btn btn-y btn-block rv" onclick="go('scan')">Allow camera →</button>
+      <button class="btn btn-y btn-block rv" onclick="grantCamera()">Allow camera →</button>
       <p class="finehint rv">Prefer not to? Your phone's own camera app can scan DDX codes too.</p>
       <button class="reviewlink rv" onclick="go('camdenied')">Preview permission-denied recovery</button>
     </div>
   </section>
 
   <!-- ================= HOME / MY QR ================= -->
-  <section class="screen" id="home">
+  <section class="screen utility-surface" id="home">
     <div class="scroll">
-      <div class="pagehead">
-        <div class="rv">
-          <h2><em>Hi, Gauravi</em></h2>
-          <span class="sub">DDX San Diego · Sept 17</span>
+      <header class="hub-photo-header">
+        <span class="eyebrow rv">Your Event Lens</span>
+        <h2 class="rv">DDX San Diego</h2>
+        <p class="rv">September 17 · Park &amp; Market</p>
+      </header>
+      <div class="hub-sheet">
+        <div class="qr-identity-card rv">
+          <div class="qrbox"><svg id="myqr" viewBox="0 0 29 29" shape-rendering="crispEdges" aria-label="Gauravi Linjara's connection QR code"></svg></div>
+          <div class="identity-line">
+            <div class="avatar">GL</div>
+            <div><b>Gauravi Linjara</b><span>Product Designer</span></div>
+          </div>
         </div>
-      </div>
-      <div class="badge rv">
-        <div class="bhead">
-          <span class="ev">DDX <em>’26</em> · Attendee</span>
-          <div class="c" style="display:flex;gap:4px"><span style="width:0;height:0;border-top:7px solid transparent;border-bottom:7px solid transparent;border-left:10px solid #fff"></span><span style="width:0;height:0;border-top:7px solid transparent;border-bottom:7px solid transparent;border-left:10px solid var(--yellow)"></span></div>
-        </div>
-        <div class="qrwrap"><div class="qrbox"><svg id="myqr" viewBox="0 0 29 29" shape-rendering="crispEdges"></svg></div></div>
-        <div class="who"><b>Gauravi Linjara</b><span>Product Designer</span></div>
-        <div class="perf"><s></s><i></i><s></s></div>
-        <div class="foot"><span>№ 0417</span><em>The Inflection Point</em><span>SD ’26</span></div>
-      </div>
-      <p class="hint rv">Only one of you needs to scan — you'll both get the connection.</p>
-      <div class="coach rv" id="coachmark" hidden>
-        <svg viewBox="0 0 24 24"><path d="M12 19V5M5 12l7-7 7 7"/></svg>
-        Tap <b>Scan</b> below to collect someone
-      </div>
-      <div class="nudge rv" id="nudge" hidden onclick="go('settings')">
-        <div class="ico" style="width:38px;height:38px;border-radius:var(--r1);background:rgba(255,242,4,.1);display:flex;align-items:center;justify-content:center;flex-shrink:0">
-          <svg style="width:18px;height:18px;stroke:var(--yellow);stroke-width:1.9;fill:none;stroke-linecap:round;stroke-linejoin:round" viewBox="0 0 24 24"><path d="M8 11v6M8 8v.01M12 17v-4a2 2 0 0 1 4 0v4"/><rect x="3" y="3" width="18" height="18" rx="3"/></svg>
-        </div>
-        <div class="n1"><b>Add your LinkedIn</b><span>So the 7 people you've met can find you</span></div>
-        <button class="x" aria-label="Dismiss" onclick="event.stopPropagation();this.closest('.nudge').hidden=true"><svg viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12"/></svg></button>
-      </div>
-      <div class="rv" style="text-align:center;margin-top:16px">
-        <button class="walletbtn" onclick="toast('Added to Apple Wallet ✓')">
+        <p class="scan-explainer rv"><b>One person scans.</b> The connection is saved for both of you, with the moment and session attached.</p>
+        <button class="walletbtn rv" onclick="toast('Added to Apple Wallet ✓')">
           <svg viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="M3 10h18M3 13h18"/></svg>
           Add to Apple Wallet
         </button>
-      </div>
-      <div class="presented rv" data-static-partners>
-        <span class="lbl">Presented by</span>
-        <div class="marquee" style="margin-top:12px">
-          <div class="mtrack">
-            <span>FreshForm</span><span>dscout</span><span>GAIN Conversion</span><span>SD Design Week</span><span>Burnham Center</span>
-          </div>
-        </div>
       </div>
     </div>
     <div class="tabbar" data-tab="home"></div>
@@ -871,8 +864,14 @@ svg.ic{width:19px;height:19px;stroke:currentColor;stroke-width:2;fill:none;strok
       <div style="text-align:center"><div style="font-size:15px;font-weight:700">Agenda</div><div style="font-size:11.5px;color:var(--mut)">Thursday, Sept 17</div></div>
       <span style="width:44px"></span>
     </div>
-    <div class="filterbar" id="filters"></div>
-    <div class="scroll" style="padding-top:176px">
+    <div class="scroll">
+      <div class="agenda-controls">
+        <div class="search agenda-search">
+          <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+          <input id="agenda-search" placeholder="Search sessions" oninput="renderAgenda(this.value)">
+        </div>
+        <div class="filterbar" id="filters"></div>
+      </div>
       <div id="agendalist"></div>
     </div>
     <div class="tabbar" data-tab="event"></div>
@@ -883,20 +882,20 @@ svg.ic{width:19px;height:19px;stroke:currentColor;stroke-width:2;fill:none;strok
     <div class="scroll">
       <div class="pagehead">
         <div class="rv">
-          <h2>DDX <em>San Diego</em></h2>
-          <span class="sub">Thursday, Sept 17 · Park &amp; Market</span>
+          <h2>DDX San Diego</h2>
+          <span class="sub">Thursday, September 17 · Park &amp; Market</span>
         </div>
+        <button class="icon-button profile-entry" aria-label="Open profile" onclick="go('settings')">GL</button>
       </div>
 
-      <div class="hubcard rv" onclick="copyText('DDX2026guest','Wi-Fi password copied ✓')">
-        <div class="ico"><svg viewBox="0 0 24 24"><path d="M5 12.5a10 10 0 0 1 14 0M2 9a15 15 0 0 1 20 0M8.5 16a5 5 0 0 1 7 0"/><path d="M12 20v.01"/></svg></div>
-        <div class="tx"><b>Venue Wi-Fi</b><span>UCSD-Guest · tap to copy password</span></div>
-        <svg class="chev" viewBox="0 0 24 24"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg>
+      <div class="event-meta rv">
+        <div><small>Venue</small><b>Park &amp; Market</b></div>
+        <div><small>Weather</small><b>72° · Sunny</b></div>
       </div>
 
       <div class="hubcard rv" onclick="go('agenda')" style="border-color:rgba(255,242,4,.3);background:linear-gradient(160deg,#1A1808,#0F0F0C)">
         <div class="ico"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="17" rx="2"/><path d="M8 2v4M16 2v4M3 10h18"/></svg></div>
-        <div class="tx"><b>Now · 11:30</b><span>Table Talks &amp; Light Break · Lobby</span></div>
+        <div class="tx"><b>Next session · 12:00</b><span>Drive, Play, Eat · Main Stage</span></div>
         <svg class="chev" viewBox="0 0 24 24"><path d="m9 18 6-6-6-6"/></svg>
       </div>
       <div class="hubcard rv" onclick="go('agenda')">
@@ -909,6 +908,12 @@ svg.ic{width:19px;height:19px;stroke:currentColor;stroke-width:2;fill:none;strok
         <div class="ico"><svg viewBox="0 0 24 24"><path d="m9 3 6 3 6-3v15l-6 3-6-3-6 3V6z"/><path d="M9 3v15M15 6v15"/></svg></div>
         <div class="tx"><b>Venue map</b><span>Park &amp; Market · stages, workshops, food</span></div>
         <svg class="chev" viewBox="0 0 24 24"><path d="m9 18 6-6-6-6"/></svg>
+      </div>
+
+      <div class="hubcard rv" onclick="copyText('DDX2026guest','Wi-Fi password copied ✓')">
+        <div class="ico"><svg viewBox="0 0 24 24"><path d="M5 12.5a10 10 0 0 1 14 0M2 9a15 15 0 0 1 20 0M8.5 16a5 5 0 0 1 7 0"/><path d="M12 20v.01"/></svg></div>
+        <div class="tx"><b>Venue Wi-Fi</b><span>UCSD-Guest · tap to copy password</span></div>
+        <svg class="chev" viewBox="0 0 24 24"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg>
       </div>
 
       <div class="sponsorblock rv">
@@ -1014,41 +1019,28 @@ svg.ic{width:19px;height:19px;stroke:currentColor;stroke-width:2;fill:none;strok
   </section>
 
   <!-- ================= CONNECTIONS LIST ================= -->
-  <section class="screen" id="list">
+  <section class="screen utility-surface" id="list">
     <div class="scroll">
       <div class="pagehead">
         <div class="rv">
           <h2>People</h2>
-          <span class="sub"><b style="color:#fff">7</b> collected at DDX San Diego</span>
+          <span class="sub" id="peoplecount">Collected at DDX San Diego</span>
         </div>
-        <button class="iconbtn rv" aria-label="Export CSV" onclick="toast('connections.csv exported ✓')"><svg class="ic" viewBox="0 0 24 24"><path d="M12 3v12M8 11l4 4 4-4M4 21h16"/></svg></button>
+        <button class="icon-button profile-entry" aria-label="Open profile" onclick="go('settings')">GL</button>
       </div>
       <div class="search rv">
         <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
-        <input placeholder="Search name, company, note…" oninput="filterList(this.value)">
+        <input id="people-search" placeholder="Search your people" oninput="renderPeople(this.value)">
       </div>
       <div id="peoplelist">
         <div class="daylabel">DDX San Diego · Sept 17</div>
-        <div class="person" onclick="go('detail')">
-          <div class="avatar">MC</div>
-          <div class="info"><b>Maya Chen</b><span>Head of Design · Dscout</span><span class="note">during Table Talks · “intro her to Sarah”</span></div>
-          <time>11:42</time>
-        </div>
-        <div class="person"><div class="avatar">JR</div><div class="info"><b>Jordan Reyes</b><span>Staff PM · FreshForm</span><span class="note">during Your Customer Is Not Human</span></div><time>11:10</time></div>
-        <div class="person"><div class="avatar">AO</div><div class="info"><b>Amara Okafor</b><span>UX Research Lead · GAIN</span><span class="note">during Localizing UX Research</span></div><time>10:31</time></div>
-        <div class="person"><div class="avatar">DP</div><div class="info"><b>Dev Patel</b><span>Founder · Tidepool Labs</span><span class="note">during Opening Keynote · “coffee Friday”</span></div><time>10:02</time></div>
-        <div class="person"><div class="avatar">SK</div><div class="info"><b>Sofia Kim</b><span>Design Systems · Qualcomm</span><span class="note">during Opening Keynote</span></div><time>09:48</time></div>
-        <div class="person"><div class="avatar">LM</div><div class="info"><b>Luis Morales</b><span>Sr. Product Designer · Intuit</span><span class="note">during Coffee &amp; Networking</span></div><time>09:15</time></div>
-        <div class="person"><div class="avatar">TW</div><div class="info"><b>Tessa Wright</b><span>MFA Student · UCSD</span><span class="note">during Coffee &amp; Networking · “portfolio review”</span></div><time>08:52</time></div>
+        <div id="peoplerows"></div>
       </div>
       <div id="peopleempty" hidden>
         <div class="emptywrap">
-          <div class="ghost">
-            <div class="person" style="margin:0"><div class="avatar">AO</div><div class="info"><b>Amara Okafor</b><span>UX Research Lead · GAIN</span><span class="note">during Localizing UX Research</span></div><time>10:31</time></div>
-          </div>
           <h3>Your people will land here</h3>
           <p>Scan someone's badge and they'll appear with the time — and the session you were both in.</p>
-          <div style="margin-top:24px"><button class="btn btn-y" style="display:inline-flex" onclick="go('camperm')">Scan your first badge →</button></div>
+          <div style="margin-top:24px"><button class="btn btn-y" style="display:inline-flex" onclick="go(PROTOTYPE_STATE.cameraDecision === 'granted' ? 'scan' : 'camperm')">Scan your first badge →</button></div>
         </div>
       </div>
     </div>
@@ -1095,35 +1087,30 @@ svg.ic{width:19px;height:19px;stroke:currentColor;stroke-width:2;fill:none;strok
   </section>
 
   <!-- ================= SETTINGS ================= -->
-  <section class="screen" id="settings">
+  <section class="screen utility-surface" id="settings">
     <div class="scroll">
       <div class="pagehead">
-        <div class="rv"><h2>Profile</h2><span class="sub">Your details &amp; sharing</span></div>
+        <div class="rv"><h2>Profile</h2><span class="sub">Your badge and sharing details</span></div>
+        <button class="icon-button profile-entry" aria-label="Close profile" onclick="go('event')">×</button>
       </div>
-      <div class="form" style="padding-bottom:128px">
-        <div class="rv">
-          <div class="field"><label>Full name</label><input class="input" value="Gauravi Linjara"></div>
-          <div class="field"><label>Headline</label><input class="input" value="Product Designer"></div>
-          <div class="field"><label>Company</label><input class="input" placeholder="Where do you work?"></div>
-          <div class="field"><label>LinkedIn</label><input class="input" placeholder="linkedin.com/in/…"></div>
-          <div class="field"><label>Ask me about…</label>
-            <input class="input" id="icebreaker" placeholder="e.g. designing for AI agents">
-            <div class="notechips" style="margin:8px 0 0">
-              <button class="nchip" onclick="setIce(this)">design systems at scale</button>
-              <button class="nchip" onclick="setIce(this)">research with AI agents</button>
-              <button class="nchip" onclick="setIce(this)">breaking into UX</button>
-            </div>
-          </div>
+      <div class="profile-groups">
+        <div class="profile-group-title rv">Identity</div>
+        <div class="profile-group rv">
+          <div class="profile-row"><span class="optional-icon">GL</span><div style="flex:1"><label for="profile-name">Full name</label><input id="profile-name" value="Gauravi Linjara"></div></div>
+          <div class="profile-row"><span class="optional-icon">✦</span><div style="flex:1"><label for="profile-role">Role</label><input id="profile-role" value="Product Designer"></div></div>
+          <div class="profile-row"><span class="optional-icon">in</span><div style="flex:1"><label for="profile-linkedin">LinkedIn</label><input id="profile-linkedin" value="linkedin.com/in/gauravi" oninput="PROTOTYPE_STATE.linkedin=this.value"></div></div>
+          <div class="profile-row"><span class="optional-icon">?</span><div style="flex:1"><label for="icebreaker">Conversation prompt</label><input id="icebreaker" value="Designing for AI agents" oninput="PROTOTYPE_STATE.conversationPrompt=this.value"></div></div>
         </div>
-        <div class="switchrow rv">
-          <div class="t"><b>Share my email</b><span>Connections can see your email for follow-ups.</span></div>
-          <div class="switch on" onclick="this.classList.toggle('on')"></div>
+        <div class="profile-group-title rv">What others receive</div>
+        <div class="profile-group rv">
+          <div class="profile-row"><span class="optional-icon">@</span><div class="copy"><b>Your email</b><span>People you connect with can use it to follow up.</span></div></div>
+          <div class="profile-row"><span class="optional-icon">in</span><div class="copy"><b>Your LinkedIn and prompt</b><span>Only details on this page are shared. Private notes and tags stay with you.</span></div></div>
+          <div class="profile-row"><span class="optional-icon">⌁</span><div class="copy"><b>The moment you met</b><span>Both of you receive the event, time, and session context.</span></div></div>
         </div>
         <div class="signout rv"><button onclick="go('signin')">Sign out</button></div>
       </div>
     </div>
     <div class="profiledock"><button class="btn btn-y btn-block" onclick="toast('Profile saved ✓')">Save profile</button></div>
-    <div class="tabbar" data-tab="settings"></div>
   </section>
 
   <div class="toast" id="toast" role="status" aria-live="polite">Saved</div>
@@ -1135,21 +1122,28 @@ svg.ic{width:19px;height:19px;stroke:currentColor;stroke-width:2;fill:none;strok
 const screens=[...document.querySelectorAll('.screen')];
 /* ---------- tab bar: defined once, injected everywhere ---------- */
 const TABS=[
-  {id:'event',  label:'Event',  d:'<path d="M4 10.5 12 4l8 6.5V19a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 4 19z"/>'},
-  {id:'home',   label:'My QR',  d:'<rect x="3.5" y="3.5" width="7" height="7" rx="1.6"/><rect x="13.5" y="3.5" width="7" height="7" rx="1.6"/><rect x="3.5" y="13.5" width="7" height="7" rx="1.6"/><rect x="13.5" y="13.5" width="3" height="3" rx=".8"/><rect x="17.5" y="17.5" width="3" height="3" rx=".8"/>'},
-  {id:'list',   label:'People', d:'<circle cx="9.5" cy="8.5" r="3.3"/><path d="M3.8 19.6a5.7 5.7 0 0 1 11.4 0"/><circle cx="17.6" cy="9.4" r="2.4"/><path d="M16.4 14.4a4.7 4.7 0 0 1 3.8 5.2"/>'},
-  {id:'settings',label:'Profile',d:'<circle cx="12" cy="8.2" r="3.5"/><path d="M5.2 20a6.8 6.8 0 0 1 13.6 0"/>'},
+  {id:'event', label:'Event', icon:'event'},
+  {id:'home', label:'My QR', icon:'qr'},
+  {id:'scan', label:'Scan', icon:'scan', transient:true},
+  {id:'list', label:'People', icon:'people'},
 ];
-const SCAN_D='<path d="M4 8V6a2 2 0 0 1 2-2h2M16 4h2a2 2 0 0 1 2 2v2M20 16v2a2 2 0 0 1-2 2h-2M8 20H6a2 2 0 0 1-2-2v-2"/><path d="M7.5 12h9"/>';
+const TAB_ICONS={
+  event:'<path d="M4 10.5 12 4l8 6.5V19a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 4 19z"/>',
+  qr:'<rect x="3.5" y="3.5" width="7" height="7" rx="1.6"/><rect x="13.5" y="3.5" width="7" height="7" rx="1.6"/><rect x="3.5" y="13.5" width="7" height="7" rx="1.6"/><path d="M14 14h2v2h-2zM18 18h2v2h-2z"/>',
+  scan:'<path d="M4 8V6a2 2 0 0 1 2-2h2M16 4h2a2 2 0 0 1 2 2v2M20 16v2a2 2 0 0 1-2 2h-2M8 20H6a2 2 0 0 1-2-2v-2"/><path d="M7.5 12h9"/>',
+  people:'<circle cx="9.5" cy="8.5" r="3.3"/><path d="M3.8 19.6a5.7 5.7 0 0 1 11.4 0"/><circle cx="17.6" cy="9.4" r="2.4"/><path d="M16.4 14.4a4.7 4.7 0 0 1 3.8 5.2"/>',
+};
 function renderTabs(){
   document.querySelectorAll('.tabbar').forEach(bar=>{
     const active=bar.dataset.tab;
-    const item=t=>`<button class="titem${t.id===active?' on':''}"${t.id===active?' aria-current="page"':''} onclick="go('${t.id}')">
-      <span class="ib"><svg viewBox="0 0 24 24">${t.d}</svg></span>${t.label}</button>`;
-    bar.innerHTML =
-      item(TABS[0]) + item(TABS[1]) +
-      `<span class="scancell"><button class="scan" aria-label="Scan a badge" onclick="go(hasScanned?'scan':'camperm')"><svg viewBox="0 0 24 24">${SCAN_D}</svg></button></span>` +
-      item(TABS[2]) + item(TABS[3]);
+    const item=t=>{
+      const action=t.transient
+        ? "go(PROTOTYPE_STATE.cameraDecision === 'granted' ? 'scan' : 'camperm')"
+        : `go('${t.id}')`;
+      return `<button class="titem${t.id===active?' on':''}${t.transient?' scan':''}"${t.id===active?' aria-current="page"':''} onclick="${action}">
+        <span class="ib"><svg viewBox="0 0 24 24">${TAB_ICONS[t.icon]}</svg></span>${t.label}</button>`;
+    };
+    bar.innerHTML=TABS.map(item).join('');
   });
 }
 renderTabs();
@@ -1187,18 +1181,56 @@ let curFilter='all';
 const mins = t => +t.slice(0,2)*60 + +t.slice(3);
 const fmt = t => {let h=+t.slice(0,2),m=t.slice(3);const ap=h>=12?'pm':'am';h=h%12||12;return [h+':'+m,ap]};
 
-function renderAgenda(){
-  const fb=document.getElementById('filters');
-  fb.innerHTML=FILTERS.map(([k,l])=>`<button class="chip${k===curFilter?' on':''}" onclick="setFilter('${k}')">${l}</button>`).join('');
-  const rows=SESSIONS.filter(x=>{
-    if(curFilter==='all')return true;
-    if(curFilter==='mine')return starred.has(x.s+'|'+x.t);
-    return x.r===curFilter;
-  });
+const PEOPLE = [
+  {id:'maya', initials:'MC', name:'Maya Chen', role:'Head of Design', org:'Dscout', context:'Table Talks', time:'11:42'},
+  {id:'jordan', initials:'JR', name:'Jordan Reyes', role:'Staff PM', org:'FreshForm', context:'Your Customer Is Not Human', time:'11:10'},
+  {id:'amara', initials:'AO', name:'Amara Okafor', role:'UX Research Lead', org:'GAIN', context:'Localizing UX Research', time:'10:31'},
+  {id:'dev', initials:'DP', name:'Dev Patel', role:'Founder', org:'Tidepool Labs', context:'Opening Keynote', time:'10:02'},
+  {id:'sofia', initials:'SK', name:'Sofia Kim', role:'Design Systems', org:'Qualcomm', context:'Opening Keynote', time:'09:48'},
+  {id:'luis', initials:'LM', name:'Luis Morales', role:'Sr. Product Designer', org:'Intuit', context:'Coffee & Networking', time:'09:15'},
+  {id:'tessa', initials:'TW', name:'Tessa Wright', role:'MFA Student', org:'UCSD', context:'Coffee & Networking', time:'08:52'},
+];
+
+function renderPeopleRows(rows){
+  const hasPeople=PROTOTYPE_STATE.people.length>0;
+  const box=document.getElementById('peoplerows');
+  const list=document.getElementById('peoplelist');
+  const empty=document.getElementById('peopleempty');
+  const search=document.querySelector('#list .search');
+  const count=document.getElementById('peoplecount');
+  if(!box||!list||!empty)return;
+  count.textContent=hasPeople?`${PROTOTYPE_STATE.people.length} collected at DDX San Diego`:'Nothing collected yet';
+  search.hidden=!hasPeople;
+  list.hidden=!rows.length;
+  empty.hidden=!!rows.length;
+  const heading=empty.querySelector('h3');
+  const copy=empty.querySelector('p');
+  if(hasPeople){heading.textContent='No matching people';copy.textContent='Try a name, company, session, note, or tag.'}
+  else{heading.textContent='Your people will land here';copy.textContent="Scan someone's badge and they'll appear with the time — and the session you were both in."}
+  box.innerHTML=rows.map((person)=>{
+    const note=PROTOTYPE_STATE.notes[person.id] || '';
+    const tags=PROTOTYPE_STATE.tags[person.id] || [];
+    return `<div class="person"${person.id==='maya'?" onclick=\"go('detail')\"":''}>
+      <div class="avatar">${person.initials}</div>
+      <div class="info"><b>${person.name}</b><span>${person.role} · ${person.org}</span><span class="note">during ${person.context}${note?' · “'+note+'”':''}${tags.length?' · '+tags.join(' · '):''}</span></div>
+      <time>${person.time}</time>
+    </div>`;
+  }).join('');
+}
+
+function renderPeople(query = ''){
+  const needle = query.trim().toLowerCase();
+  const rows = PEOPLE.filter((person) => PROTOTYPE_STATE.people.includes(person.id))
+    .filter((person) => `${person.name} ${person.role} ${person.org} ${person.context} ${PROTOTYPE_STATE.notes[person.id] || ''} ${(PROTOTYPE_STATE.tags[person.id] || []).join(' ')}`
+      .toLowerCase().includes(needle));
+  renderPeopleRows(rows);
+}
+
+function renderAgendaRows(rows){
   const box=document.getElementById('agendalist');
-  if(!rows.length){box.innerHTML='<p class="emptyfilter">Nothing starred yet. Tap the star on a session to build your own schedule.</p>';return}
+  if(!rows.length){box.innerHTML='<p class="emptyfilter">No sessions match. Try another search or filter.</p>';return}
   const slots=[];
-  rows.forEach(x=>{const g=slots.find(g=>g.s===x.s); g?g.items.push(x):slots.push({s:x.s,items:[x]})});
+  rows.forEach(session=>{const g=slots.find(group=>group.s===session.s);g?g.items.push(session):slots.push({s:session.s,items:[session]})});
   box.innerHTML=slots.map(g=>{
     const st=mins(g.s), en=Math.max(...g.items.map(i=>mins(i.e)));
     const live=NOW>=st&&NOW<en, past=NOW>=en;
@@ -1221,12 +1253,26 @@ function renderAgenda(){
         </div>`}).join('')}</div>
     </div>`}).join('');
 }
-function setFilter(k){curFilter=k;renderAgenda()}
+
+function renderAgenda(query = ''){
+  const fb=document.getElementById('filters');
+  fb.innerHTML=FILTERS.map(([k,l])=>`<button class="chip${k===curFilter?' on':''}" onclick="setFilter('${k}')">${l}</button>`).join('');
+  const needle = query.trim().toLowerCase();
+  const rows = SESSIONS.filter((session) => {
+    const filterMatch = curFilter === 'all' ||
+      (curFilter === 'mine' && starred.has(`${session.s}|${session.t}`)) ||
+      session.r === curFilter;
+    return filterMatch && `${session.t} ${session.k} ${ROOMS[session.r]}`
+      .toLowerCase().includes(needle);
+  });
+  renderAgendaRows(rows);
+}
+function setFilter(k){curFilter=k;renderAgenda(document.getElementById('agenda-search')?.value || '')}
 function toggleStar(key,el){
   starred.has(key)?starred.delete(key):starred.add(key);
   el.classList.toggle('on');
   toast(starred.has(key)?'Added to your schedule ✓':'Removed from your schedule');
-  if(curFilter==='mine')renderAgenda();
+  if(curFilter==='mine')renderAgenda(document.getElementById('agenda-search')?.value || '');
 }
 function setGuestMode(on){
   const t=document.getElementById('verifytag'); if(!t)return;
@@ -1235,7 +1281,16 @@ function setGuestMode(on){
 }
 let scanTimer=null;
 const PROTOTYPE_CODE = '481902';
-const PROTOTYPE_STATE={pendingColdScan:false,linkedin:'',conversationPrompt:''};
+const PROTOTYPE_STATE={
+  pendingColdScan:false,
+  linkedin:'https://linkedin.com/in/gauravi',
+  conversationPrompt:'Designing for AI agents',
+  cameraDecision:'prompt',
+  onboarded:false,
+  people:['maya','jordan','amara','dev','sofia','luis','tessa'],
+  notes:{maya:'intro her to Sarah',dev:'coffee Friday',tessa:'portfolio review'},
+  tags:{maya:['Follow up','Wants intro'],dev:['Follow up'],tessa:['Portfolio']},
+};
 let sponsorMode=false;
 // screens ordered by depth so transitions know which direction to move
 const DEPTH={signin:0,qrteaser:1,sent:1,notfound:1,autherror:2,onboard:2,connecting:3,networkerror:3,qrerror:4,camdenied:4,home:3,event:3,list:3,settings:3,agenda:4,camperm:4,scan:5,connected:6,sponsor:6,detail:4};
@@ -1252,21 +1307,17 @@ function go(id){
   clearTimeout(scanTimer);
   if(id==='scan'){scanTimer=setTimeout(()=>{go(sponsorMode?'sponsor':'connected')},2600);}
   if(id==='connecting'){scanTimer=setTimeout(()=>{go('connected')},2200)}
-  if(id==='connected'){burst();hasScanned=true;firstRun=false;PROTOTYPE_STATE.pendingColdScan=false;sponsorMode=false}
-  if(id==='agenda'){renderAgenda()}
-  if(id==='home'){
-    // first run: coach the one action that matters. After a scan: nudge for profile depth.
-    document.getElementById('coachmark').hidden=!firstRun;
-    document.getElementById('nudge').hidden=!hasScanned;
-    if(firstRun){const s=el.querySelector('.tabbar .scan');if(s){s.classList.remove('hint');void s.offsetWidth;s.classList.add('hint')}}
+  if(id==='connected'){
+    burst();
+    if(!PROTOTYPE_STATE.people.includes('maya'))PROTOTYPE_STATE.people.unshift('maya');
+    PROTOTYPE_STATE.pendingColdScan=false;
+    sponsorMode=false;
   }
-  if(id==='list'){
-    // empty state only makes sense before the first scan
-    const isEmpty=firstRun&&!hasScanned;
-    document.getElementById('peopleempty').hidden=!isEmpty;
-    document.getElementById('peoplelist').hidden=isEmpty;
-    document.querySelector('#list .search').hidden=isEmpty;
-    document.querySelector('#list .pagehead .sub').innerHTML=isEmpty?'Nothing collected yet':'<b style="color:#fff">7</b> collected at DDX San Diego';
+  if(id==='agenda')renderAgenda(document.getElementById('agenda-search')?.value || '');
+  if(id==='list')renderPeople(document.getElementById('people-search')?.value || '');
+  if(id==='settings'){
+    document.getElementById('profile-linkedin').value=PROTOTYPE_STATE.linkedin;
+    document.getElementById('icebreaker').value=PROTOTYPE_STATE.conversationPrompt;
   }
 }
 function sendCode(){
@@ -1276,8 +1327,7 @@ function sendCode(){
   go('sent');
   setTimeout(()=>{const f=document.querySelector('#codeboxes input');if(f)f.focus()},380);
 }
-/* ---------- onboarding & first-run helpers ---------- */
-let firstRun=false, hasScanned=false;
+/* ---------- onboarding helpers ---------- */
 function beginColdFlow(){
   PROTOTYPE_STATE.pendingColdScan=true;
   go('qrteaser');
@@ -1308,8 +1358,12 @@ function finishOnboarding(){
   PROTOTYPE_STATE.pendingColdScan=false;
   PROTOTYPE_STATE.linkedin=document.getElementById('linkedin').value.trim();
   PROTOTYPE_STATE.conversationPrompt=document.getElementById('conversation-prompt').value.trim();
-  firstRun=true;
+  PROTOTYPE_STATE.onboarded=true;
   go('home');
+}
+function grantCamera(){
+  PROTOTYPE_STATE.cameraDecision='granted';
+  go('scan');
 }
 function startSponsorScan(){
   sponsorMode=true;
@@ -1328,10 +1382,8 @@ function setIce(el){
   el.classList.add('on');
 }
 function togglePeopleEmpty(){
-  const empty=document.getElementById('peopleempty').hidden;
-  document.getElementById('peopleempty').hidden=!empty;
-  document.getElementById('peoplelist').hidden=empty;
-  document.querySelector('#list .search').hidden=empty;
+  PROTOTYPE_STATE.people=PROTOTYPE_STATE.people.length?[]:PEOPLE.map((person)=>person.id);
+  renderPeople();
 }
 function copyText(val,msg){
   if(navigator.clipboard&&navigator.clipboard.writeText){navigator.clipboard.writeText(val).catch(()=>{})}
@@ -1401,6 +1453,7 @@ function openHashScreen(){
   const target=document.getElementById(id);
   if(!target||!target.classList.contains('screen'))return;
   sponsorMode=id==='sponsor';
+  if(id==='scan')PROTOTYPE_STATE.cameraDecision='granted';
   PROTOTYPE_STATE.pendingColdScan=['qrteaser','connecting','autherror','networkerror'].includes(id);
   go(id);
 }
