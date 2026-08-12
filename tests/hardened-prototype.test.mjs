@@ -49,6 +49,14 @@ test('defines the approved Event Lens tokens and modes', () => {
   assert.match(html, /\.content-sheet/);
 });
 
+test('keeps the agenda star control hit target at least 44 pixels', () => {
+  const html = readPrototype();
+  const starRule = html.match(/\.star\{([^}]*)\}/);
+  assert.ok(starRule, 'agenda star control should have a CSS rule');
+  assert.match(starRule[1], /width:(?:4[4-9]|[5-9]\d|\d{3,})px/);
+  assert.match(starRule[1], /height:(?:4[4-9]|[5-9]\d|\d{3,})px/);
+});
+
 test('makes the six-digit code the primary authentication action', () => {
   const html = readPrototype();
   assert.match(screen(html, 'signin'), /Email me a code/);
