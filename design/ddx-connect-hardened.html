@@ -188,9 +188,9 @@ svg.ic{width:19px;height:19px;stroke:currentColor;stroke-width:2;fill:none;strok
 .codeboxes input.filled{border-color:rgba(255,255,255,.3)}
 .mailrow{display:inline-flex;align-items:center;gap:8px;background:#111;border:1px solid var(--line);border-radius:var(--pill);padding:8px 8px 8px 16px;font-size:13.5px;color:var(--mut)}
 .mailrow b{color:#fff;font-weight:600}
-.mailrow button{all:unset;cursor:pointer;font-size:12px;font-weight:700;color:var(--yellow);padding:4px 12px;border-radius:var(--pill);background:rgba(255,242,4,.1);touch-action:manipulation}
+.mailrow button{all:unset;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;min-height:44px;font-size:12px;font-weight:700;color:var(--yellow);padding:4px 12px;border-radius:var(--pill);background:rgba(255,242,4,.1);touch-action:manipulation}
 .resend{font-size:13px;color:var(--mut2);text-align:center;margin-top:16px}
-.resend button{all:unset;cursor:pointer;color:#fff;font-weight:600;border-bottom:1px solid var(--line2);touch-action:manipulation}
+.resend button{all:unset;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;min-height:44px;padding:0 8px;color:#fff;font-weight:600;border-bottom:1px solid var(--line2);touch-action:manipulation}
 
 /* ====== COACH MARK (B1) ====== */
 .coach{display:flex;align-items:center;justify-content:center;gap:8px;margin:16px 20px 0;padding:12px 16px;
@@ -552,7 +552,7 @@ svg.ic{width:19px;height:19px;stroke:currentColor;stroke-width:2;fill:none;strok
 .personpeek .avatar{width:48px;height:48px;font-size:16px;border-color:rgba(255,242,4,.45)}
 .personpeek .ptext{min-width:0;flex:1}.personpeek b{display:block;font-size:15.5px}.personpeek span{display:block;color:var(--mut);font-size:12.5px;line-height:1.45;margin-top:3px}
 .stateactions{display:flex;flex-direction:column;gap:10px;margin-top:24px}
-.reviewlink{all:unset;box-sizing:border-box;cursor:pointer;display:flex;align-items:center;justify-content:center;gap:8px;color:var(--mut);font:600 12.5px var(--sans);margin:18px auto 0;padding:8px 12px;border-bottom:1px solid var(--line2)}
+.reviewlink{all:unset;box-sizing:border-box;cursor:pointer;display:flex;align-items:center;justify-content:center;gap:8px;min-height:44px;color:var(--mut);font:600 12.5px var(--sans);margin:18px auto 0;padding:8px 12px;border-bottom:1px solid var(--line2)}
 .stategrid{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:18px}
 .stategrid button{all:unset;box-sizing:border-box;cursor:pointer;min-height:64px;padding:12px;background:#111;border:1px solid var(--line);border-radius:var(--r1);font:650 12px/1.35 var(--sans);color:#fff}
 .stategrid button:active{background:#181818;transform:scale(.98)}
@@ -581,8 +581,8 @@ svg.ic{width:19px;height:19px;stroke:currentColor;stroke-width:2;fill:none;strok
 .entry-event .topbar{background:linear-gradient(#060606 48%,transparent)}
 .entry-utility .topbar{background:linear-gradient(var(--warm-paper) 56%,transparent)}
 .entry-utility .iconbtn{color:var(--ink);border-color:rgba(17,17,15,.12);background:rgba(255,254,250,.75)}
-.entry-utility .eyebrow{color:#5c5c56;font-size:11px;letter-spacing:.13em;text-transform:uppercase}
-.entry-event .eyebrow{font-size:11px;letter-spacing:.13em;text-transform:uppercase}
+.entry-utility .eyebrow{color:#5c5c56;font-size:12px;letter-spacing:.13em;text-transform:uppercase}
+.entry-event .eyebrow{font-size:12px;letter-spacing:.13em;text-transform:uppercase}
 .entry-title{font-size:42px;line-height:.94;letter-spacing:-.06em;margin:12px 0 0}
 .entry-title em{display:block;font-family:var(--serif);font-weight:500;font-style:italic;color:var(--yellow);text-transform:none}
 .entry-copy{font-size:14px;line-height:1.55;margin-top:14px;max-width:330px;color:rgba(255,255,255,.7)}
@@ -591,7 +591,7 @@ svg.ic{width:19px;height:19px;stroke:currentColor;stroke-width:2;fill:none;strok
 .entry-stage.center{text-align:center;align-items:center;justify-content:center;padding-top:96px}
 .primary-action{all:unset;box-sizing:border-box;cursor:pointer;min-height:54px;width:100%;border-radius:16px;background:var(--yellow);color:#111;text-align:center;display:grid;place-items:center;font:760 16px var(--sans);margin-top:24px;touch-action:manipulation}
 .primary-action:active{transform:scale(.98)}
-.secondary-action{all:unset;box-sizing:border-box;cursor:pointer;color:inherit;text-align:center;font:650 13px var(--sans);padding:12px;touch-action:manipulation}
+.secondary-action{all:unset;box-sizing:border-box;cursor:pointer;display:flex;align-items:center;justify-content:center;align-self:center;min-height:44px;color:inherit;text-align:center;font:650 13px var(--sans);padding:12px;touch-action:manipulation}
 .entry-event .secondary-action{color:rgba(255,255,255,.7)}
 .entry-utility .secondary-action{color:#5e5e59}
 .entry-field{margin-top:28px}
@@ -616,8 +616,8 @@ svg.ic{width:19px;height:19px;stroke:currentColor;stroke-width:2;fill:none;strok
 .entry-symbol{width:64px;height:64px;border-radius:20px;background:var(--surface-white);display:grid;place-items:center;font-size:25px;box-shadow:0 8px 22px rgba(17,17,15,.08);margin-bottom:18px}
 .identity-card{margin-top:22px;padding:15px;border-radius:18px;background:var(--surface-white);box-shadow:0 8px 24px rgba(17,17,15,.05)}
 .optional-group{margin-top:18px;border-radius:18px;overflow:hidden;background:var(--surface-white);box-shadow:0 6px 18px rgba(17,17,15,.045)}
-.optional-row{min-height:65px;padding:12px 14px;display:flex;align-items:center;gap:12px;border-bottom:1px solid rgba(17,17,15,.08)}
-.optional-row:last-child{border-bottom:0}.optional-icon{width:34px;height:34px;border-radius:11px;background:#111;color:var(--yellow);display:grid;place-items:center;flex:0 0 auto;font-weight:800}.optional-row b{display:block;font-size:14px}.optional-row span{display:block;color:var(--muted);font-size:12px;line-height:1.35;margin-top:2px}
+.optional-row{min-height:65px;padding:12px 14px;display:flex;align-items:flex-start;gap:12px;border-bottom:1px solid rgba(17,17,15,.08);cursor:text}
+.optional-row:last-child{border-bottom:0}.optional-icon{width:34px;height:34px;border-radius:11px;background:#111;color:var(--yellow);display:grid;place-items:center;flex:0 0 auto;font-weight:800}.optional-copy{display:block;flex:1;min-width:0}.optional-row b{display:block;font-size:14px}.optional-row span{display:block;color:var(--muted);font-size:12px;line-height:1.35;margin-top:2px}.optional-input{width:100%;min-height:36px;margin-top:7px;padding:7px 0;border:0;border-bottom:1px solid rgba(17,17,15,.16);outline:none;background:transparent;color:var(--ink);font:500 14px var(--sans)}.optional-input:focus{border-bottom-color:var(--ink)}
 </style>
 </head>
 <body>
@@ -787,8 +787,8 @@ svg.ic{width:19px;height:19px;stroke:currentColor;stroke-width:2;fill:none;strok
       <div class="identity-card rv"><div class="identity-line"><div class="avatar">GL</div><div><b>Gauravi Linjara</b><span>Product Designer</span></div></div></div>
       <p class="entry-copy rv">What do you do? These details are optional and help new connections find a useful place to begin.</p>
       <div class="optional-group rv">
-        <div class="optional-row"><div class="optional-icon">in</div><div><b>Add LinkedIn</b><span>Optional · helps people find you</span></div></div>
-        <div class="optional-row"><div class="optional-icon">✦</div><div><b>Conversation prompt</b><span>Designing for AI agents</span></div></div>
+        <label class="optional-row" for="linkedin"><span class="optional-icon">in</span><span class="optional-copy"><b>Add LinkedIn</b><span>Optional · helps people find you</span><input class="optional-input" id="linkedin" type="url" value="https://linkedin.com/in/gauravi" autocomplete="url" aria-label="LinkedIn profile URL"></span></label>
+        <label class="optional-row" for="conversation-prompt"><span class="optional-icon">✦</span><span class="optional-copy"><b>Conversation prompt</b><span>Optional · a useful place to begin</span><input class="optional-input" id="conversation-prompt" type="text" value="Designing for AI agents" aria-label="Conversation prompt"></span></label>
       </div>
       <button class="primary-action rv" onclick="finishOnboarding()">Create my badge</button>
       <p class="finehint rv">You can change these details later.</p>
@@ -1235,7 +1235,7 @@ function setGuestMode(on){
 }
 let scanTimer=null;
 const PROTOTYPE_CODE = '481902';
-const PROTOTYPE_STATE={pendingColdScan:false};
+const PROTOTYPE_STATE={pendingColdScan:false,linkedin:'',conversationPrompt:''};
 let sponsorMode=false;
 // screens ordered by depth so transitions know which direction to move
 const DEPTH={signin:0,qrteaser:1,sent:1,notfound:1,autherror:2,onboard:2,connecting:3,networkerror:3,qrerror:4,camdenied:4,home:3,event:3,list:3,settings:3,agenda:4,camperm:4,scan:5,connected:6,sponsor:6,detail:4};
@@ -1306,6 +1306,8 @@ function fillCode(){
 }
 function finishOnboarding(){
   PROTOTYPE_STATE.pendingColdScan=false;
+  PROTOTYPE_STATE.linkedin=document.getElementById('linkedin').value.trim();
+  PROTOTYPE_STATE.conversationPrompt=document.getElementById('conversation-prompt').value.trim();
   firstRun=true;
   go('home');
 }

@@ -94,6 +94,28 @@ test('uses the deterministic verification code', () => {
   assert.match(html, /const PROTOTYPE_CODE = '481902'/);
 });
 
+test('keeps Task 2 supporting text and secondary controls accessible', () => {
+  const html = readPrototype();
+  for (const selector of ['.entry-utility .eyebrow', '.entry-event .eyebrow']) {
+    const rule = html.match(new RegExp(`${selector.replace('.', '\\.') }\\{([^}]*)\\}`));
+    assert.ok(rule, `${selector} should have a CSS rule`);
+    assert.match(rule[1], /font-size:(?:1[2-9]|[2-9]\d|\d{3,})px/);
+  }
+  for (const selector of ['.secondary-action', '.mailrow button', '.resend button', '.reviewlink']) {
+    const rule = html.match(new RegExp(`${selector.replace('.', '\\.') }\\{([^}]*)\\}`));
+    assert.ok(rule, `${selector} should have a CSS rule`);
+    assert.match(rule[1], /min-height:(?:4[4-9]|[5-9]\d|\d{3,})px/);
+  }
+});
+
+test('makes badge setup optional details editable', () => {
+  const onboard = screen(readPrototype(), 'onboard');
+  assert.match(onboard, /<input[^>]+id="linkedin"[^>]+type="url"/);
+  assert.match(onboard, /<input[^>]+id="conversation-prompt"[^>]+type="text"/);
+  assert.match(onboard, /<label class="optional-row" for="linkedin">/);
+  assert.match(onboard, /<label class="optional-row" for="conversation-prompt">/);
+});
+
 test('includes a sponsor rapid-capture mode', () => {
   const html = readPrototype();
   const sponsor = screen(html, 'sponsor');
