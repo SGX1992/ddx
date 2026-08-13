@@ -76,7 +76,7 @@ test('includes the cold-scan handoff and recovery screens', () => {
   requiredScreens.forEach((id) => screen(html, id));
   assert.match(screen(html, 'qrteaser'), /Sign in to save this connection/);
   assert.match(screen(html, 'networkerror'), /Try again/);
-  assert.match(screen(html, 'camdenied'), /Use your phone camera instead/);
+  assert.match(screen(html, 'camdenied'), /Open Settings[\s\S]*My QR/);
   assert.match(html, /Review hardened states/);
 });
 
@@ -108,6 +108,27 @@ test('keeps Task 2 supporting text and secondary controls accessible', () => {
   }
 });
 
+test('keeps yellow out of foreground text on light entry surfaces', () => {
+  const html = readPrototype();
+  const utilityAccentRule = html.match(/\.entry-utility \.entry-title em\{([^}]*)\}/);
+  const utilityChangeRule = html.match(/\.entry-utility \.mailrow button\{([^}]*)\}/);
+
+  assert.ok(utilityAccentRule, 'light entry titles should define a legible foreground color');
+  assert.match(utilityAccentRule[1], /color:var\(--ink\)/);
+  assert.doesNotMatch(utilityAccentRule[1], /color:var\(--yellow\)/);
+  assert.ok(utilityChangeRule, 'the email change control should define a legible foreground color');
+  assert.match(utilityChangeRule[1], /color:var\(--ink\)/);
+  assert.doesNotMatch(utilityChangeRule[1], /color:var\(--yellow\)/);
+});
+
+test('keeps the camera primer eyebrow legible on warm paper', () => {
+  const html = readPrototype();
+  const rule = html.match(/#camperm \.eyebrow\{([^}]*)\}/);
+  assert.ok(rule, 'camera primer should override the dark-screen eyebrow color');
+  assert.match(rule[1], /color:var\(--ink\)/);
+  assert.doesNotMatch(rule[1], /color:var\(--yellow\)/);
+});
+
 test('builds the utility hub and four-place navigation', () => {
   const html = readPrototype();
   assert.match(screen(html, 'home'), /One person scans[\s\S]*both/i);
@@ -118,6 +139,25 @@ test('builds the utility hub and four-place navigation', () => {
   assert.match(html, /id:'scan',\s*label:'Scan'/);
   assert.doesNotMatch(html, /id:'settings',\s*label:'Profile'/);
   assert.match(html, /aria-label="Open profile"/);
+});
+
+test('keeps the bottom navigation on one visual grid with one active state', () => {
+  const html = readPrototype();
+  const barRule = html.match(/\.tabbar\{([^}]*)\}/);
+  const iconFrameRule = html.match(/\.tabbar \.titem \.ib\{([^}]*)\}/);
+  const activeFrameRule = html.match(/\.tabbar \.titem\.on \.ib\{([^}]*)\}/);
+
+  assert.ok(barRule, 'bottom navigation should have a CSS rule');
+  assert.match(barRule[1], /left:12px/);
+  assert.match(barRule[1], /right:12px/);
+  assert.match(barRule[1], /border-radius:24px/);
+  assert.ok(iconFrameRule, 'every tab should share one icon frame rule');
+  assert.match(iconFrameRule[1], /width:32px/);
+  assert.match(iconFrameRule[1], /height:28px/);
+  assert.ok(activeFrameRule, 'the active tab should own the only yellow icon frame');
+  assert.match(activeFrameRule[1], /background:var\(--yellow\)/);
+  assert.match(activeFrameRule[1], /color:var\(--ink\)/);
+  assert.doesNotMatch(html, /\.tabbar \.titem\.scan \.ib\{/);
 });
 
 test('implements the natural attendee connection journey', () => {
@@ -133,10 +173,59 @@ test('implements the natural attendee connection journey', () => {
   assert.match(screen(html, 'networkerror'), /onclick="saveConnection\('maya'\)">Try again/);
 });
 
+test('presents scanning as QR recognition rather than face recognition', () => {
+  const html = readPrototype();
+  const scanner = screen(html, 'scan');
+  assert.match(scanner, /class="scan-badge"/);
+  assert.match(scanner, /aria-label="Sample DDX badge QR code"[^>]+data-demo-qr/);
+  assert.match(scanner, />QR scanner</);
+  assert.match(scanner, /Scan Maya’s QR/);
+  assert.doesNotMatch(scanner, /Simulated scanner|Recognize Maya/);
+  assert.match(html, /\.viewport \.cam\{[^}]*background:[^}]*radial-gradient/);
+  assert.doesNotMatch(html, /\.viewport \.cam\{[^}]*squarespace-cdn\.com/);
+  assert.match(html, /querySelectorAll\('\[data-demo-qr\]'\)/);
+  assert.match(html, /svgs\.forEach\(svg=>svg\.innerHTML=cells\)/);
+});
+
 test('keeps saved contact actions legible on the warm sheet', () => {
   const html = readPrototype();
   assert.match(html, /#connected \.minipill:not\(\.li\)\{[^}]*color:var\(--ink\)/);
   assert.match(html, /#connected \.minipill:not\(\.li\) svg\{[^}]*stroke:var\(--ink\)/);
+});
+
+test('uses dark utility icons on the light contact detail surface', () => {
+  const html = readPrototype();
+  const detail = screen(html, 'detail');
+  assert.match(html, /#detail \.record svg\{[^}]*stroke:var\(--ink\)/);
+  assert.match(html, /#detail \.inforow>svg:first-child\{[^}]*stroke:var\(--ink\)/);
+  assert.match(detail, /style="stroke:none;fill:#0A66C2"/);
+});
+
+test('keeps Task 4 controls at the 44px and 12px accessibility floors', () => {
+  const html = readPrototype();
+  const tagRule = html.match(/\.nchip\{([^}]*)\}/);
+  const reviewSubtitleRule = html.match(/\.scan-review \.review-title span\{([^}]*)\}/);
+  const reviewButtonRule = html.match(/\.scan-review button\{([^}]*)\}/);
+  assert.ok(tagRule, 'Task 4 tag buttons should have a CSS rule');
+  assert.match(tagRule[1], /min-height:(?:4[4-9]|[5-9]\d|\d{3,})px/);
+  assert.ok(reviewSubtitleRule, 'scanner review subtitle should have a CSS rule');
+  assert.match(reviewSubtitleRule[1], /font-size:(?:1[2-9]|[2-9]\d|\d{3,})px/);
+  assert.ok(reviewButtonRule, 'scanner review buttons should have a CSS rule');
+  assert.match(reviewButtonRule[1], /min-height:(?:4[4-9]|[5-9]\d|\d{3,})px/);
+  assert.match(reviewButtonRule[1], /font:[^;]*(?:1[2-9]|[2-9]\d|\d{3,})px/);
+});
+
+test('uses semantic controls for saved and detail contact actions', () => {
+  const html = readPrototype();
+  const saved = screen(html, 'connected');
+  const detail = screen(html, 'detail');
+  assert.match(saved, /<button type="button" class="minipill li" aria-label="Open Maya Chen on LinkedIn"/);
+  assert.match(saved, /<button type="button" class="minipill" aria-label="Copy Maya Chen's email"/);
+  assert.match(detail, /<button type="button" class="inforow tap" aria-label="Copy Maya Chen's email"/);
+  assert.match(detail, /<button type="button" class="inforow tap" aria-label="Copy Maya Chen's phone number"/);
+  assert.match(detail, /<button type="button" class="inforow tap" aria-label="Open Maya Chen on LinkedIn"/);
+  assert.doesNotMatch(saved, /<span class="minipill[^>]+onclick=/);
+  assert.doesNotMatch(detail, /<div class="inforow tap"[^>]+onclick=/);
 });
 
 test('uses semantic controls for event utilities and the interactive Maya row', () => {
@@ -177,6 +266,23 @@ test('compensates hub headers for the device top safe area', () => {
   }
 });
 
+test('keeps Event Lens metadata clear of the overlapping content sheet', () => {
+  const html = readPrototype();
+  const headerRule = html.match(/\.hub-photo-header\{([^}]*)\}/);
+  const sheetRule = html.match(/\.hub-sheet\{([^}]*)\}/);
+  assert.ok(headerRule, 'Event Lens photo header should have a CSS rule');
+  assert.ok(sheetRule, 'Event Lens content sheet should have a CSS rule');
+
+  const bottomPadding = headerRule[1].match(/padding:max\([^;]+\)\s+\d+px\s+(\d+)px/);
+  const sheetOverlap = sheetRule[1].match(/margin-top:-(\d+)px/);
+  assert.ok(bottomPadding, 'photo header should define bottom padding');
+  assert.ok(sheetOverlap, 'content sheet should define its overlap');
+  assert.ok(
+    Number(bottomPadding[1]) - Number(sheetOverlap[1]) >= 36,
+    'date and venue need a full line-height plus 20px before the content sheet',
+  );
+});
+
 test('returns from profile to the hub screen that opened it', () => {
   const html = readPrototype();
   assert.match(screen(html, 'event'), /onclick="openProfile\('event'\)"/);
@@ -211,6 +317,66 @@ test('includes a sponsor rapid-capture mode', () => {
   assert.match(html, /#sponsor \.statewrap\{[^}]*padding-top:124px/);
 });
 
+test('keeps sponsor and recovery states actionable', () => {
+  const html = readPrototype();
+  assert.match(screen(html, 'sponsor'), /Scan next badge/);
+  assert.match(screen(html, 'sponsor'), /Add a private note|Add a note/);
+  assert.match(screen(html, 'camdenied'), /Open Settings[\s\S]*My QR/);
+  assert.match(screen(html, 'qrerror'), /not a DDX badge|isn’t a DDX badge/i);
+  assert.match(screen(html, 'autherror'), /Send a new code/);
+  assert.match(screen(html, 'networkerror'), /Saved on this device[\s\S]*Pending sync/i);
+  assert.match(html, /function setScenario\(name\)/);
+});
+
+test('opens review scenarios from Profile as an accessible dialog', () => {
+  const html = readPrototype();
+  const profile = screen(html, 'settings');
+  assert.match(profile, /Review states/);
+  assert.match(profile, /onclick="openScenarioMenu\(this\)"/);
+  assert.match(html, /id="scenariomenu"[^>]+role="dialog"[^>]+aria-modal="true"[^>]+tabindex="-1"[^>]+hidden/);
+  assert.match(html, /onclick="setScenario\('invalid-qr'\)"[^>]*>Invalid QR/);
+  assert.match(html, /onclick="setScenario\('self-scan'\)"[^>]*>Self scan/);
+  assert.match(html, /onclick="setScenario\('duplicate-scan'\)"[^>]*>Duplicate scan/);
+  assert.match(html, /function openScenarioMenu\(trigger\)[\s\S]*scenarioReturnFocus=trigger[\s\S]*dialog\.focus\(\)/);
+  assert.match(html, /function closeScenarioMenu\(restoreFocus=true\)[\s\S]*scenarioReturnFocus\?\.focus\(\)/);
+  assert.match(html, /if\(event\.key==='Escape'\)closeScenarioMenu\(\)/);
+});
+
+test('restores focus on dialog dismissal but moves it to the selected destination', () => {
+  const html = readPrototype();
+  assert.match(html, /function closeScenarioMenu\(restoreFocus=true\)[\s\S]*if\(restoreFocus\)scenarioReturnFocus\?\.focus\(\)/);
+  assert.match(html, /onclick="closeScenarioMenu\(\)"/);
+  assert.match(html, /if\(event\.key==='Escape'\)closeScenarioMenu\(\)/);
+  assert.match(html, /function setScenario\(name\)[\s\S]*closeScenarioMenu\(false\)[\s\S]*go\(routes\[name\]\)[\s\S]*focusScreenDestination\(routes\[name\]\)/);
+  assert.match(html, /function focusScreenDestination\(id\)[\s\S]*querySelector\('h1,h2,h3'\)[\s\S]*setAttribute\('tabindex','-1'\)[\s\S]*target\.focus\(\)/);
+});
+
+test('renders distinct invalid, self, and duplicate QR recovery copy', () => {
+  const html = readPrototype();
+  const recovery = screen(html, 'qrerror');
+  assert.match(recovery, /id="qrerror-title"/);
+  assert.match(recovery, /id="qrerror-copy"/);
+  assert.match(recovery, /id="qrerror-primary"/);
+  assert.match(recovery, /id="qrerror-secondary"/);
+  assert.match(html, /const QR_ERROR_CONTENT=\{[\s\S]*invalid:[\s\S]*isn’t a DDX badge/i);
+  assert.match(html, /self:[\s\S]*cannot connect to your own badge/i);
+  assert.match(html, /duplicate:[\s\S]*already saved/i);
+  assert.match(html, /function renderQrError\(\)/);
+  assert.match(html, /if\(id==='qrerror'\)renderQrError\(\)/);
+  assert.match(html, /invalid:[\s\S]*primaryLabel:'Scan again'[\s\S]*secondaryLabel:'My QR'/);
+});
+
+test('increments sponsor captures once and preserves the count for duplicates', () => {
+  const html = readPrototype();
+  const sponsor = screen(html, 'sponsor');
+  assert.match(sponsor, /id="sponsor-count"/);
+  assert.match(sponsor, /id="sponsor-count-value"/);
+  assert.match(html, /sponsorPeople:\s*\[/);
+  assert.match(html, /function recordSponsorScan\(personId\)[\s\S]*sponsorPeople\.includes\(personId\)[\s\S]*Already captured — count unchanged[\s\S]*sponsorPeople\.push\(personId\)[\s\S]*renderSponsorCount\(\)/);
+  assert.match(html, /function renderSponsorCount\(\)[\s\S]*sponsorPeople\.length/);
+  assert.match(html, /if\(sponsorMode&&result==='person'\)[\s\S]*recordSponsorScan\('maya'\)[\s\S]*go\('sponsor'\)/);
+});
+
 test('retains reduced-motion fallbacks', () => {
   const html = readPrototype();
   assert.match(html, /prefers-reduced-motion:\s*reduce/);
@@ -221,4 +387,24 @@ test('supports direct links to each review screen', () => {
   const html = readPrototype();
   assert.match(html, /location\.hash\.slice\(1\)/);
   assert.match(html, /hashchange/);
+});
+
+test('hardens mobile layout and accessibility', () => {
+  const html = readPrototype();
+  assert.match(html, /env\(safe-area-inset-bottom\)/);
+  assert.match(html, /min-(?:width|height):44px/);
+  assert.match(html, /:focus-visible/);
+  assert.match(html, /prefers-reduced-motion:\s*reduce/);
+  assert.match(html, /aria-live="polite"/);
+  assert.match(html, /role="dialog"/);
+  assert.match(html, /location\.hash\.slice\(1\)/);
+  assert.match(html, /hashchange/);
+});
+
+test('uses local fixtures without production integration', () => {
+  const html = readPrototype();
+  for (const name of ['Gauravi Linjara', 'Maya Chen', 'Jordan Reyes', 'Amara Okafor']) {
+    assert.match(html, new RegExp(name));
+  }
+  assert.doesNotMatch(html, /createClient\(|supabase\.co|service_role/i);
 });
