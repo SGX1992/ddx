@@ -52,6 +52,7 @@ test('scanner requests the environment camera, emits one valid payload, and rele
   const errors = [];
   const scanner = createQrScanner(video, (payload) => payloads.push(payload), (error) => errors.push(error), FakeScanner);
 
+  assert.deepEqual(events.map((event) => Array.isArray(event) ? event[0] : event), ['construct']);
   const [, constructedVideo, options] = events[0];
   assert.equal(constructedVideo, video);
   assert.equal(typeof options.onDecodeError, 'function');
@@ -63,6 +64,7 @@ test('scanner requests the environment camera, emits one valid payload, and rele
     highlightCodeOutline: false,
   });
   await scanner.start();
+  assert.deepEqual(events.map((event) => Array.isArray(event) ? event[0] : event), ['construct', 'start']);
   decode({ data: VALID_PAYLOAD });
   decode({ data: VALID_PAYLOAD });
   scanner.destroy();

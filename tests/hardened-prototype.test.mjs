@@ -187,15 +187,18 @@ test('implements the natural attendee connection journey', () => {
 test('presents scanning as QR recognition rather than face recognition', () => {
   const html = readPrototype();
   const scanner = screen(html, 'scan');
-  assert.match(scanner, /class="scan-badge"/);
-  assert.match(scanner, /aria-label="Sample DDX badge QR code"[^>]+data-demo-qr/);
+  assert.match(scanner, /<video[^>]+data-camera-view[^>]+autoplay[^>]+playsinline[^>]+muted[^>]+aria-label="Camera view for scanning DDX QR codes"[^>]*><\/video>/);
   assert.match(scanner, />QR scanner</);
   assert.match(scanner, /Scan Maya’s QR/);
   assert.doesNotMatch(scanner, /Simulated scanner|Recognize Maya/);
-  assert.match(html, /\.viewport \.cam\{[^}]*background:[^}]*radial-gradient/);
-  assert.doesNotMatch(html, /\.viewport \.cam\{[^}]*squarespace-cdn\.com/);
+  assert.doesNotMatch(scanner, /squarespace-cdn\.com|<img\b|class="cam"|class="scan-badge"|data-demo-qr/);
+  assert.match(scanner, /class="reticle"[\s\S]*class="scanlabel"/);
   assert.match(html, /querySelectorAll\('\[data-demo-qr\]'\)/);
   assert.match(html, /svgs\.forEach\(svg=>svg\.innerHTML=cells\)/);
+});
+
+test('keeps the camera permission primer explicit about image retention', () => {
+  assert.match(screen(readPrototype(), 'camperm'), /No images are saved/i);
 });
 
 test('keeps saved contact actions legible on the warm sheet', () => {

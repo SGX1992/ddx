@@ -298,22 +298,7 @@ svg.ic{width:19px;height:19px;stroke:currentColor;stroke-width:2;fill:none;strok
 /* ====== SCANNER ====== */
 #scan{background:#050505}
 .viewport{position:absolute;inset:0;overflow:hidden}
-.viewport .cam{
-  position:absolute;inset:0;
-  background:
-    radial-gradient(260px 320px at 22% 34%,rgba(255,242,0,.13),transparent 70%),
-    radial-gradient(340px 280px at 86% 60%,rgba(255,255,255,.09),transparent 72%),
-    linear-gradient(145deg,#24241f,#0b0b0a 62%,#171714);
-}
-.viewport .blob{position:absolute;border-radius:50%;filter:blur(46px);opacity:.2;animation:blob 7s ease-in-out infinite alternate}
-.viewport .blob.b1{width:220px;height:220px;background:#3A3A33;top:18%;left:8%}
-.viewport .blob.b2{width:180px;height:180px;background:#2E2E28;bottom:22%;right:10%;animation-delay:2s}
-@keyframes blob{from{transform:translate(0,0) scale(1)}to{transform:translate(26px,-18px) scale(1.12)}}
-.scan-badge{position:absolute;z-index:1;top:42%;left:50%;transform:translate(-50%,-54%) rotate(-1deg);width:224px;padding:12px;border-radius:24px;background:var(--surface-white);color:var(--ink);box-shadow:0 28px 70px rgba(0,0,0,.48)}
-.scan-badge-head{height:32px;margin:-12px -12px 10px;padding:0 14px;border-radius:24px 24px 0 0;background:#0a0a0a;color:#fff;display:flex;align-items:center;justify-content:space-between;font-size:9px;font-weight:800;letter-spacing:.18em;text-transform:uppercase;border-bottom:2px solid var(--yellow)}
-.scan-badge-head span{color:var(--yellow)}
-.scan-qr{display:block;width:200px;height:200px;padding:10px;border-radius:15px;background:#fff;box-shadow:inset 0 0 0 1px rgba(17,17,15,.08)}
-.scan-badge-foot{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 4px 1px;font-size:11px}.scan-badge-foot b{font-size:12px}.scan-badge-foot span{color:var(--muted)}
+.viewport [data-camera-view]{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;background:#111}
 .reticle{position:absolute;z-index:2;top:42%;left:50%;transform:translate(-50%,-54%);width:244px;height:244px}
 .reticle i{position:absolute;width:52px;height:52px;border:0 solid var(--yellow)}
 .reticle i:nth-child(1){top:0;left:0;border-top-width:4px;border-left-width:4px;border-top-left-radius:22px}
@@ -988,13 +973,7 @@ button.inforow{width:100%;border:0;background:transparent;color:inherit;font:inh
   <!-- ================= SCANNER ================= -->
   <section class="screen" id="scan">
     <div class="viewport">
-      <div class="cam"></div>
-      <div class="blob b1"></div><div class="blob b2"></div>
-      <div class="scan-badge" role="img" aria-label="Sample DDX badge for Maya Chen">
-        <div class="scan-badge-head"><b>DDX ’26</b><span>Attendee</span></div>
-        <svg id="scanqr" aria-label="Sample DDX badge QR code" data-demo-qr viewBox="0 0 29 29" shape-rendering="crispEdges" class="scan-qr"></svg>
-        <div class="scan-badge-foot"><b>Maya Chen</b><span>Dscout</span></div>
-      </div>
+      <video data-camera-view autoplay playsinline muted aria-label="Camera view for scanning DDX QR codes"></video>
       <div class="reticle"><i></i><i></i><i></i><i></i><div class="beam"></div></div>
       <div class="scanlabel"><span>Fit the QR code inside the frame</span></div>
     </div>
