@@ -164,7 +164,8 @@ do $contract$
 declare
   expected_table text;
   expected_view text;
-  expected_policy record;
+  actual_policies text[];
+  expected_policies text[];
 begin
   foreach expected_table in array array[
     'events',
@@ -203,32 +204,51 @@ begin
     end if;
   end loop;
 
-  for expected_policy in
-    select *
-    from (values
-      ('events', array['SELECT']::text[]),
-      ('agenda_sessions', array['SELECT']::text[]),
-      ('attendee_profiles', array['SELECT', 'UPDATE']::text[]),
-      ('attendee_contacts', array['SELECT']::text[]),
-      ('event_attendees', array['SELECT']::text[]),
-      ('connections', array['SELECT']::text[]),
-      ('connection_notes', array['DELETE', 'INSERT', 'SELECT', 'UPDATE']::text[]),
-      ('sponsors', array['SELECT']::text[]),
-      ('sponsor_memberships', array['SELECT']::text[]),
-      ('sponsor_leads', array['INSERT', 'SELECT']::text[])
-    ) as expected(table_name, commands)
-  loop
-    if (
-      select pg_catalog.array_agg(policy.cmd::text order by policy.cmd::text)
-      from pg_catalog.pg_policies as policy
-      where policy.schemaname = 'public'
-        and policy.tablename = expected_policy.table_name
-        and policy.roles = array['authenticated']::name[]
-    ) is distinct from expected_policy.commands then
-      raise exception 'database contract: unexpected policy commands on public.%',
-        expected_policy.table_name;
-    end if;
-  end loop;
+  select pg_catalog.array_agg(
+    pg_catalog.format(
+      '%s|%s|%s|%s|%s',
+      policy.tablename,
+      policy.policyname,
+      policy.cmd,
+      policy.roles::text,
+      policy.permissive
+    )
+    order by policy.tablename, policy.policyname, policy.cmd,
+      policy.roles::text, policy.permissive
+  )
+  into actual_policies
+  from pg_catalog.pg_policies as policy
+  where policy.schemaname = 'public'
+    and policy.tablename in (
+      'events', 'agenda_sessions', 'attendee_profiles', 'attendee_contacts',
+      'event_attendees', 'connections', 'connection_notes', 'sponsors',
+      'sponsor_memberships', 'sponsor_leads'
+    );
+
+  select pg_catalog.array_agg(expected.entry order by expected.entry)
+  into expected_policies
+  from pg_catalog.unnest(array[
+    'agenda_sessions|Registered attendees can read their agenda|SELECT|{authenticated}|PERMISSIVE',
+    'attendee_contacts|Attendees can read self and connected contacts|SELECT|{authenticated}|PERMISSIVE',
+    'attendee_profiles|Attendees can read self and connected profiles|SELECT|{authenticated}|PERMISSIVE',
+    'attendee_profiles|Attendees can update their own profile|UPDATE|{authenticated}|PERMISSIVE',
+    'connection_notes|Attendees can delete their own connection notes|DELETE|{authenticated}|PERMISSIVE',
+    'connection_notes|Attendees can insert their own connection notes|INSERT|{authenticated}|PERMISSIVE',
+    'connection_notes|Attendees can read their own connection notes|SELECT|{authenticated}|PERMISSIVE',
+    'connection_notes|Attendees can update their own connection notes|UPDATE|{authenticated}|PERMISSIVE',
+    'connections|Attendees can read participating connections|SELECT|{authenticated}|PERMISSIVE',
+    'event_attendees|Attendees can read their own registrations|SELECT|{authenticated}|PERMISSIVE',
+    'events|Registered attendees can read their events|SELECT|{authenticated}|PERMISSIVE',
+    'sponsor_leads|Sponsor members can insert their sponsor leads|INSERT|{authenticated}|PERMISSIVE',
+    'sponsor_leads|Sponsor members can read their sponsor leads|SELECT|{authenticated}|PERMISSIVE',
+    'sponsor_memberships|Sponsor members can read their own memberships|SELECT|{authenticated}|PERMISSIVE',
+    'sponsors|Registered attendees can read event sponsors|SELECT|{authenticated}|PERMISSIVE'
+  ]::text[]) as expected(entry);
+
+  if actual_policies is distinct from expected_policies then
+    raise exception 'database contract: public application policy set differs from the exact whitelist (actual %, expected %)',
+      actual_policies, expected_policies;
+  end if;
 
   if exists (
     select 1
@@ -300,6 +320,29 @@ begin
     raise exception 'database contract: current attendee lookup lacks an explicit non-null auth identity check';
   end if;
 
+  if to_regprocedure('private.can_capture_sponsor_lead(uuid,uuid)') is null then
+    raise exception 'database contract: missing private.can_capture_sponsor_lead(uuid,uuid)';
+  end if;
+
+  if not exists (
+    select 1
+    from pg_catalog.pg_proc as function
+    where function.oid = 'private.can_capture_sponsor_lead(uuid,uuid)'::regprocedure
+      and function.prosecdef
+      and (
+        function.proconfig @> array['search_path=']
+        or function.proconfig @> array['search_path=""']
+      )
+      and pg_catalog.regexp_replace(
+        pg_catalog.lower(pg_catalog.pg_get_functiondef(function.oid)),
+        '\s+',
+        ' ',
+        'g'
+      ) like '%(select auth.uid()) is not null%'
+  ) then
+    raise exception 'database contract: sponsor lead authorization helper is not a fixed-path security definer with an explicit identity check';
+  end if;
+
   if (
     select pg_catalog.array_agg(column_name::text order by ordinal_position)
     from information_schema.columns
@@ -346,190 +389,168 @@ $contract$;
 
 do $contract$
 declare
-  relation_name text;
-  read_relation text;
-  mutation_privilege text;
+  actual_table_acls text[];
+  expected_table_acls text[];
+  actual_column_acls text[];
+  expected_column_acls text[];
+  actual_function_acls text[];
+  expected_function_acls text[];
 begin
-  foreach relation_name in array array[
-    'events',
-    'agenda_sessions',
-    'attendee_profiles',
-    'attendee_contacts',
-    'event_attendees',
-    'connections',
-    'connection_notes',
-    'sponsors',
-    'sponsor_memberships',
-    'sponsor_leads',
-    'my_event_context',
-    'my_connections',
-    'my_sponsor_context'
-  ]
-  loop
-    if pg_catalog.has_table_privilege('anon', format('public.%I', relation_name),
-      'SELECT, INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER') then
-      raise exception 'database contract: anon has privileges on public.%', relation_name;
-    end if;
+  select pg_catalog.array_agg(
+    pg_catalog.format(
+      '%s|%s|%s',
+      relation.relname,
+      coalesce(grantee.rolname, 'PUBLIC'),
+      privilege.privilege_type
+    )
+    order by relation.relname, coalesce(grantee.rolname, 'PUBLIC'),
+      privilege.privilege_type
+  )
+  into actual_table_acls
+  from pg_catalog.pg_class as relation
+  join pg_catalog.pg_namespace as namespace on namespace.oid = relation.relnamespace
+  cross join lateral pg_catalog.aclexplode(
+    coalesce(relation.relacl, pg_catalog.acldefault('r', relation.relowner))
+  ) as privilege
+  left join pg_catalog.pg_roles as grantee on grantee.oid = privilege.grantee
+  where namespace.nspname = 'public'
+    and relation.relname in (
+      'events', 'agenda_sessions', 'attendee_profiles', 'attendee_contacts',
+      'event_attendees', 'connections', 'connection_notes', 'sponsors',
+      'sponsor_memberships', 'sponsor_leads', 'my_event_context',
+      'my_connections', 'my_sponsor_context'
+    )
+    and (
+      privilege.grantee = 0
+      or privilege.grantee in (
+        select role.oid
+        from pg_catalog.pg_roles as role
+        where role.rolname in ('anon', 'authenticated')
+      )
+    );
 
-    if pg_catalog.has_any_column_privilege(
-      'anon',
-      format('public.%I', relation_name),
-      'SELECT, INSERT, UPDATE, REFERENCES'
-    ) then
-      raise exception 'database contract: anon has column privileges on public.%', relation_name;
-    end if;
-  end loop;
+  select pg_catalog.array_agg(expected.entry order by expected.entry)
+  into expected_table_acls
+  from pg_catalog.unnest(array[
+    'agenda_sessions|authenticated|SELECT',
+    'attendee_contacts|authenticated|SELECT',
+    'attendee_profiles|authenticated|SELECT',
+    'connection_notes|authenticated|DELETE',
+    'connection_notes|authenticated|INSERT',
+    'connection_notes|authenticated|SELECT',
+    'connection_notes|authenticated|UPDATE',
+    'connections|authenticated|SELECT',
+    'event_attendees|authenticated|SELECT',
+    'events|authenticated|SELECT',
+    'my_connections|authenticated|SELECT',
+    'my_event_context|authenticated|SELECT',
+    'my_sponsor_context|authenticated|SELECT',
+    'sponsor_leads|authenticated|SELECT',
+    'sponsor_memberships|authenticated|SELECT',
+    'sponsors|authenticated|SELECT'
+  ]::text[]) as expected(entry);
 
-  foreach read_relation in array array[
-    'events',
-    'agenda_sessions',
-    'attendee_profiles',
-    'attendee_contacts',
-    'event_attendees',
-    'connections',
-    'connection_notes',
-    'sponsors',
-    'sponsor_memberships',
-    'sponsor_leads',
-    'my_event_context',
-    'my_connections',
-    'my_sponsor_context'
-  ]
-  loop
-    if not pg_catalog.has_table_privilege(
-      'authenticated',
-      format('public.%I', read_relation),
-      'SELECT'
-    ) then
-      raise exception 'database contract: authenticated lacks SELECT on public.%', read_relation;
-    end if;
-  end loop;
-
-  foreach relation_name in array array[
-    'events',
-    'agenda_sessions',
-    'attendee_profiles',
-    'attendee_contacts',
-    'event_attendees',
-    'connections',
-    'sponsors',
-    'sponsor_memberships',
-    'my_event_context',
-    'my_connections',
-    'my_sponsor_context'
-  ]
-  loop
-    foreach mutation_privilege in array array[
-      'INSERT', 'UPDATE', 'DELETE', 'TRUNCATE', 'REFERENCES', 'TRIGGER'
-    ]
-    loop
-      if pg_catalog.has_table_privilege(
-        'authenticated',
-        format('public.%I', relation_name),
-        mutation_privilege
-      ) then
-        raise exception 'database contract: authenticated has unexpected % on public.%',
-          mutation_privilege, relation_name;
-      end if;
-    end loop;
-  end loop;
-
-  foreach mutation_privilege in array array['SELECT', 'INSERT', 'UPDATE', 'DELETE']
-  loop
-    if not pg_catalog.has_table_privilege(
-      'authenticated',
-      'public.connection_notes',
-      mutation_privilege
-    ) then
-      raise exception 'database contract: authenticated lacks % on public.connection_notes',
-        mutation_privilege;
-    end if;
-  end loop;
-
-  if pg_catalog.has_table_privilege(
-    'authenticated',
-    'public.connection_notes',
-    'TRUNCATE, REFERENCES, TRIGGER'
-  ) then
-    raise exception 'database contract: authenticated has excessive connection_notes privileges';
+  if actual_table_acls is distinct from expected_table_acls then
+    raise exception 'database contract: application table/view ACLs differ from the exact PUBLIC/anon/authenticated whitelist (actual %, expected %)',
+      actual_table_acls, expected_table_acls;
   end if;
 
-  if not pg_catalog.has_table_privilege(
-    'authenticated',
-    'public.sponsor_leads',
-    'SELECT'
-  ) then
-    raise exception 'database contract: authenticated lacks SELECT on owner-bound sponsor leads';
+  select pg_catalog.array_agg(
+    pg_catalog.format(
+      '%s.%s|%s|%s',
+      relation.relname,
+      attribute.attname,
+      coalesce(grantee.rolname, 'PUBLIC'),
+      privilege.privilege_type
+    )
+    order by relation.relname, attribute.attname,
+      coalesce(grantee.rolname, 'PUBLIC'), privilege.privilege_type
+  )
+  into actual_column_acls
+  from pg_catalog.pg_attribute as attribute
+  join pg_catalog.pg_class as relation on relation.oid = attribute.attrelid
+  join pg_catalog.pg_namespace as namespace on namespace.oid = relation.relnamespace
+  cross join lateral pg_catalog.aclexplode(attribute.attacl) as privilege
+  left join pg_catalog.pg_roles as grantee on grantee.oid = privilege.grantee
+  where namespace.nspname = 'public'
+    and relation.relname in (
+      'events', 'agenda_sessions', 'attendee_profiles', 'attendee_contacts',
+      'event_attendees', 'connections', 'connection_notes', 'sponsors',
+      'sponsor_memberships', 'sponsor_leads', 'my_event_context',
+      'my_connections', 'my_sponsor_context'
+    )
+    and (
+      privilege.grantee = 0
+      or privilege.grantee in (
+        select role.oid
+        from pg_catalog.pg_roles as role
+        where role.rolname in ('anon', 'authenticated')
+      )
+    );
+
+  select pg_catalog.array_agg(expected.entry order by expected.entry)
+  into expected_column_acls
+  from pg_catalog.unnest(array[
+    'attendee_profiles.avatar_url|authenticated|UPDATE',
+    'attendee_profiles.company|authenticated|UPDATE',
+    'attendee_profiles.conversation_prompt|authenticated|UPDATE',
+    'attendee_profiles.display_name|authenticated|UPDATE',
+    'attendee_profiles.job_title|authenticated|UPDATE',
+    'sponsor_leads.attendee_id|authenticated|INSERT',
+    'sponsor_leads.captured_by_member_attendee_id|authenticated|INSERT',
+    'sponsor_leads.consent_status|authenticated|INSERT',
+    'sponsor_leads.sponsor_id|authenticated|INSERT'
+  ]::text[]) as expected(entry);
+
+  if actual_column_acls is distinct from expected_column_acls then
+    raise exception 'database contract: application column ACLs differ from the exact PUBLIC/anon/authenticated whitelist (actual %, expected %)',
+      actual_column_acls, expected_column_acls;
   end if;
 
-  if pg_catalog.has_table_privilege(
-    'authenticated',
-    'public.sponsor_leads',
-    'INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER'
-  ) then
-    raise exception 'database contract: authenticated has excessive table-level sponsor_leads privileges';
+  select pg_catalog.array_agg(
+    pg_catalog.format(
+      '%s.%s(%s)|%s|%s',
+      namespace.nspname,
+      function.proname,
+      pg_catalog.pg_get_function_identity_arguments(function.oid),
+      coalesce(grantee.rolname, 'PUBLIC'),
+      privilege.privilege_type
+    )
+    order by namespace.nspname, function.proname,
+      pg_catalog.pg_get_function_identity_arguments(function.oid),
+      coalesce(grantee.rolname, 'PUBLIC'), privilege.privilege_type
+  )
+  into actual_function_acls
+  from pg_catalog.pg_proc as function
+  join pg_catalog.pg_namespace as namespace on namespace.oid = function.pronamespace
+  cross join lateral pg_catalog.aclexplode(
+    coalesce(function.proacl, pg_catalog.acldefault('f', function.proowner))
+  ) as privilege
+  left join pg_catalog.pg_roles as grantee on grantee.oid = privilege.grantee
+  where namespace.nspname = 'private'
+    and function.proname in (
+      'handle_new_auth_user', 'current_attendee_id', 'can_capture_sponsor_lead'
+    )
+    and (
+      privilege.grantee = 0
+      or privilege.grantee in (
+        select role.oid
+        from pg_catalog.pg_roles as role
+        where role.rolname in ('anon', 'authenticated')
+      )
+    );
+
+  select pg_catalog.array_agg(expected.entry order by expected.entry)
+  into expected_function_acls
+  from pg_catalog.unnest(array[
+    'private.can_capture_sponsor_lead(target_sponsor_id uuid, target_attendee_id uuid)|authenticated|EXECUTE',
+    'private.current_attendee_id()|authenticated|EXECUTE'
+  ]::text[]) as expected(entry);
+
+  if actual_function_acls is distinct from expected_function_acls then
+    raise exception 'database contract: private function ACLs differ from the exact PUBLIC/anon/authenticated whitelist (actual %, expected %)',
+      actual_function_acls, expected_function_acls;
   end if;
-
-  foreach relation_name in array array[
-    'sponsor_id',
-    'attendee_id',
-    'captured_by_member_attendee_id',
-    'consent_status'
-  ]
-  loop
-    if not pg_catalog.has_column_privilege(
-      'authenticated',
-      'public.sponsor_leads',
-      relation_name,
-      'INSERT'
-    ) then
-      raise exception 'database contract: authenticated lacks sponsor_leads INSERT on %', relation_name;
-    end if;
-  end loop;
-
-  foreach relation_name in array array['id', 'captured_at', 'updated_at']
-  loop
-    if pg_catalog.has_column_privilege(
-      'authenticated',
-      'public.sponsor_leads',
-      relation_name,
-      'INSERT'
-    ) then
-      raise exception 'database contract: authenticated can insert protected sponsor_leads column %',
-        relation_name;
-    end if;
-  end loop;
-
-  foreach relation_name in array array[
-    'display_name',
-    'job_title',
-    'company',
-    'avatar_url',
-    'conversation_prompt'
-  ]
-  loop
-    if not pg_catalog.has_column_privilege(
-      'authenticated',
-      'public.attendee_profiles',
-      relation_name,
-      'UPDATE'
-    ) then
-      raise exception 'database contract: authenticated lacks profile UPDATE on %', relation_name;
-    end if;
-  end loop;
-
-  foreach relation_name in array array['id', 'auth_user_id', 'created_at', 'updated_at']
-  loop
-    if pg_catalog.has_column_privilege(
-      'authenticated',
-      'public.attendee_profiles',
-      relation_name,
-      'UPDATE'
-    ) then
-      raise exception 'database contract: authenticated can update protected profile column %',
-        relation_name;
-    end if;
-  end loop;
 end
 $contract$;
 
@@ -569,7 +590,39 @@ values
     '{"display_name":"RLS User B"}'::jsonb,
     pg_catalog.now(),
     pg_catalog.now()
+  ),
+  (
+    '33333333-3333-4333-8333-333333333333',
+    'authenticated',
+    'authenticated',
+    'rls-user-c@example.com',
+    '',
+    pg_catalog.now(),
+    '{}'::jsonb,
+    '{"display_name":"RLS User C"}'::jsonb,
+    pg_catalog.now(),
+    pg_catalog.now()
   );
+
+delete from public.sponsor_memberships as membership
+using public.attendee_profiles as profile
+where membership.member_attendee_id = profile.id
+  and profile.auth_user_id = '33333333-3333-4333-8333-333333333333';
+
+delete from public.event_attendees as registration
+using public.attendee_profiles as profile
+where registration.attendee_id = profile.id
+  and profile.auth_user_id = '33333333-3333-4333-8333-333333333333';
+
+select pg_catalog.set_config(
+  'app.contract_user_c_attendee_id',
+  (
+    select profile.id::text
+    from public.attendee_profiles as profile
+    where profile.auth_user_id = '33333333-3333-4333-8333-333333333333'
+  ),
+  true
+);
 
 insert into public.connections (
   id,
@@ -678,6 +731,12 @@ from (
       null::uuid,
       'REVIEW-MAYA'::text,
       'review-maya-unrelated-event-token-0000000002'::text
+    ),
+    (
+      'f2100000-0000-4000-8000-000000000003'::uuid,
+      '33333333-3333-4333-8333-333333333333'::uuid,
+      'REVIEW-USER-C'::text,
+      'review-user-c-unrelated-event-token-0000000003'::text
     )
 ) as fixture(registration_id, auth_user_id, badge_number, qr_token)
 join public.attendee_profiles as profile
@@ -697,6 +756,27 @@ select
   'collector'
 from public.attendee_profiles as profile
 where profile.auth_user_id = '22222222-2222-4222-8222-222222222222';
+
+do $fixture$
+begin
+  if (
+    select pg_catalog.count(*)
+    from public.event_attendees as registration
+    join public.attendee_profiles as profile on profile.id = registration.attendee_id
+    where profile.auth_user_id = '33333333-3333-4333-8333-333333333333'
+      and registration.event_id = 'f0000000-0000-4000-8000-000000000001'
+  ) <> 1
+  or exists (
+    select 1
+    from public.event_attendees as registration
+    join public.attendee_profiles as profile on profile.id = registration.attendee_id
+    where profile.auth_user_id = '33333333-3333-4333-8333-333333333333'
+      and registration.event_id <> 'f0000000-0000-4000-8000-000000000001'
+  ) then
+    raise exception 'database contract fixture: User C must be registered only for the unrelated event';
+  end if;
+end
+$fixture$;
 
 insert into public.connections (
   id, event_id, attendee_a_id, attendee_b_id, created_by_attendee_id
@@ -763,6 +843,9 @@ do $authorization$
 declare
   user_a_attendee_id uuid;
   user_b_attendee_id uuid;
+  user_c_attendee_id uuid := pg_catalog.current_setting(
+    'app.contract_user_c_attendee_id'
+  )::uuid;
   user_a_sponsor_id uuid;
   affected_rows bigint;
 begin
@@ -837,6 +920,23 @@ begin
     where email = 'maya.chen@example.com'
   ) then
     raise exception 'database contract: User A can see an unconnected contact';
+  end if;
+
+  if exists (
+    select 1
+    from public.attendee_profiles
+    where id = user_c_attendee_id
+      or auth_user_id = '33333333-3333-4333-8333-333333333333'
+  ) then
+    raise exception 'database contract: User A can see an unconnected profile or its auth_user_id';
+  end if;
+
+  if exists (
+    select 1
+    from public.attendee_contacts
+    where email = 'rls-user-c@example.com'
+  ) then
+    raise exception 'database contract: User A can see User C unconnected contact';
   end if;
 
   if not exists (
@@ -1027,6 +1127,24 @@ begin
   ) then
     raise exception 'database contract: sponsor context does not report the authorized lead count';
   end if;
+
+  begin
+    insert into public.sponsor_leads (
+      sponsor_id,
+      attendee_id,
+      captured_by_member_attendee_id,
+      consent_status
+    ) values (
+      user_a_sponsor_id,
+      user_c_attendee_id,
+      user_a_attendee_id,
+      'pending'
+    );
+    raise exception 'database contract: sponsor member captured an attendee registered only for an unrelated event';
+  exception
+    when insufficient_privilege then
+      null;
+  end;
 
   begin
     insert into public.sponsor_leads (
