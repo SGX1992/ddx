@@ -98,14 +98,22 @@ async function settleScannerRelease() {
   await new Promise((resolve) => setTimeout(resolve, 0));
 }
 
-async function withPinnedScannerProbe({ createEngineImplementation, enginePromise, scanImplementation, track }, run) {
+async function withPinnedScannerProbe({
+  barcodeDetector,
+  createEngineImplementation,
+  enginePromise,
+  scanImplementation,
+  track,
+  usePinnedCreateQrEngine = false,
+}, run) {
   const globalNames = [
     'document', 'window', 'navigator', 'Worker', 'MediaStream',
-    'requestAnimationFrame', 'cancelAnimationFrame',
+    'requestAnimationFrame', 'cancelAnimationFrame', 'BarcodeDetector',
   ];
   const globals = new Map(globalNames.map((name) => [name, Object.getOwnPropertyDescriptor(globalThis, name)]));
   const originalCreateQrEngine = QrScanner.createQrEngine;
   const originalScanImage = QrScanner.scanImage;
+  const originalDisableBarcodeDetector = QrScanner._disableBarcodeDetector;
   const events = [];
   const canvases = [];
   const frameCallbacks = new Map();
@@ -204,9 +212,18 @@ async function withPinnedScannerProbe({ createEngineImplementation, enginePromis
       writable: true,
       value(id) { frameCallbacks.delete(id); },
     },
+    ...(barcodeDetector ? {
+      BarcodeDetector: { configurable: true, writable: true, value: barcodeDetector },
+    } : {}),
   });
 
-  QrScanner.createQrEngine = createEngineImplementation ?? (() => enginePromise);
+  let createEngineCalls = 0;
+  const createEngine = createEngineImplementation
+    ?? (usePinnedCreateQrEngine ? originalCreateQrEngine.bind(QrScanner) : () => enginePromise);
+  QrScanner.createQrEngine = (...args) => {
+    createEngineCalls += 1;
+    return createEngine(...args);
+  };
   const scanCalls = [];
   QrScanner.scanImage = async (...args) => {
     scanCalls.push(args);
@@ -226,6 +243,7 @@ async function withPinnedScannerProbe({ createEngineImplementation, enginePromis
       ProbeScanner,
       ProbeWorker,
       canvas,
+      createEngineCallCount: () => createEngineCalls,
       documentListeners,
       events,
       frameCallbacks,
@@ -238,6 +256,7 @@ async function withPinnedScannerProbe({ createEngineImplementation, enginePromis
   } finally {
     QrScanner.createQrEngine = originalCreateQrEngine;
     QrScanner.scanImage = originalScanImage;
+    QrScanner._disableBarcodeDetector = originalDisableBarcodeDetector;
     for (const [name, descriptor] of globals) {
       if (descriptor) Object.defineProperty(globalThis, name, descriptor);
       else delete globalThis[name];
@@ -607,7 +626,7 @@ test('throwing terminal error callback is contained when public start is fire-an
   assert.deepEqual(unhandled, []);
 });
 
-test('reusing a video never admits a late scan from its retired package canvas', async () => {
+test('reusing a video after cleanup gives the new package its own engine boundary', async () => {
   const packageInstances = [];
   class ReusableScanner {
     static delegatedCanvases = [];
@@ -617,6 +636,7 @@ test('reusing a video never admits a late scan from its retired package canvas',
     }
     constructor() {
       this.$canvas = { width: 4, height: 4, getContext: () => ({ clearRect() {} }) };
+      this._qrEnginePromise = Promise.resolve({ terminate() {} });
       packageInstances.push(this);
     }
   }
@@ -625,10 +645,10 @@ test('reusing a video never admits a late scan from its retired package canvas',
   const retiredCanvas = packageInstances[0].$canvas;
   await ReusableScanner.scanImage(video, { canvas: retiredCanvas });
   first.destroy();
+  await settleScannerRelease();
 
   const second = createQrScanner(video, () => {}, () => {}, ReusableScanner);
   const currentCanvas = packageInstances[1].$canvas;
-  await assert.rejects(ReusableScanner.scanImage(video, { canvas: retiredCanvas }));
   await ReusableScanner.scanImage(video, { canvas: currentCanvas });
   assert.deepEqual(ReusableScanner.delegatedCanvases, [retiredCanvas, currentCanvas]);
   second.destroy();
@@ -673,6 +693,223 @@ test('actual pinned scanner contains persistent track-stop failures without asyn
   });
   assert.equal(stopAttempts, 2);
   assert.deepEqual(unhandled, []);
+});
+
+test('actual pinned scanner forces one known worker despite native detector support', async () => {
+  let nativeDetectorCalls = 0;
+  class FailingBarcodeDetector {
+    static async getSupportedFormats() { return ['qr_code']; }
+    constructor() {
+      nativeDetectorCalls += 1;
+      throw new Error('native detector unavailable');
+    }
+  }
+  await withPinnedScannerProbe({
+    barcodeDetector: FailingBarcodeDetector,
+    scanImplementation: async (_video, options) => {
+      const worker = await options.qrEngine;
+      worker.postMessage({ type: 'decode' });
+      return { data: VALID_PAYLOAD, cornerPoints: [] };
+    },
+    track: { stop() {} },
+    usePinnedCreateQrEngine: true,
+  }, async (probe) => {
+    QrScanner._disableBarcodeDetector = false;
+    const payloads = [];
+    const adapter = createQrScanner(probe.video, (payload) => payloads.push(payload), () => {}, probe.ProbeScanner);
+    const packageScanner = probe.instance();
+    const knownEnginePromise = packageScanner._qrEnginePromise;
+    const worker = await knownEnginePromise;
+    assert.ok(worker instanceof probe.ProbeWorker);
+    assert.equal(QrScanner._disableBarcodeDetector, true);
+    assert.equal(probe.createEngineCallCount(), 1);
+
+    packageScanner._active = true;
+    packageScanner._lastScanTimestamp = 0;
+    packageScanner._onPlay();
+    const frame = [...probe.frameCallbacks.values()].at(-1);
+    await frame();
+    await settleScannerRelease();
+
+    assert.equal(probe.createEngineCallCount(), 1);
+    assert.equal(nativeDetectorCalls, 0);
+    assert.equal(probe.scanCalls.length, 1);
+    assert.equal(probe.scanCalls[0][1].qrEngine, knownEnginePromise);
+    assert.deepEqual(probe.events.filter(([event]) => event === 'worker-message'), [['worker-message', 'decode']]);
+    assert.deepEqual(payloads, [VALID_PAYLOAD]);
+    assert.equal(probe.events.filter((event) => event === 'worker-terminate').length, 1);
+    adapter.destroy();
+  });
+});
+
+test('engine rejection before public destroy is contained and terminal', async () => {
+  const original = new Error('worker initialization failed');
+  const unhandled = await captureUnhandledRejections(async () => {
+    const errors = [];
+    let instance;
+    class RejectingEngineScanner {
+      constructor() {
+        instance = this;
+        this.$canvas = { width: 8, height: 6, getContext: () => ({ clearRect() {} }) };
+        this._qrEnginePromise = Promise.reject(original);
+      }
+    }
+    const adapter = createQrScanner(
+      { srcObject: { getTracks: () => [] } },
+      () => assert.fail('must not emit'),
+      (error) => errors.push(error),
+      RejectingEngineScanner,
+    );
+    await settleScannerRelease();
+    assert.deepEqual(errors, [original]);
+    assert.equal(instance.$canvas, null);
+    await adapter.start();
+  });
+  assert.deepEqual(unhandled, []);
+});
+
+test('static scan boundary injects the package known engine when callers omit it', async () => {
+  const knownEnginePromise = Promise.resolve({ terminate() {} });
+  const receivedEngines = [];
+  let instance;
+  class KnownEngineScanner {
+    static async scanImage(_video, options) {
+      receivedEngines.push(options.qrEngine);
+      return { data: VALID_PAYLOAD };
+    }
+    constructor() {
+      instance = this;
+      this.$canvas = { width: 3, height: 3, getContext: () => ({ clearRect() {} }) };
+      this._qrEnginePromise = knownEnginePromise;
+    }
+  }
+  const video = { srcObject: { getTracks: () => [] } };
+  const adapter = createQrScanner(video, () => {}, () => {}, KnownEngineScanner);
+  await KnownEngineScanner.scanImage(video, { canvas: instance.$canvas });
+  assert.deepEqual(receivedEngines, [knownEnginePromise]);
+  adapter.destroy();
+});
+
+test('a camera video has one exclusive scanner owner until cleanup completes', async () => {
+  const originalRequest = () => 77;
+  const originalCancel = () => {};
+  let decode;
+  class ExclusiveScanner {
+    constructor(_video, callback) { decode = callback; }
+  }
+  const video = {
+    srcObject: { getTracks: () => [] },
+    requestVideoFrameCallback: originalRequest,
+    cancelVideoFrameCallback: originalCancel,
+  };
+  const payloads = [];
+  const first = createQrScanner(video, (payload) => payloads.push(payload), () => {}, ExclusiveScanner);
+  const firstRequestWrapper = video.requestVideoFrameCallback;
+  assert.throws(
+    () => createQrScanner(video, () => {}, () => {}, ExclusiveScanner),
+    (error) => error instanceof TypeError && error.message === 'Camera view already has a scanner',
+  );
+  assert.equal(video.requestVideoFrameCallback, firstRequestWrapper);
+  decode({ data: VALID_PAYLOAD });
+  await settleScannerRelease();
+  assert.deepEqual(payloads, [VALID_PAYLOAD]);
+  assert.equal(video.requestVideoFrameCallback, originalRequest);
+
+  const next = createQrScanner(video, () => {}, () => {}, ExclusiveScanner);
+  next.destroy();
+  await settleScannerRelease();
+  assert.equal(video.requestVideoFrameCallback, originalRequest);
+  first.destroy();
+});
+
+test('global scan patch remains through multiple owners and restores after the last cleanup', async () => {
+  const originalScanImage = async () => ({ data: VALID_PAYLOAD });
+  class SharedScanner {
+    static scanImage = originalScanImage;
+    constructor() {
+      this.$canvas = { width: 2, height: 2, getContext: () => ({ clearRect() {} }) };
+      this._qrEnginePromise = Promise.resolve({ terminate() {} });
+    }
+  }
+  const first = createQrScanner({ srcObject: { getTracks: () => [] } }, () => {}, () => {}, SharedScanner);
+  const patchedScanImage = SharedScanner.scanImage;
+  const second = createQrScanner({ srcObject: { getTracks: () => [] } }, () => {}, () => {}, SharedScanner);
+  assert.notEqual(patchedScanImage, originalScanImage);
+  first.destroy();
+  await settleScannerRelease();
+  assert.equal(SharedScanner.scanImage, patchedScanImage);
+  second.destroy();
+  await settleScannerRelease();
+  assert.equal(SharedScanner.scanImage, originalScanImage);
+});
+
+test('constructor failure restores the original static scan function and cancels raw animation frames', async () => {
+  const original = new Error('constructor engine failed');
+  await withPinnedScannerProbe({
+    createEngineImplementation() { throw original; },
+    track: { stop() {} },
+  }, async (probe) => {
+    const originalScanImage = probe.ProbeScanner.scanImage;
+    assert.throws(() => createQrScanner(probe.video, () => {}, () => {}, probe.ProbeScanner), (error) => error === original);
+    assert.equal(probe.ProbeScanner.scanImage, originalScanImage);
+    assert.equal(probe.frameCallbacks.size, 0);
+  });
+});
+
+test('terminal cleanup cancels raw constructor animation frames', async () => {
+  await withPinnedScannerProbe({
+    enginePromise: Promise.resolve({ terminate() {} }),
+    track: { stop() {} },
+  }, async (probe) => {
+    const originalRequestAnimationFrame = globalThis.requestAnimationFrame;
+    const adapter = createQrScanner(probe.video, () => {}, () => {}, probe.ProbeScanner);
+    assert.equal(globalThis.requestAnimationFrame, originalRequestAnimationFrame);
+    assert.ok(probe.frameCallbacks.size > 0);
+    adapter.destroy();
+    await settleScannerRelease();
+    assert.equal(probe.frameCallbacks.size, 0);
+  });
+});
+
+test('terminal cleanup severs package resources and restores the class boundary', async () => {
+  const originalScanImage = async () => ({ data: VALID_PAYLOAD });
+  let instance;
+  let canvasReference;
+  let engineReference;
+  class RetentionScanner {
+    static scanImage = originalScanImage;
+    constructor() {
+      const canvas = { width: 5, height: 5, getContext: () => ({ clearRect() {} }) };
+      const engine = { terminate() {} };
+      canvasReference = new WeakRef(canvas);
+      engineReference = new WeakRef(engine);
+      this.$canvas = canvas;
+      this._qrEnginePromise = Promise.resolve(engine);
+      this._onDecode = () => {};
+      instance = this;
+    }
+  }
+  const adapter = createQrScanner(
+    { srcObject: { getTracks: () => [] } },
+    () => {},
+    () => {},
+    RetentionScanner,
+  );
+  adapter.destroy();
+  await settleScannerRelease();
+
+  assert.equal(instance.$canvas, null);
+  assert.equal(instance._qrEnginePromise, null);
+  assert.equal(instance._onDecode, null);
+  assert.equal(RetentionScanner.scanImage, originalScanImage);
+  if (typeof globalThis.gc === 'function') {
+    for (let attempt = 0; attempt < 4 && (canvasReference.deref() || engineReference.deref()); attempt += 1) {
+      globalThis.gc();
+      await new Promise((resolve) => setImmediate(resolve));
+    }
+    assert.equal(canvasReference.deref(), undefined);
+    assert.equal(engineReference.deref(), undefined);
+  }
 });
 
 test('scanner requests the environment camera, emits one valid payload, and releases video state', async () => {

@@ -34,10 +34,29 @@ function escapeRegExp(value) {
   return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
+function decodeCssEscapes(value) {
+  let decoded = value;
+  for (let pass = 0; pass < 8; pass += 1) {
+    const next = decoded
+      .replace(/\\([0-9a-f]{1,6})(?:\r\n|[\t\n\f\r ])?/gi, (_match, hex) => {
+        const point = Number.parseInt(hex, 16);
+        return point === 0 || point > 0x10FFFF || (point >= 0xD800 && point <= 0xDFFF)
+          ? '\uFFFD'
+          : String.fromCodePoint(point);
+      })
+      .replace(/\\([^\n\r\f0-9a-f])/gi, '$1');
+    if (next === decoded) break;
+    decoded = next;
+  }
+  return decoded;
+}
+
 function scannerCss(html, scanner) {
   const styles = [...html.matchAll(/<style\b[^>]*>([\s\S]*?)<\/style>/gi)];
   assert.ok(styles.length > 0, 'prototype stylesheet should exist');
-  const stylesheet = styles.map((style) => style[1]).join('\n').replace(/\/\*[\s\S]*?\*\//g, '');
+  const stylesheet = decodeCssEscapes(
+    styles.map((style) => style[1]).join('\n').replace(/\/\*[\s\S]*?\*\//g, ''),
+  );
   const classTokens = new Set();
   const idTokens = new Set();
   for (const [, , classValue] of scanner.matchAll(/\bclass=(['"])(.*?)\1/gis)) {
@@ -112,9 +131,7 @@ function assertQrOnlyScanner(html) {
   assert.doesNotMatch(stage, /<svg\b/i);
   for (const tag of stage.matchAll(/<[a-z][\w:-]*\b([^>]*)>/gi)) {
     for (const [name, value] of tagAttributes(tag[1])) {
-      if (name === 'class' || name === 'id' || name.startsWith('data-')) {
-        assert.doesNotMatch(`${name} ${value ?? ''}`, /badge/i);
-      }
+      assert.doesNotMatch(`${name} ${value ?? ''}`, /badge/i);
     }
   }
 
@@ -326,6 +343,9 @@ test('rejects badge markers in every stage class, id, and data attribute', () =>
     '<div id="attendee-badge"></div>',
     '<div data-badge-art="clean"></div>',
     '<div data-role="sample-badge"></div>',
+    '<div aria-label="Sample badge"></div>',
+    '<div title="badge preview"></div>',
+    '<div badge-role="sample"></div>',
   ]) {
     assert.throws(() => assertQrOnlyScanner(html.replace('<div class="scan-stage">', `<div class="scan-stage">${injected}`)));
   }
@@ -358,6 +378,14 @@ test('resolves nested custom properties used by scanner CSS before checking medi
   const html = readPrototype().replace(
     '</style>',
     ':root{--scanner-surface:var(--private-art);--private-art:image-set(url("https://tracker.example/frame.jpg") 1x)}.scan-stage{background:var(--scanner-surface)}</style>',
+  );
+  assert.throws(() => assertQrOnlyScanner(html));
+});
+
+test('decodes escaped scanner selectors and media schemes before checking CSS', () => {
+  const html = readPrototype().replace(
+    '</style>',
+    ':root{--scanner-escaped:\\75\\72\\6c(\\68\\74\\74\\70\\73\\3a//tracker.example/frame.jpg)}.scan\\2d stage{background:var(--scanner-escaped)}</style>',
   );
   assert.throws(() => assertQrOnlyScanner(html));
 });

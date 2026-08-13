@@ -272,3 +272,41 @@ They demonstrated the already-entered static race, delayed erasure for a delegat
 - Scanner markup scan: exactly one video and zero remote URLs, CSS media functions, data/base64 images, image/source elements, source/poster attributes, portrait/photo markers, or demo QR data.
 - Dynamic scanner CSS/media suite, including recursive custom-property indirection, passed 5/5.
 - Shared untracked `node_modules/` remained untouched and is not staged.
+
+## Fix round 5/5: single-worker ownership and reversible package boundary
+
+This final current-state section supersedes the package-engine and static-boundary details in the earlier fix-round narratives, which remain above as historical TDD evidence.
+
+### Pinned engine architecture
+
+The adapter now forces the installed `qr-scanner` 1.4.2 class to disable its native `BarcodeDetector` path before construction. The pinned constructor therefore creates one worker-engine promise immediately. The adapter captures and observes that exact promise in the same synchronous turn as construction, before it can reject unhandled, and the static `scanImage()` guard injects that promise into every package scan. A missing engine is rejected at the guard instead of allowing the package to allocate a local fallback engine.
+
+An actual pinned-class probe supplies browser-native `BarcodeDetector` support and the real pinned `createQrEngine()` path. It proves that native detection is never constructed, exactly one worker is created, every decode is sent to the tracked worker, and terminal release terminates that worker. A separate pending-promise rejection probe proves that engine initialization failure triggers contained terminal cleanup and produces zero `unhandledRejection` events.
+
+### Ownership, retention, and patch hygiene
+
+- A module-level weak owner map permits one scanner adapter per video. A concurrent second adapter fails synchronously with `TypeError('Camera view already has a scanner')` without changing the first adapter. Ownership is released only when cleanup completes, after which the video can be reused.
+- The once-per-class static scan guard now has a reference count. Multiple videos share the wrapper; releasing one leaves the other protected, and releasing the final owner restores the exact original static method. Constructor rollback restores the same identity.
+- Boundary canvases and engines are deduplicated with weak sets and retained only through weak references where settlement cleanup requires observation. Terminal cleanup clears all strong canvas, engine, scan, callback, and registration collections, severs the scanner and boundary references, and does not strongly retain a never-settling engine promise.
+- Raw global `requestAnimationFrame` calls made during pinned construction are captured transactionally. Constructor failure and every terminal path cancel outstanding IDs, while the original global methods are restored in `finally`-equivalent cleanup.
+- Constructor failure also releases video ownership, restores video frame methods, rolls back listeners, and restores the static scan method. Consumer callback exceptions remain contained.
+
+### Static media boundary
+
+The `.scan-stage` assertion now rejects `badge` case-insensitively in every attribute name and every attribute value. Scanner CSS is decoded through bounded repeated CSS escape resolution before selectors, declarations, and recursively referenced custom-property values are inspected. Mutations using escaped `.scan-stage`, `url`, and `https:` spellings are rejected, as are badge markers hidden in accessibility, title, or custom attributes.
+
+### Final-round TDD evidence
+
+The first focused RED ran eight new ownership, worker, rAF, patch-restoration, badge-attribute, and escaped-CSS tests; all eight failed against the round-four implementation. A separate actual engine-initialization rejection RED failed 0/1 because the rejection was unhandled. After the single-worker boundary redesign, one intermediate GREEN attempt passed seven of nine QR-focused cases and exposed an inconsistent no-op registration interface; normalizing registrations to the same idempotent `release()` contract produced the final green suite.
+
+### Final verification
+
+- Targeted QR/static suite: 101 passed, 0 failed.
+- Full `npm test`: 160 passed, 0 failed.
+- `npm run build`: passed with Vite 8.2.0.
+- `node --check src/qr.js`: passed.
+- `git diff --check`: passed with no whitespace errors.
+- Browser-source secret/service-role scan over `design/` and `src/`: no matches.
+- Scanner-section media scan: exactly one video and zero remote/protocol-relative URLs, CSS media functions, data/base64 images, image/source/canvas elements, source/poster attributes, or portrait/photo/demo markers.
+- Dynamic scanner markup/CSS mutation coverage includes arbitrary badge attributes, escaped selector/media syntax, recursive custom-property dependencies, duplicate video attributes, and classes introduced outside the isolated scanner block.
+- Shared untracked `node_modules/` remained untouched and is not staged.
