@@ -51,6 +51,9 @@ function frameBackedScannerHarness({ startError, destroyError } = {}) {
       };
     },
   };
+  const engine = {
+    terminate() { events.push('terminate-engine'); },
+  };
   let decode;
   let decodeError;
   let instance;
@@ -61,7 +64,7 @@ function frameBackedScannerHarness({ startError, destroyError } = {}) {
       decodeError = options.onDecodeError;
       instance = this;
       this.$canvas = canvas;
-      this._qrEnginePromise = Promise.resolve({ privateWorker: true });
+      this._qrEnginePromise = Promise.resolve(engine);
       this._onDecode = onDecode;
       this._onDecodeError = options.onDecodeError;
     }
@@ -81,10 +84,17 @@ function frameBackedScannerHarness({ startError, destroyError } = {}) {
     canvas,
     clearCalls,
     events,
+    engine,
     decode(result) { decode(result); },
     decodeError(error) { decodeError(error); },
     instance() { return instance; },
   };
+}
+
+async function settleScannerRelease() {
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  await new Promise((resolve) => setTimeout(resolve, 0));
 }
 
 async function assertFrameRelease(trigger, harnessOptions) {
@@ -107,10 +117,14 @@ async function assertFrameRelease(trigger, harnessOptions) {
   assert.equal(harness.canvas.height, 0);
   assert.ok(harness.events.indexOf('destroy') < harness.events.indexOf('clear-frame'));
   assert.equal(packageScanner.$canvas, null);
-  assert.equal(packageScanner._qrEnginePromise, null);
+  assert.notEqual(packageScanner._qrEnginePromise, null);
   assert.equal(packageScanner._onDecode, null);
   assert.equal(packageScanner._onDecodeError, null);
   assert.equal(video.srcObject, null);
+
+  await settleScannerRelease();
+  assert.equal(packageScanner._qrEnginePromise, null);
+  assert.equal(harness.events.filter((event) => event === 'terminate-engine').length, 1);
 
   const lifecycleBeforeRepeat = [...harness.events];
   adapter.destroy();
@@ -161,6 +175,108 @@ test('public destroy erases its package frame even when package destroy throws',
   );
   assert.deepEqual(result.payloads, []);
   assert.deepEqual(result.errors, []);
+});
+
+test('decoder continuation closes original and replacement engines after the callback returns', async () => {
+  const events = [];
+  const originalEngine = { terminate() { events.push('terminate-original'); } };
+  const replacementEngine = { terminate() { events.push('terminate-replacement'); } };
+  const originalPromise = Promise.resolve(originalEngine);
+  let instance;
+
+  class ContinuationScanner {
+    constructor(_video, _onDecode, options) {
+      instance = this;
+      this.$canvas = { width: 1, height: 1, getContext: () => ({ clearRect() {} }) };
+      this._qrEnginePromise = originalPromise;
+      this._onDecodeError = options.onDecodeError;
+    }
+    destroy() { events.push('destroy'); }
+    async continueDecodeError(error) {
+      this._onDecodeError(error);
+      events.push(this._qrEnginePromise === originalPromise ? 'engine-preserved' : 'engine-changed');
+      await Promise.resolve();
+      this._qrEnginePromise = Promise.resolve(replacementEngine);
+      events.push('replacement-created');
+    }
+  }
+
+  const errors = [];
+  const adapter = createQrScanner(
+    { srcObject: { getTracks: () => [] } },
+    () => assert.fail('must not emit'),
+    (error) => errors.push(error),
+    ContinuationScanner,
+  );
+  const original = new Error('decoder failed');
+  await instance.continueDecodeError(original);
+  await settleScannerRelease();
+
+  assert.deepEqual(errors, [original]);
+  assert.deepEqual(events, [
+    'destroy',
+    'engine-preserved',
+    'terminate-original',
+    'replacement-created',
+    'terminate-replacement',
+  ]);
+  assert.equal(instance._qrEnginePromise, null);
+  adapter.destroy();
+  await adapter.start();
+  assert.equal(events.filter((event) => event === 'replacement-created').length, 1);
+});
+
+test('public destroy closes a replacement created by an in-flight success continuation', async () => {
+  const events = [];
+  const originalEngine = { terminate() { events.push('terminate-original'); } };
+  const replacementEngine = { terminate() { events.push('terminate-replacement'); } };
+  let finishScan;
+  const scanFinished = new Promise((resolve) => { finishScan = resolve; });
+  let instance;
+
+  class InFlightScanner {
+    constructor(_video, onDecode, options) {
+      instance = this;
+      this.$canvas = { width: 2, height: 2, getContext: () => ({ clearRect() {} }) };
+      this._qrEnginePromise = Promise.resolve(originalEngine);
+      this._onDecode = onDecode;
+      this._onDecodeError = options.onDecodeError;
+    }
+    destroy() { events.push('destroy'); }
+    async continueSuccessfulScan() {
+      await scanFinished;
+      this._qrEnginePromise = Promise.resolve(replacementEngine);
+      events.push('replacement-created');
+      this._onDecode?.({ data: VALID_PAYLOAD, cornerPoints: [] });
+    }
+  }
+
+  const payloads = [];
+  const errors = [];
+  const adapter = createQrScanner(
+    { srcObject: { getTracks: () => [] } },
+    (payload) => payloads.push(payload),
+    (error) => errors.push(error),
+    InFlightScanner,
+  );
+  const continuation = instance.continueSuccessfulScan();
+  adapter.destroy();
+  await settleScannerRelease();
+  finishScan();
+  await continuation;
+  await Promise.resolve();
+
+  assert.deepEqual(payloads, []);
+  assert.deepEqual(errors, []);
+  assert.deepEqual(events, [
+    'destroy',
+    'terminate-original',
+    'replacement-created',
+    'terminate-replacement',
+  ]);
+  assert.equal(instance.$canvas, null);
+  assert.equal(instance._onDecode, null);
+  assert.equal(instance._qrEnginePromise, null);
 });
 
 test('scanner requests the environment camera, emits one valid payload, and releases video state', async () => {

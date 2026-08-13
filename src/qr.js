@@ -50,9 +50,74 @@ export function createQrScanner(video, onPayload, onError, Scanner = QrScanner) 
       try { canvas.height = 0; } catch {}
     }
 
-    for (const property of ['$canvas', '_qrEnginePromise', '_onDecode', '_legacyOnDecode', '_onDecodeError']) {
+    for (const property of ['$canvas', '_onDecode', '_legacyOnDecode', '_onDecodeError']) {
       try { packageScanner[property] = null; } catch {}
     }
+  }
+
+  function readPackageEngine(packageScanner) {
+    try {
+      return packageScanner?._qrEnginePromise;
+    } catch {
+      return null;
+    }
+  }
+
+  function schedulePackageEngineDisposal(packageScanner, originalEnginePromise) {
+    if (!packageScanner) return;
+    const observedPromises = new Set();
+    const closedEngines = new Set();
+    let retainedScanner = packageScanner;
+    packageScanner = null;
+    let inspectionPass = 0;
+
+    function closeEnginePromise(enginePromise) {
+      if (!enginePromise || observedPromises.has(enginePromise)) return;
+      observedPromises.add(enginePromise);
+      try {
+        Promise.resolve(enginePromise).then((engine) => {
+          if (!engine || closedEngines.has(engine)) return;
+          closedEngines.add(engine);
+          try {
+            if (typeof engine.terminate === 'function') engine.terminate();
+            else if (typeof engine.close === 'function') engine.close();
+            else if (typeof engine.postMessage === 'function') engine.postMessage({ type: 'close' });
+          } catch {
+            // Package destroy already requested closure; manual closure remains best effort.
+          }
+        }, () => {
+          // A rejected engine factory must not become an unhandled cleanup rejection.
+        });
+      } catch {
+        // Nonstandard thenables must not block the bounded release sequence.
+      }
+    }
+
+    closeEnginePromise(originalEnginePromise);
+
+    function inspectAfterContinuation() {
+      if (!retainedScanner) return;
+      closeEnginePromise(readPackageEngine(retainedScanner));
+      inspectionPass += 1;
+      if (inspectionPass < 2) {
+        setTimeout(inspectAfterContinuation, 0);
+        return;
+      }
+      const engineDescriptor = Object.getOwnPropertyDescriptor(retainedScanner, '_qrEnginePromise');
+      try {
+        Object.defineProperty(retainedScanner, '_qrEnginePromise', {
+          configurable: true,
+          enumerable: engineDescriptor?.enumerable ?? true,
+          get() { return null; },
+          set(enginePromise) { closeEnginePromise(enginePromise); },
+        });
+      } catch {
+        try { retainedScanner._qrEnginePromise = null; } catch {}
+      }
+      retainedScanner = null;
+    }
+
+    setTimeout(inspectAfterContinuation, 0);
   }
 
   function stopCurrentVideoTracks() {
@@ -91,6 +156,7 @@ export function createQrScanner(video, onPayload, onError, Scanner = QrScanner) 
     destroyed = true;
     stopCurrentVideoTracks();
     const packageScanner = scanner;
+    const originalEnginePromise = readPackageEngine(packageScanner);
     try {
       packageScanner?.destroy();
     } catch {
@@ -98,6 +164,7 @@ export function createQrScanner(video, onPayload, onError, Scanner = QrScanner) 
     } finally {
       discardPackageFrame(packageScanner);
       scanner = null;
+      schedulePackageEngineDisposal(packageScanner, originalEnginePromise);
     }
   }
 

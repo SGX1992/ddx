@@ -113,3 +113,52 @@ Five failures showed no package-canvas clearing on valid, invalid, decoder-error
 - Browser-source secret/service-role scan over `design/` and `src/`: no matches.
 - Independent scanner markup/CSS media scan: exactly one video and zero forbidden media hits.
 - Shared untracked `node_modules/` remained untouched and is not staged.
+
+## Fix round 2/5: continuation-safe engine disposal and mutation-proof media checks
+
+### Pinned continuation behavior
+
+The pinned `qr-scanner` 1.4.2 source was re-read before changing cleanup. Its active `_scanFrame()` catches a decode error, calls `onDecodeError`, then resumes by awaiting the instance's `_qrEnginePromise`; when the BarcodeDetector fallback is disabled it can replace that property with a newly created engine. A successful scan that was already in flight can likewise resume after public `destroy()` and create an engine before its now-detached decode callback is reached.
+
+The round-one synchronous `_qrEnginePromise = null` changed that continuation and could trigger a replacement worker that the adapter never observed. Cleanup now:
+
+- captures the original engine promise before package `destroy()`;
+- clears canvas pixels/backing storage and detaches package callbacks immediately, but leaves `_qrEnginePromise` unchanged while the package callback returns;
+- observes and closes the original engine and engines visible over two bounded macrotask turns, handling resolved, pending, rejected, and nonstandard thenables without creating cleanup rejection leaks;
+- closes workers with `terminate()` when available, with safe `close()`/`postMessage({ type: 'close' })` fallbacks;
+- replaces the engine slot after the bounded turns with a null-reading, close-on-assignment accessor, so a longer-running in-flight continuation cannot retain a late replacement worker;
+- clears the adapter scanner closure immediately and clears the bounded observer's local scanner reference after the second pass. The close-on-assignment accessor is a self-owned property and does not root the package instance.
+
+Package `$video` and the original `video.srcObject` still remain available to pinned delayed stream cleanup only when both immediate track-stop attempts throw. Terminal `start()`/`destroy()` calls remain no-ops and cannot construct another package scanner.
+
+### Static boundary hardening
+
+- Video attributes are parsed case-insensitively and duplicate names are rejected before values are accepted. Mutation coverage includes a wrong-first duplicate `aria-label` and a duplicated boolean `autoplay`.
+- The exact `.scan-stage` slice rejects every class token containing `badge` and all SVG markup, preventing decorative/sample badge reintroduction while leaving instruction and label text intact.
+- The complete stylesheet is parsed into rules. Every selector targeting `#scan`, `.scan-stage`, scanner video/data attributes, reticle, beam, instruction label, or review tray is collected regardless of comment-block location; the combined rules and scanner markup are then scanned for remote/protocol-relative sources, `url(...)`, image-set/image markers, data/base64 images, image/source elements, and source/poster attributes.
+- A mutation that injects a remote background rule immediately before `</style>`, outside the isolated scanner comment block, now fails.
+
+### Fix-round TDD evidence
+
+The first targeted RED produced ten intended failures:
+
+```text
+node --test tests/qr.test.mjs tests/hardened-prototype.test.mjs
+tests 78
+pass 68
+fail 10
+```
+
+Five existing release cases showed synchronous engine nulling, two package-continuation cases showed original/replacement engines left open, and three static mutations bypassed duplicate-attribute, stage badge/SVG, and out-of-block CSS checks.
+
+After the bounded observer initially passed 78/78, a stricter in-flight RED delayed successful scan completion until after both observer turns. The focused test failed 0/1 because that late replacement remained open. Installing the detached close-on-assignment engine slot passed the focused test 1/1 and restored the targeted suite to 78/78.
+
+### Fix-round verification
+
+- Targeted Task 7/static suite: 78 passed, 0 failed.
+- Full `npm test`: 137 passed, 0 failed.
+- `npm run build`: passed with Vite 8.2.0.
+- `git diff --check`: passed with no whitespace errors.
+- Browser-source secret/service-role scan over `design/` and `src/`: no matches.
+- Independent full-stylesheet scanner media scan: exactly one video, 22 relevant CSS rules, and zero forbidden media hits.
+- Shared untracked `node_modules/` remained untouched and is not staged.

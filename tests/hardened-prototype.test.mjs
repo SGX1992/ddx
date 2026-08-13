@@ -23,15 +23,62 @@ function screen(html, id) {
 function tagAttributes(source) {
   const attributes = new Map();
   for (const match of source.matchAll(/([^\s=/>]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+)))?/g)) {
-    attributes.set(match[1].toLowerCase(), match[2] ?? match[3] ?? match[4] ?? null);
+    const name = match[1].toLowerCase();
+    assert.ok(!attributes.has(name), `duplicate attribute: ${name}`);
+    attributes.set(name, match[2] ?? match[3] ?? match[4] ?? null);
   }
   return attributes;
 }
 
 function scannerCss(html) {
-  const match = html.match(/\/\* ====== SCANNER ====== \*\/([\s\S]*?)\/\* ====== CONNECT SUCCESS ====== \*\//);
-  assert.ok(match, 'scanner CSS block should exist');
-  return match[1];
+  const style = html.match(/<style>([\s\S]*?)<\/style>/i);
+  assert.ok(style, 'prototype stylesheet should exist');
+  const relevantRules = [];
+  const scannerSelector = /(?:#scan\b|\.scan-stage\b|\[data-camera-view\]|\bvideo\b|\.reticle\b|\.beam\b|\.scanlabel\b|\.scan-review(?:-grid)?\b)/i;
+  for (const rule of style[1].replace(/\/\*[\s\S]*?\*\//g, '').matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
+    if (rule[1].split(',').some((selector) => scannerSelector.test(selector))) {
+      relevantRules.push(`${rule[1]}{${rule[2]}}`);
+    }
+  }
+  assert.ok(relevantRules.length > 0, 'scanner-targeted CSS rules should exist');
+  return relevantRules.join('\n');
+}
+
+function assertQrOnlyScanner(html) {
+  const scanner = screen(html, 'scan');
+  const videoTags = [...scanner.matchAll(/<video\b([^>]*)>/gi)];
+  assert.equal(videoTags.length, 1, 'scanner should have exactly one camera video');
+  assert.equal((scanner.match(/<\/video>/gi) ?? []).length, 1, 'camera video should have exactly one closing tag');
+  const videoAttributes = tagAttributes(videoTags[0][1]);
+  for (const attribute of ['data-camera-view', 'autoplay', 'playsinline', 'muted']) {
+    assert.ok(videoAttributes.has(attribute), `camera video should include ${attribute}`);
+  }
+  assert.equal(videoAttributes.get('aria-label'), 'Camera view for scanning DDX QR codes');
+  assert.match(scanner, /class="scan-stage"/);
+  assert.match(scanner, />QR scanner</);
+  assert.match(scanner, /Scan Maya’s QR/);
+  assert.doesNotMatch(scanner, /Simulated scanner|Recognize Maya/);
+  assert.match(scanner, /class="reticle"[\s\S]*class="scanlabel"/);
+  assert.match(scanner, /class="scan-review glass-nav"/);
+
+  const stageStart = scanner.indexOf('<div class="scan-stage">');
+  const stageEnd = scanner.indexOf('<div class="topbar"', stageStart);
+  assert.ok(stageStart >= 0 && stageEnd > stageStart, 'scan stage should precede the scanner top bar');
+  const stage = scanner.slice(stageStart, stageEnd);
+  assert.doesNotMatch(stage, /<svg\b/i);
+  for (const [, , classValue] of stage.matchAll(/\bclass=(['"])(.*?)\1/gis)) {
+    for (const className of classValue.split(/\s+/)) assert.doesNotMatch(className, /badge/i);
+  }
+
+  const scannerMediaBoundary = `${scannerCss(html)}\n${scanner}`;
+  assert.doesNotMatch(scannerMediaBoundary, /https?:|(?:^|[^:])\/\/|url\s*\(|data\s*:\s*image|base64/i);
+  assert.doesNotMatch(scannerMediaBoundary, /<(?:img|picture|canvas|source)\b|\bsrc(?:set)?\s*=|\bposter\s*=/i);
+  assert.doesNotMatch(scannerMediaBoundary, /portrait|photo|image|data-demo-qr/i);
+  for (const [, , classValue] of scanner.matchAll(/\bclass=(['"])(.*?)\1/gis)) {
+    for (const className of classValue.split(/\s+/)) {
+      assert.doesNotMatch(className, /(?:^cam(?!era(?:$|[-_]))|(?:scan|sample)[\w_-]*badge)/i);
+    }
+  }
 }
 
 const requiredScreens = [
@@ -200,33 +247,36 @@ test('implements the natural attendee connection journey', () => {
 
 test('presents scanning as QR recognition rather than face recognition', () => {
   const html = readPrototype();
-  const scanner = screen(html, 'scan');
-  const videoTags = [...scanner.matchAll(/<video\b([^>]*)>/gi)];
-  assert.equal(videoTags.length, 1, 'scanner should have exactly one camera video');
-  assert.equal((scanner.match(/<\/video>/gi) ?? []).length, 1, 'camera video should have exactly one closing tag');
-  const videoAttributes = tagAttributes(videoTags[0][1]);
-  for (const attribute of ['data-camera-view', 'autoplay', 'playsinline', 'muted']) {
-    assert.ok(videoAttributes.has(attribute), `camera video should include ${attribute}`);
-  }
-  assert.equal(videoAttributes.get('aria-label'), 'Camera view for scanning DDX QR codes');
-  assert.match(scanner, /class="scan-stage"/);
-  assert.match(scanner, />QR scanner</);
-  assert.match(scanner, /Scan Maya’s QR/);
-  assert.doesNotMatch(scanner, /Simulated scanner|Recognize Maya/);
-  assert.match(scanner, /class="reticle"[\s\S]*class="scanlabel"/);
-  assert.match(scanner, /class="scan-review glass-nav"/);
-
-  const scannerMediaBoundary = `${scannerCss(html)}\n${scanner}`;
-  assert.doesNotMatch(scannerMediaBoundary, /https?:|(?:^|[^:])\/\/|url\s*\(|data\s*:\s*image|base64/i);
-  assert.doesNotMatch(scannerMediaBoundary, /<(?:img|picture|canvas|source)\b|\bsrc(?:set)?\s*=|\bposter\s*=/i);
-  assert.doesNotMatch(scannerMediaBoundary, /portrait|photo|image|data-demo-qr/i);
-  for (const [, , classValue] of scanner.matchAll(/\bclass=(['"])(.*?)\1/gis)) {
-    for (const className of classValue.split(/\s+/)) {
-      assert.doesNotMatch(className, /(?:^cam(?!era(?:$|[-_]))|(?:scan|sample)[\w_-]*badge)/i);
-    }
-  }
+  assertQrOnlyScanner(html);
   assert.match(html, /querySelectorAll\('\[data-demo-qr\]'\)/);
   assert.match(html, /svgs\.forEach\(svg=>svg\.innerHTML=cells\)/);
+});
+
+test('rejects duplicate scanner video attributes case-insensitively', () => {
+  const html = readPrototype();
+  const wrongAriaFirst = html.replace(
+    '<video data-camera-view',
+    '<video aria-label="Wrong scanner" ARIA-LABEL="Camera view for scanning DDX QR codes" data-camera-view',
+  ).replace(' aria-label="Camera view for scanning DDX QR codes"', '');
+  const duplicateBoolean = html.replace('<video data-camera-view', '<video AUTOPLAY data-camera-view');
+  assert.throws(() => assertQrOnlyScanner(wrongAriaFirst), /duplicate/i);
+  assert.throws(() => assertQrOnlyScanner(duplicateBoolean), /duplicate/i);
+});
+
+test('rejects badge classes and decorative SVG markup inside the scan stage', () => {
+  const html = readPrototype().replace(
+    '<div class="scan-stage">',
+    '<div class="scan-stage"><svg class="attendee-badge" aria-label="Sample attendee"></svg>',
+  );
+  assert.throws(() => assertQrOnlyScanner(html));
+});
+
+test('scans scanner-targeted CSS rules outside the isolated scanner block', () => {
+  const html = readPrototype().replace(
+    '</style>',
+    '.scan-stage video{background-image:url("https://tracker.example/frame.jpg")}</style>',
+  );
+  assert.throws(() => assertQrOnlyScanner(html));
 });
 
 test('keeps the camera permission primer explicit about image retention', () => {
