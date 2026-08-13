@@ -2,7 +2,7 @@
 
 **Date:** 2026-08-12
 
-**Status:** Architecture approved; written specification pending review
+**Status:** Approved
 
 **Scope:** Replace the approved prototype's local fixtures with a working Supabase-backed test experience using synthetic attendee data only.
 
@@ -43,7 +43,6 @@ The HTML keeps the approved visual structure and imports focused JavaScript modu
 - `src/data.js`: typed reads and writes for events, profiles, connections, notes, and sponsor leads;
 - `src/qr.js`: camera decoding, QR payload validation, live scan submission, and offline retry;
 - `src/app.js`: routing and UI state coordination;
-- `src/fixtures.js`: synthetic presentation fallbacks used only by unit tests, never as runtime persistence.
 
 Vite environment variables are stored in an uncommitted `.env.local`:
 
@@ -122,7 +121,7 @@ All identifiers are UUIDs. All timestamps are `timestamptz`. Foreign-key columns
 
 The browser never receives broad access to badge-token mappings. It sends the opaque payload to a JWT-protected `connect-qr` Supabase Edge Function.
 
-The Edge Function accepts requests only from the configured localhost review origin during this phase and returns explicit CORS headers for that origin.
+The Edge Function reads an explicit origin allow-list from `DDX_ALLOWED_ORIGINS`. During local testing it contains only `http://localhost:4173` and `http://127.0.0.1:4173`; a future hosted preview adds its exact HTTPS origin without broadening the rule to `*`.
 
 The function:
 
