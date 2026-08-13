@@ -30,14 +30,39 @@ function tagAttributes(source) {
   return attributes;
 }
 
-function scannerCss(html) {
-  const style = html.match(/<style>([\s\S]*?)<\/style>/i);
-  assert.ok(style, 'prototype stylesheet should exist');
+function escapeRegExp(value) {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+function scannerCss(html, scanner) {
+  const styles = [...html.matchAll(/<style\b[^>]*>([\s\S]*?)<\/style>/gi)];
+  assert.ok(styles.length > 0, 'prototype stylesheet should exist');
+  const classTokens = new Set();
+  const idTokens = new Set();
+  for (const [, , classValue] of scanner.matchAll(/\bclass=(['"])(.*?)\1/gis)) {
+    for (const token of classValue.split(/\s+/).filter(Boolean)) classTokens.add(token);
+  }
+  for (const [, , idValue] of scanner.matchAll(/\bid=(['"])(.*?)\1/gis)) {
+    if (idValue) idTokens.add(idValue);
+  }
+  const exactToken = (prefix, token) => new RegExp(`${prefix}${escapeRegExp(token)}(?![\\w-])`);
+  const isScannerSelector = (selector) => {
+    if (/\[\s*data-camera-view(?:\s|\]|=)/i.test(selector)) return true;
+    if (/(?:^|[\s>+~])video(?=$|[\s>+~.#:[(])/i.test(selector)) return true;
+    for (const token of classTokens) {
+      if (exactToken('\\.', token).test(selector)) return true;
+    }
+    for (const token of idTokens) {
+      if (exactToken('#', token).test(selector)) return true;
+    }
+    return false;
+  };
   const relevantRules = [];
-  const scannerSelector = /(?:#scan\b|\.scan-stage\b|\[data-camera-view\]|\bvideo\b|\.reticle\b|\.beam\b|\.scanlabel\b|\.scan-review(?:-grid)?\b)/i;
-  for (const rule of style[1].replace(/\/\*[\s\S]*?\*\//g, '').matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
-    if (rule[1].split(',').some((selector) => scannerSelector.test(selector))) {
-      relevantRules.push(`${rule[1]}{${rule[2]}}`);
+  for (const style of styles) {
+    for (const rule of style[1].replace(/\/\*[\s\S]*?\*\//g, '').matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
+      if (rule[1].split(',').some((selector) => isScannerSelector(selector))) {
+        relevantRules.push(`${rule[1]}{${rule[2]}}`);
+      }
     }
   }
   assert.ok(relevantRules.length > 0, 'scanner-targeted CSS rules should exist');
@@ -70,7 +95,7 @@ function assertQrOnlyScanner(html) {
     for (const className of classValue.split(/\s+/)) assert.doesNotMatch(className, /badge/i);
   }
 
-  const scannerMediaBoundary = `${scannerCss(html)}\n${scanner}`;
+  const scannerMediaBoundary = `${scannerCss(html, scanner)}\n${scanner}`;
   assert.doesNotMatch(scannerMediaBoundary, /https?:|(?:^|[^:])\/\/|url\s*\(|data\s*:\s*image|base64/i);
   assert.doesNotMatch(scannerMediaBoundary, /<(?:img|picture|canvas|source)\b|\bsrc(?:set)?\s*=|\bposter\s*=/i);
   assert.doesNotMatch(scannerMediaBoundary, /portrait|photo|image|data-demo-qr/i);
@@ -277,6 +302,21 @@ test('scans scanner-targeted CSS rules outside the isolated scanner block', () =
     '.scan-stage video{background-image:url("https://tracker.example/frame.jpg")}</style>',
   );
   assert.throws(() => assertQrOnlyScanner(html));
+});
+
+test('derives scanner CSS selectors from newly introduced scan markup classes', () => {
+  const html = readPrototype()
+    .replace('<div class="scan-stage">', '<div class="scan-stage"><div class="camera-feed"></div>')
+    .replace('</style>', '.camera-feed{background-image:url("https://tracker.example/frame.jpg")}</style>');
+  assert.throws(() => assertQrOnlyScanner(html));
+});
+
+test('does not treat class names containing video as video type selectors', () => {
+  const html = readPrototype().replace(
+    '</style>',
+    '.video-card{background-image:url("https://unrelated.example/card.jpg")}</style>',
+  );
+  assert.doesNotThrow(() => assertQrOnlyScanner(html));
 });
 
 test('keeps the camera permission primer explicit about image retention', () => {

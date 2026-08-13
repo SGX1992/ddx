@@ -23,6 +23,60 @@ export function createQrScanner(video, onPayload, onError, Scanner = QrScanner) 
   let terminal = false;
   let destroyed = false;
   let scanner;
+  let cleanupPromise;
+
+  const hadOwnRequestFrame = Object.prototype.hasOwnProperty.call(video, 'requestVideoFrameCallback');
+  const hadOwnCancelFrame = Object.prototype.hasOwnProperty.call(video, 'cancelVideoFrameCallback');
+  const originalRequestFrame = video.requestVideoFrameCallback;
+  const originalCancelFrame = video.cancelVideoFrameCallback;
+  const pendingFrameRequests = new Set();
+  let frameGeneration = 0;
+
+  const requestFrame = typeof originalRequestFrame === 'function'
+    ? (callback) => originalRequestFrame.call(video, callback)
+    : typeof globalThis.requestAnimationFrame === 'function'
+      ? (callback) => globalThis.requestAnimationFrame(callback)
+      : (callback) => setTimeout(callback, 0);
+  const cancelFrame = typeof originalCancelFrame === 'function'
+    ? (id) => originalCancelFrame.call(video, id)
+    : typeof globalThis.cancelAnimationFrame === 'function'
+      ? (id) => globalThis.cancelAnimationFrame(id)
+      : (id) => clearTimeout(id);
+
+  video.requestVideoFrameCallback = (callback) => {
+    const generation = frameGeneration;
+    let requestId;
+    requestId = requestFrame((...args) => {
+      pendingFrameRequests.delete(requestId);
+      if (destroyed || terminal || generation !== frameGeneration) return;
+      return callback(...args);
+    });
+    pendingFrameRequests.add(requestId);
+    return requestId;
+  };
+  video.cancelVideoFrameCallback = (requestId) => {
+    pendingFrameRequests.delete(requestId);
+    cancelFrame(requestId);
+  };
+
+  function cancelPendingFrames() {
+    frameGeneration += 1;
+    for (const requestId of pendingFrameRequests) {
+      try { cancelFrame(requestId); } catch {}
+    }
+    pendingFrameRequests.clear();
+  }
+
+  function restoreVideoFrameApi() {
+    try {
+      if (hadOwnRequestFrame) video.requestVideoFrameCallback = originalRequestFrame;
+      else delete video.requestVideoFrameCallback;
+    } catch {}
+    try {
+      if (hadOwnCancelFrame) video.cancelVideoFrameCallback = originalCancelFrame;
+      else delete video.cancelVideoFrameCallback;
+    } catch {}
+  }
 
   function discardPackageFrame(packageScanner) {
     let canvas;
@@ -63,61 +117,39 @@ export function createQrScanner(video, onPayload, onError, Scanner = QrScanner) 
     }
   }
 
-  function schedulePackageEngineDisposal(packageScanner, originalEnginePromise) {
-    if (!packageScanner) return;
-    const observedPromises = new Set();
-    const closedEngines = new Set();
-    let retainedScanner = packageScanner;
-    packageScanner = null;
-    let inspectionPass = 0;
-
-    function closeEnginePromise(enginePromise) {
-      if (!enginePromise || observedPromises.has(enginePromise)) return;
-      observedPromises.add(enginePromise);
-      try {
-        Promise.resolve(enginePromise).then((engine) => {
-          if (!engine || closedEngines.has(engine)) return;
-          closedEngines.add(engine);
-          try {
-            if (typeof engine.terminate === 'function') engine.terminate();
-            else if (typeof engine.close === 'function') engine.close();
-            else if (typeof engine.postMessage === 'function') engine.postMessage({ type: 'close' });
-          } catch {
-            // Package destroy already requested closure; manual closure remains best effort.
-          }
-        }, () => {
-          // A rejected engine factory must not become an unhandled cleanup rejection.
-        });
-      } catch {
-        // Nonstandard thenables must not block the bounded release sequence.
-      }
+  function containedEnginePromise(enginePromise) {
+    try {
+      return Promise.resolve(enginePromise).then((engine) => engine, () => null);
+    } catch {
+      return Promise.resolve(null);
     }
+  }
 
-    closeEnginePromise(originalEnginePromise);
-
-    function inspectAfterContinuation() {
-      if (!retainedScanner) return;
-      closeEnginePromise(readPackageEngine(retainedScanner));
-      inspectionPass += 1;
-      if (inspectionPass < 2) {
-        setTimeout(inspectAfterContinuation, 0);
-        return;
-      }
-      const engineDescriptor = Object.getOwnPropertyDescriptor(retainedScanner, '_qrEnginePromise');
-      try {
-        Object.defineProperty(retainedScanner, '_qrEnginePromise', {
-          configurable: true,
-          enumerable: engineDescriptor?.enumerable ?? true,
-          get() { return null; },
-          set(enginePromise) { closeEnginePromise(enginePromise); },
-        });
-      } catch {
-        try { retainedScanner._qrEnginePromise = null; } catch {}
-      }
-      retainedScanner = null;
+  function closeEngine(engine, closedEngines) {
+    if (!engine || closedEngines.has(engine)) return;
+    closedEngines.add(engine);
+    try {
+      if (typeof engine.terminate === 'function') engine.terminate();
+      else if (typeof engine.close === 'function') engine.close();
+      else if (typeof engine.postMessage === 'function') engine.postMessage({ type: 'close' });
+    } catch {
+      // Engine closure is best effort after the package has been made inactive.
     }
+  }
 
-    setTimeout(inspectAfterContinuation, 0);
+  function installLateEngineTrap(packageScanner, closeEnginePromise) {
+    let descriptor;
+    try { descriptor = Object.getOwnPropertyDescriptor(packageScanner, '_qrEnginePromise'); } catch {}
+    try {
+      Object.defineProperty(packageScanner, '_qrEnginePromise', {
+        configurable: true,
+        enumerable: descriptor?.enumerable ?? true,
+        get() { return null; },
+        set(enginePromise) { closeEnginePromise(enginePromise); },
+      });
+    } catch {
+      try { packageScanner._qrEnginePromise = null; } catch {}
+    }
   }
 
   function stopCurrentVideoTracks() {
@@ -151,28 +183,84 @@ export function createQrScanner(video, onPayload, onError, Scanner = QrScanner) 
     return allStopped;
   }
 
-  function release() {
-    if (destroyed) return;
+  function releaseAsync() {
+    if (cleanupPromise) return cleanupPromise;
     destroyed = true;
-    stopCurrentVideoTracks();
+    cancelPendingFrames();
     const packageScanner = scanner;
     const originalEnginePromise = readPackageEngine(packageScanner);
-    try {
-      packageScanner?.destroy();
-    } catch {
-      // Cleanup failures must not create a second terminal callback.
-    } finally {
+    const containedOriginalEngine = containedEnginePromise(originalEnginePromise);
+
+    cleanupPromise = (async () => {
+      const closedEngines = new Set();
+      const canvasCandidates = new Set();
+      if (packageScanner?.$canvas) canvasCandidates.add(packageScanner.$canvas);
+      const allTracksStopped = stopCurrentVideoTracks();
+
+      if (packageScanner) {
+        if (allTracksStopped) {
+          try { await packageScanner.pause?.(true); } catch {}
+        } else {
+          try { video.pause?.(); } catch {}
+          try { packageScanner._paused = true; } catch {}
+        }
+        try { packageScanner._active = false; } catch {}
+      }
+
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      cancelPendingFrames();
+      if (packageScanner?.$canvas) canvasCandidates.add(packageScanner.$canvas);
+
+      const originalEngine = await containedOriginalEngine;
+      const continuationEnginePromise = readPackageEngine(packageScanner);
+      const continuationEngine = continuationEnginePromise === originalEnginePromise
+        ? originalEngine
+        : await containedEnginePromise(continuationEnginePromise);
+
+      if (packageScanner) {
+        try { packageScanner._qrEnginePromise = Promise.resolve(null); } catch {}
+        try { packageScanner._active = false; } catch {}
+        try {
+          packageScanner.destroy?.();
+        } catch {
+          // Manual pause, listener/callback detachment, and engine closure continue below.
+        }
+        await Promise.resolve();
+      }
+
+      closeEngine(originalEngine, closedEngines);
+      closeEngine(continuationEngine, closedEngines);
+
+      const lateEnginePromises = new Set();
+      const closeEnginePromise = (enginePromise) => {
+        if (!enginePromise || lateEnginePromises.has(enginePromise)) return;
+        lateEnginePromises.add(enginePromise);
+        void containedEnginePromise(enginePromise).then((engine) => closeEngine(engine, closedEngines));
+      };
+      closeEnginePromise(readPackageEngine(packageScanner));
+      if (packageScanner) installLateEngineTrap(packageScanner, closeEnginePromise);
+
+      for (const canvas of canvasCandidates) {
+        discardPackageFrame({ $canvas: canvas });
+      }
+      try { packageScanner.$canvas = null; } catch {}
       discardPackageFrame(packageScanner);
+      restoreVideoFrameApi();
       scanner = null;
-      schedulePackageEngineDisposal(packageScanner, originalEnginePromise);
-    }
+    })().catch(() => {
+      restoreVideoFrameApi();
+      scanner = null;
+    });
+
+    return cleanupPromise;
   }
 
   function finishWithError(error) {
-    if (terminal || destroyed) return;
+    if (terminal || destroyed) return cleanupPromise;
     terminal = true;
-    release();
-    onError(error);
+    const notification = releaseAsync().then(() => onError(error));
+    notification.catch(() => {});
+    return notification;
   }
 
   scanner = new Scanner(video, (result) => {
@@ -184,13 +272,8 @@ export function createQrScanner(video, onPayload, onError, Scanner = QrScanner) 
       return;
     }
     terminal = true;
-    try {
-      Promise.resolve(scanner.pause(true)).catch(() => {});
-    } catch {
-      // Destroy below still releases the stream; payload remains terminal.
-    }
-    release();
-    onPayload(payload);
+    const notification = releaseAsync().then(() => onPayload(payload));
+    notification.catch(() => {});
   }, {
     onDecodeError(error) {
       if (error === Scanner.NO_QR_CODE_FOUND || error === QrScanner.NO_QR_CODE_FOUND) return;
@@ -208,14 +291,14 @@ export function createQrScanner(video, onPayload, onError, Scanner = QrScanner) 
       try {
         await scanner.start();
       } catch (error) {
-        if (error?.name === 'NotAllowedError') finishWithError({ code: 'CAMERA_DENIED' });
-        else finishWithError(error);
+        if (error?.name === 'NotAllowedError') await finishWithError({ code: 'CAMERA_DENIED' });
+        else await finishWithError(error);
       }
     },
 
     destroy() {
       terminal = true;
-      release();
+      void releaseAsync();
     },
   };
 }

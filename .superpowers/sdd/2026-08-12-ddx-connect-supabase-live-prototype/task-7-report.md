@@ -23,7 +23,7 @@ Existing focused coverage also proves that the adapter:
 - passes the video element, environment-camera preference, detailed-result option, disabled package highlights, and decode-error handler to the package constructor;
 - validates decoded data through `parseDdxQr`, pauses immediately after one accepted payload, and destroys the package lifecycle;
 - maps malformed payloads to `INVALID_QR`, permission denial to `CAMERA_DENIED`, and forwards other start/decode failures once;
-- stops current media tracks synchronously before package cleanup, retries a throwing track once, clears `video.srcObject` only after confirmed track shutdown, and leaves a persistently failing stream attached for the package's delayed cleanup retry;
+- stops current media tracks synchronously before package cleanup, retries a throwing track once, clears `video.srcObject` only after confirmed track shutdown, and safely retains a persistently failing stream reference without entering the package's rejecting asynchronous stop path;
 - retains no blob, canvas, image, or frame data.
 
 ## TDD evidence
@@ -61,6 +61,55 @@ fail 0
 - Browser-source secret/service-role scan over `design/` and `src/`: no matches.
 - Scanner-section image scan: no `squarespace-cdn.com`, `<img>`, external CSS image URL, `portrait`, or `photo` matches.
 - Existing remote event/connection imagery outside `#scan` was left unchanged because Task 7 prohibits redesigning other screens.
+- Shared untracked `node_modules/` remained untouched and is not staged.
+
+## Fix round 3/5: pinned frame quiescence and contained async teardown
+
+This current-state section supersedes the earlier round-one and round-two cleanup sequence descriptions retained below as historical TDD evidence.
+
+### Pinned-package findings and implementation
+
+The pinned `qr-scanner` 1.4.2 implementation was probed directly rather than represented only by adapter fakes. Its `_scanFrame()` schedules work through `video.requestVideoFrameCallback` when available (falling back to `requestAnimationFrame`), and the scheduled callback does not re-check `_active` before calling `scanImage`. Its `destroy()` invokes an unawaited `pause(false)` and posts an unawaited worker-close message, so a rejected engine promise or a track whose `stop()` always throws can otherwise surface as an unhandled rejection.
+
+The adapter now owns one idempotent asynchronous `releaseAsync()` promise and establishes the terminal privacy boundary before package destruction:
+
+- wraps the video's frame callback API before constructing the package, tracks request IDs, and guards callbacks with a release generation;
+- marks the adapter destroyed, cancels every tracked frame request, pauses under adapter-controlled error containment, and marks the package inactive;
+- waits a macrotask quiescence barrier, cancels again, and only then destroys and severs the package lifecycle;
+- attaches a rejection handler to the original engine promise synchronously, observes a continuation replacement, substitutes a settled engine promise before pinned `destroy()`, and manually closes original, replacement, and later assigned engines exactly once;
+- clears and zeros every observed package canvas after the quiescence barrier, detaches decode callbacks, restores the video's original frame callback methods, and clears the adapter's scanner closure;
+- reduces successful decode results immediately to a payload string and invokes application payload/error callbacks only after privacy cleanup resolves;
+- keeps terminal `start()` and repeated `destroy()` calls as safe no-ops.
+
+When both bounded immediate `track.stop()` attempts throw, complete physical camera shutdown cannot be guaranteed by JavaScript. In that case the adapter pauses the video, preserves the stream reference for observability/recovery, marks the package inactive, and avoids its asynchronous pause branch; worker, canvas, and callback cleanup still completes without an unhandled rejection.
+
+### Actual pinned regressions
+
+The test harness subclasses the installed `qr-scanner` export and supplies controlled DOM, video-frame callback, `MediaStream`, worker, canvas, and static engine/scan probes. It proves:
+
+- a real package `_onPlay()` scheduled frame is canceled and generation-guarded when public destroy wins the race, so `scanImage` is never reached and no canvas frame remains;
+- a rejected real `_qrEnginePromise` is contained through package destruction with zero `unhandledRejection` events;
+- a persistently throwing real media track receives exactly two immediate attempts, remains attached, and causes no immediate or delayed unhandled package rejection.
+
+### Static CSS boundary
+
+The scanner media assertion now derives all class and id tokens from the actual `#scan` markup and collects every stylesheet rule whose selector contains an exact derived token, `#scan`/`.scan-stage` ancestry, the camera data attribute, or an actual `video` type selector. A mutation adding a new `.camera-feed` descendant plus a remote background is rejected automatically. A separate mutation proves `.video-card` outside the scanner is not mistaken for the `video` type selector.
+
+### Fix-round TDD evidence
+
+The first focused RED produced three intended failures against the actual pinned class: post-destroy scheduled scanning, rejected-engine cleanup, and the persistent-track asynchronous rejection. After asynchronous quiescence and contained teardown, all three actual pinned probes passed.
+
+The static mutation RED then failed both new cases: the hard-coded selector list missed `.camera-feed`, and the broad `video` expression incorrectly included `.video-card`. Token-derived exact selector matching passed both focused mutations.
+
+### Fix-round verification
+
+- Targeted QR/static suite: 83 passed, 0 failed.
+- Full `npm test`: 142 passed, 0 failed.
+- `npm run build`: passed with Vite 8.2.0.
+- `git diff --check`: passed with no whitespace errors.
+- Browser-source secret/service-role scan over `design/` and `src/`: no matches.
+- Scanner-section media scan: exactly one video and zero remote URLs, CSS image references, data/base64 images, image/source elements, source/poster attributes, or portrait/photo/demo markers.
+- Dynamic full-stylesheet media mutation tests passed for both newly derived scan classes and the unrelated `.video-card` boundary.
 - Shared untracked `node_modules/` remained untouched and is not staged.
 
 ## Files
