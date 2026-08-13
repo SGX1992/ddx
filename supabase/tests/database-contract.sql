@@ -162,6 +162,70 @@ $contract$;
 
 do $contract$
 declare
+  function_signature text;
+begin
+  foreach function_signature in array array[
+    'private.connect_badge(uuid,text,uuid)',
+    'public.connect_badge_service(uuid,text,uuid)'
+  ]
+  loop
+    if to_regprocedure(function_signature) is null then
+      raise exception 'database contract: missing %', function_signature;
+    end if;
+
+    if not exists (
+      select 1
+      from pg_catalog.pg_proc as function
+      where function.oid = function_signature::regprocedure
+        and function.prosecdef
+        and (
+          function.proconfig @> array['search_path=']
+          or function.proconfig @> array['search_path=""']
+        )
+    ) then
+      raise exception 'database contract: % must be a fixed-path security definer',
+        function_signature;
+    end if;
+
+    if exists (
+      select 1
+      from pg_catalog.pg_proc as function
+      cross join lateral pg_catalog.aclexplode(
+        coalesce(function.proacl, pg_catalog.acldefault('f', function.proowner))
+      ) as privilege
+      where function.oid = function_signature::regprocedure
+        and privilege.privilege_type = 'EXECUTE'
+        and privilege.grantee in (
+          0,
+          (select oid from pg_catalog.pg_roles where rolname = 'anon'),
+          (select oid from pg_catalog.pg_roles where rolname = 'authenticated')
+        )
+    ) then
+      raise exception 'database contract: % is executable by a browser role',
+        function_signature;
+    end if;
+
+    if not exists (
+      select 1
+      from pg_catalog.pg_proc as function
+      cross join lateral pg_catalog.aclexplode(
+        coalesce(function.proacl, pg_catalog.acldefault('f', function.proowner))
+      ) as privilege
+      where function.oid = function_signature::regprocedure
+        and privilege.privilege_type = 'EXECUTE'
+        and privilege.grantee = (
+          select oid from pg_catalog.pg_roles where rolname = 'service_role'
+        )
+    ) then
+      raise exception 'database contract: % is not executable by service_role',
+        function_signature;
+    end if;
+  end loop;
+end
+$contract$;
+
+do $contract$
+declare
   expected_table text;
   expected_view text;
   actual_policies text[];
@@ -608,6 +672,71 @@ values
     pg_catalog.now(),
     pg_catalog.now()
   );
+
+set local role service_role;
+
+do $contract$
+declare
+  first_status text;
+  second_status text;
+  scanner_attendee_id uuid;
+begin
+  select profile.id
+  into scanner_attendee_id
+  from public.attendee_profiles as profile
+  where profile.auth_user_id = '11111111-1111-4111-8111-111111111111';
+
+  select result.status
+  into first_status
+  from public.connect_badge_service(
+    '11111111-1111-4111-8111-111111111111',
+    'Y4n8Kp2vQ7mR5xT9cL3dW6sF1hJ8zB4uN0aE7gC2',
+    'd0d00000-0000-4000-8000-000000000001'
+  ) as result;
+
+  select result.status
+  into second_status
+  from public.connect_badge_service(
+    '11111111-1111-4111-8111-111111111111',
+    'Y4n8Kp2vQ7mR5xT9cL3dW6sF1hJ8zB4uN0aE7gC2',
+    'd0d00000-0000-4000-8000-000000000001'
+  ) as result;
+
+  if first_status <> 'connected' or second_status <> 'duplicate' then
+    raise exception 'database contract: QR connection statuses are not deterministic (%, %)',
+      first_status, second_status;
+  end if;
+
+  if (
+    select pg_catalog.count(*)
+    from public.connections as connection
+    where connection.event_id = 'd0d00000-0000-4000-8000-000000000001'
+      and connection.attendee_a_id = least(
+        scanner_attendee_id,
+        'a7700000-0000-4000-8000-000000000001'
+      )
+      and connection.attendee_b_id = greatest(
+        scanner_attendee_id,
+        'a7700000-0000-4000-8000-000000000001'
+      )
+  ) <> 1 then
+    raise exception 'database contract: duplicate QR invocation did not leave one canonical row';
+  end if;
+
+  delete from public.connections as connection
+  where connection.event_id = 'd0d00000-0000-4000-8000-000000000001'
+    and connection.attendee_a_id = least(
+      scanner_attendee_id,
+      'a7700000-0000-4000-8000-000000000001'
+    )
+    and connection.attendee_b_id = greatest(
+      scanner_attendee_id,
+      'a7700000-0000-4000-8000-000000000001'
+    );
+end
+$contract$;
+
+reset role;
 
 delete from public.sponsor_memberships as membership
 using public.attendee_profiles as profile
