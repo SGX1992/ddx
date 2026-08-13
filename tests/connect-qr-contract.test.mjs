@@ -5,6 +5,8 @@ import test from 'node:test';
 const functionUrl = new URL('../supabase/functions/connect-qr/index.ts', import.meta.url);
 const corsUrl = new URL('../supabase/functions/_shared/cors.ts', import.meta.url);
 const denoConfigUrl = new URL('../supabase/functions/connect-qr/deno.json', import.meta.url);
+const denoLockUrl = new URL('../supabase/functions/connect-qr/deno.lock', import.meta.url);
+const supabaseConfigUrl = new URL('../supabase/config.toml', import.meta.url);
 
 test('protects the QR connection endpoint with verified auth and strict parsing', () => {
   const source = readFileSync(functionUrl, 'utf8');
@@ -23,7 +25,6 @@ test('protects the QR connection endpoint with verified auth and strict parsing'
   assert.match(source, /405,\s*corsHeaders,/);
   assert.match(source, /,\s*500,\s*corsHeaders\)/);
   assert.doesNotMatch(source, /console\.log\([^)]*(token|payload|email)/i);
-  assert.doesNotMatch(source, /verify_jwt\s*=\s*false/i);
   assert.doesNotMatch(source, /error\.(message|stack)/);
 
   const authCheck = source.indexOf('auth.getUser(token)');
@@ -44,8 +45,25 @@ test('echoes only exact allow-listed origins', () => {
 
 test('pins the Edge Function dependency to the reviewed Supabase client version', () => {
   const denoConfig = JSON.parse(readFileSync(denoConfigUrl, 'utf8'));
+  const denoLock = JSON.parse(readFileSync(denoLockUrl, 'utf8'));
 
   assert.deepEqual(denoConfig.imports, {
     '@supabase/supabase-js': 'npm:@supabase/supabase-js@2.112.3',
   });
+  assert.equal(denoLock.version, '4');
+  assert.equal(
+    denoLock.specifiers['npm:@supabase/supabase-js@2.112.3'],
+    '2.112.3',
+  );
+});
+
+test('declares platform JWT verification for connect-qr', () => {
+  const config = readFileSync(supabaseConfigUrl, 'utf8');
+  const section = config.match(
+    /\[functions\.connect-qr\]([\s\S]*?)(?=\n\[|$)/,
+  );
+
+  assert.ok(section, 'missing [functions.connect-qr] configuration');
+  assert.match(section[1], /verify_jwt\s*=\s*true/);
+  assert.doesNotMatch(section[1], /verify_jwt\s*=\s*false/);
 });

@@ -163,6 +163,8 @@ $contract$;
 do $contract$
 declare
   function_signature text;
+  actual_output_columns text[];
+  function_definition text;
 begin
   foreach function_signature in array array[
     'private.connect_badge(uuid,text,uuid)',
@@ -221,6 +223,50 @@ begin
         function_signature;
     end if;
   end loop;
+
+  select pg_catalog.array_agg(
+    function.proargnames[argument.ordinality]
+    order by argument.ordinality
+  )
+  into actual_output_columns
+  from pg_catalog.pg_proc as function
+  cross join lateral pg_catalog.generate_subscripts(
+    function.proargnames,
+    1
+  ) as argument(ordinality)
+  where function.oid = 'private.connect_badge(uuid,text,uuid)'::regprocedure
+    and function.proargmodes[argument.ordinality] in ('o', 't');
+
+  if actual_output_columns is distinct from array[
+    'status', 'connection_id', 'attendee_id', 'display_name', 'job_title',
+    'company', 'avatar_url', 'conversation_prompt', 'email', 'phone',
+    'linkedin_url', 'connected_at', 'note', 'tags'
+  ]::text[] then
+    raise exception 'database contract: connect_badge return fields differ from the exact safe shape (actual %)',
+      actual_output_columns;
+  end if;
+
+  select pg_catalog.lower(pg_catalog.regexp_replace(
+    pg_catalog.pg_get_functiondef(
+      'private.connect_badge(uuid,text,uuid)'::regprocedure
+    ),
+    '\s+',
+    ' ',
+    'g'
+  ))
+  into function_definition;
+
+  if function_definition not like
+    '%on conflict on constraint connections_event_pair_key do nothing%'
+  then
+    raise exception 'database contract: connect_badge lacks constraint-backed on-conflict idempotency';
+  end if;
+
+  if function_definition not like '%least(scanner_attendee_id, target_attendee_id)%'
+    or function_definition not like '%greatest(scanner_attendee_id, target_attendee_id)%'
+  then
+    raise exception 'database contract: connect_badge lacks canonical pair construction';
+  end if;
 end
 $contract$;
 
@@ -673,38 +719,177 @@ values
     pg_catalog.now()
   );
 
+insert into public.events (
+  id, slug, name, starts_at, ends_at, timezone, venue, city, status
+)
+values (
+  'e4000000-0000-4000-8000-000000000001',
+  'task-4-wrong-event-contract',
+  'Task 4 Wrong Event Contract',
+  '2026-11-01 09:00:00-08',
+  '2026-11-01 17:00:00-08',
+  'America/Los_Angeles',
+  'Contract Venue',
+  'San Diego, CA',
+  'completed'
+);
+
+insert into public.event_attendees (
+  id, event_id, attendee_id, badge_number, qr_token, attendee_type
+)
+select
+  'e4100000-0000-4000-8000-000000000001',
+  'e4000000-0000-4000-8000-000000000001',
+  profile.id,
+  'TASK4-WRONG-EVENT-SCANNER',
+  'task4-wrong-event-scanner-token-0000000001',
+  'attendee'
+from public.attendee_profiles as profile
+where profile.auth_user_id = '11111111-1111-4111-8111-111111111111';
+
 set local role service_role;
 
 do $contract$
 declare
-  first_status text;
-  second_status text;
+  connected_result jsonb;
+  duplicate_result jsonb;
+  self_result jsonb;
+  invalid_token_result jsonb;
+  wrong_event_result jsonb;
+  unregistered_scanner_result jsonb;
+  empty_self_result jsonb;
+  empty_invalid_result jsonb;
   scanner_attendee_id uuid;
+  scanner_badge_token text;
 begin
   select profile.id
   into scanner_attendee_id
   from public.attendee_profiles as profile
   where profile.auth_user_id = '11111111-1111-4111-8111-111111111111';
 
-  select result.status
-  into first_status
+  select registration.qr_token
+  into scanner_badge_token
+  from public.event_attendees as registration
+  where registration.event_id = 'd0d00000-0000-4000-8000-000000000001'
+    and registration.attendee_id = scanner_attendee_id;
+
+  empty_self_result := pg_catalog.jsonb_build_object(
+    'status', 'self',
+    'connection_id', null,
+    'attendee_id', null,
+    'display_name', null,
+    'job_title', null,
+    'company', null,
+    'avatar_url', null,
+    'conversation_prompt', null,
+    'email', null,
+    'phone', null,
+    'linkedin_url', null,
+    'connected_at', null,
+    'note', null,
+    'tags', null
+  );
+  empty_invalid_result := pg_catalog.jsonb_set(
+    empty_self_result,
+    '{status}',
+    '"invalid"'::jsonb
+  );
+
+  select pg_catalog.to_jsonb(result)
+  into connected_result
   from public.connect_badge_service(
     '11111111-1111-4111-8111-111111111111',
     'Y4n8Kp2vQ7mR5xT9cL3dW6sF1hJ8zB4uN0aE7gC2',
     'd0d00000-0000-4000-8000-000000000001'
   ) as result;
 
-  select result.status
-  into second_status
+  select pg_catalog.to_jsonb(result)
+  into duplicate_result
   from public.connect_badge_service(
     '11111111-1111-4111-8111-111111111111',
     'Y4n8Kp2vQ7mR5xT9cL3dW6sF1hJ8zB4uN0aE7gC2',
     'd0d00000-0000-4000-8000-000000000001'
   ) as result;
 
-  if first_status <> 'connected' or second_status <> 'duplicate' then
-    raise exception 'database contract: QR connection statuses are not deterministic (%, %)',
-      first_status, second_status;
+  select pg_catalog.to_jsonb(result)
+  into self_result
+  from public.connect_badge_service(
+    '11111111-1111-4111-8111-111111111111',
+    scanner_badge_token,
+    'd0d00000-0000-4000-8000-000000000001'
+  ) as result;
+
+  select pg_catalog.to_jsonb(result)
+  into invalid_token_result
+  from public.connect_badge_service(
+    '11111111-1111-4111-8111-111111111111',
+    'ZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZ',
+    'd0d00000-0000-4000-8000-000000000001'
+  ) as result;
+
+  select pg_catalog.to_jsonb(result)
+  into wrong_event_result
+  from public.connect_badge_service(
+    '11111111-1111-4111-8111-111111111111',
+    'Y4n8Kp2vQ7mR5xT9cL3dW6sF1hJ8zB4uN0aE7gC2',
+    'e4000000-0000-4000-8000-000000000001'
+  ) as result;
+
+  select pg_catalog.to_jsonb(result)
+  into unregistered_scanner_result
+  from public.connect_badge_service(
+    '44444444-4444-4444-8444-444444444444',
+    'Y4n8Kp2vQ7mR5xT9cL3dW6sF1hJ8zB4uN0aE7gC2',
+    'd0d00000-0000-4000-8000-000000000001'
+  ) as result;
+
+  if connected_result ->> 'status' <> 'connected'
+    or connected_result ->> 'connection_id' is null
+    or connected_result ->> 'connected_at' is null
+    or connected_result - 'status' - 'connection_id' - 'connected_at'
+      is distinct from pg_catalog.jsonb_build_object(
+        'attendee_id', 'a7700000-0000-4000-8000-000000000001',
+        'display_name', 'Maya Chen',
+        'job_title', 'Head of Design',
+        'company', 'Dscout',
+        'avatar_url', null,
+        'conversation_prompt', 'Ask me about building durable research systems.',
+        'email', 'maya.chen@example.com',
+        'phone', '+1 619-555-0101',
+        'linkedin_url', 'https://www.linkedin.com/in/ddx-demo-maya',
+        'note', null,
+        'tags', '[]'::jsonb
+      )
+  then
+    raise exception 'database contract: connected QR result differs from the exact safe person shape (%)',
+      connected_result;
+  end if;
+
+  if duplicate_result ->> 'status' <> 'duplicate'
+    or duplicate_result - 'status' is distinct from connected_result - 'status'
+  then
+    raise exception 'database contract: duplicate QR result does not preserve the exact connected person (%)',
+      duplicate_result;
+  end if;
+
+  if self_result is distinct from empty_self_result then
+    raise exception 'database contract: self QR result exposes person fields (%)',
+      self_result;
+  end if;
+
+  if invalid_token_result is distinct from empty_invalid_result then
+    raise exception 'database contract: invalid-token result exposes person fields (%)',
+      invalid_token_result;
+  end if;
+
+  if wrong_event_result is distinct from empty_invalid_result then
+    raise exception 'database contract: wrong-event token resolved or exposed person fields (%)',
+      wrong_event_result;
+  end if;
+
+  if unregistered_scanner_result is distinct from empty_invalid_result then
+    raise exception 'database contract: unregistered scanner resolved or exposed person fields (%)',
+      unregistered_scanner_result;
   end if;
 
   if (
@@ -737,6 +922,9 @@ end
 $contract$;
 
 reset role;
+
+delete from public.events
+where id = 'e4000000-0000-4000-8000-000000000001';
 
 delete from public.sponsor_memberships as membership
 using public.attendee_profiles as profile
