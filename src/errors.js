@@ -45,7 +45,9 @@ function classify(error) {
   const code = String(error?.code ?? '').toLowerCase();
   const name = String(error?.name ?? '').toLowerCase();
   const message = String(error?.message ?? '').toLowerCase();
-  const status = Number(error?.status ?? error?.statusCode);
+  const status = Number(
+    error?.status ?? error?.statusCode ?? error?.context?.status,
+  );
 
   if (code === 'config_missing' || /configuration is missing|publishable key/.test(message)) {
     return 'CONFIG_MISSING';
@@ -67,7 +69,7 @@ function classify(error) {
   if (code === '42501' || status === 403 || /row-level security|permission denied/.test(message)) {
     return 'FORBIDDEN';
   }
-  if (['authretryablefetcherror', 'functionsfetcherror'].includes(name)
+  if (['authretryablefetcherror', 'functionsfetcherror', 'functionsrelayerror'].includes(name)
     || (name === 'typeerror' && /fetch|network/.test(message))
     || ['fetch_error', 'network_error', 'econnreset', 'enotfound'].includes(code)
     || /failed to fetch|network request|failed to send a request/.test(message)

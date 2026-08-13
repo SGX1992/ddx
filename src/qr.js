@@ -20,23 +20,43 @@ export async function renderBadgeQr(element, payload, qrCode = QRCode) {
 }
 
 export function createQrScanner(video, onPayload, onError, Scanner = QrScanner) {
-  let emitted = false;
+  let terminal = false;
   let destroyed = false;
+  let scanner;
 
-  const scanner = new Scanner(video, (result) => {
-    if (destroyed || emitted) return;
+  function release() {
+    if (destroyed) return;
+    destroyed = true;
+    try {
+      scanner.destroy();
+    } catch {
+      // Cleanup failures must not create a second terminal callback.
+    } finally {
+      video.srcObject = null;
+    }
+  }
+
+  function finishWithError(error) {
+    if (terminal || destroyed) return;
+    terminal = true;
+    release();
+    onError(error);
+  }
+
+  scanner = new Scanner(video, (result) => {
+    if (destroyed || terminal) return;
     const payload = typeof result === 'string' ? result : result?.data;
     if (!parseDdxQr(payload)) {
-      onError({ code: 'INVALID_QR' });
+      finishWithError({ code: 'INVALID_QR' });
       return;
     }
-    emitted = true;
+    terminal = true;
     try {
-      Promise.resolve(scanner.pause(true)).catch(onError);
-    } catch (error) {
-      onError(error);
-      return;
+      Promise.resolve(scanner.pause(true)).catch(() => {});
+    } catch {
+      // Destroy below still releases the stream; payload remains terminal.
     }
+    release();
     onPayload(payload);
   }, {
     preferredCamera: 'environment',
@@ -47,23 +67,18 @@ export function createQrScanner(video, onPayload, onError, Scanner = QrScanner) 
 
   return {
     async start() {
-      if (destroyed) return;
+      if (destroyed || terminal) return;
       try {
         await scanner.start();
       } catch (error) {
-        if (error?.name === 'NotAllowedError') onError({ code: 'CAMERA_DENIED' });
-        else onError(error);
+        if (error?.name === 'NotAllowedError') finishWithError({ code: 'CAMERA_DENIED' });
+        else finishWithError(error);
       }
     },
 
     destroy() {
-      if (destroyed) return;
-      destroyed = true;
-      try {
-        scanner.destroy();
-      } finally {
-        video.srcObject = null;
-      }
+      terminal = true;
+      release();
     },
   };
 }
@@ -81,18 +96,35 @@ function isSafeQueueEntry(value) {
 
 export function createOfflineScanQueue(storage) {
   function list() {
+    const raw = storage.getItem(STORAGE_KEY);
+    if (raw === null) return [];
     let parsed;
     try {
-      parsed = JSON.parse(storage.getItem(STORAGE_KEY) ?? '[]');
+      parsed = JSON.parse(raw);
     } catch {
+      storage.removeItem(STORAGE_KEY);
       return [];
     }
-    if (!Array.isArray(parsed)) return [];
-    return parsed.filter(isSafeQueueEntry).map(({ payload, eventId, queuedAt }) => ({
-      payload,
-      eventId,
-      queuedAt,
-    }));
+    if (!Array.isArray(parsed)) {
+      storage.removeItem(STORAGE_KEY);
+      return [];
+    }
+
+    const seen = new Set();
+    const safeEntries = [];
+    for (const value of parsed) {
+      if (!isSafeQueueEntry(value)) continue;
+      const dedupeKey = `${value.payload}\u0000${value.eventId}`;
+      if (seen.has(dedupeKey)) continue;
+      seen.add(dedupeKey);
+      safeEntries.push({
+        payload: value.payload,
+        eventId: value.eventId,
+        queuedAt: value.queuedAt,
+      });
+    }
+    if (safeEntries.length !== parsed.length) save(safeEntries);
+    return safeEntries;
   }
 
   function save(entries) {
@@ -139,5 +171,74 @@ export async function connectQr(client, payload, eventId) {
     body: { payload, eventId },
   });
   if (error) throw error;
-  return data;
+  return normalizeScanResponse(data);
+}
+
+const PERSON_KEYS = [
+  'attendeeId', 'avatarUrl', 'company', 'connectedAt', 'connectionId',
+  'conversationPrompt', 'displayName', 'email', 'jobTitle', 'linkedinUrl',
+  'note', 'phone', 'tags',
+];
+const NULLABLE_PERSON_STRINGS = [
+  'avatarUrl', 'company', 'conversationPrompt', 'email', 'jobTitle',
+  'linkedinUrl', 'note', 'phone',
+];
+
+function invalidScanResponse() {
+  return Object.assign(new Error('Invalid QR connection response'), {
+    code: 'INVALID_QR_RESPONSE',
+  });
+}
+
+function isRecord(value) {
+  return value !== null && typeof value === 'object' && !Array.isArray(value);
+}
+
+function hasExactKeys(value, keys) {
+  return isRecord(value)
+    && Object.keys(value).sort().join('\u0000') === keys.join('\u0000');
+}
+
+function normalizePerson(person) {
+  if (!hasExactKeys(person, PERSON_KEYS)) throw invalidScanResponse();
+  if (typeof person.connectionId !== 'string' || !person.connectionId
+    || typeof person.attendeeId !== 'string' || !person.attendeeId
+    || typeof person.displayName !== 'string' || !person.displayName
+    || typeof person.connectedAt !== 'string' || !person.connectedAt
+    || !Array.isArray(person.tags)
+    || person.tags.some((tag) => typeof tag !== 'string')
+    || NULLABLE_PERSON_STRINGS.some((key) => person[key] !== null && typeof person[key] !== 'string')) {
+    throw invalidScanResponse();
+  }
+  return {
+    connectionId: person.connectionId,
+    attendeeId: person.attendeeId,
+    displayName: person.displayName,
+    jobTitle: person.jobTitle,
+    company: person.company,
+    avatarUrl: person.avatarUrl,
+    conversationPrompt: person.conversationPrompt,
+    email: person.email,
+    phone: person.phone,
+    linkedinUrl: person.linkedinUrl,
+    connectedAt: person.connectedAt,
+    note: person.note,
+    tags: [...person.tags],
+  };
+}
+
+function normalizeScanResponse(data) {
+  if (!isRecord(data) || typeof data.status !== 'string') throw invalidScanResponse();
+  if (data.status === 'connected' || data.status === 'duplicate') {
+    if (!hasExactKeys(data, ['person', 'status'])) throw invalidScanResponse();
+    return { status: data.status, person: normalizePerson(data.person) };
+  }
+  if (data.status === 'self' || data.status === 'invalid') {
+    const keys = Object.keys(data).sort();
+    if (keys.length === 1 && keys[0] === 'status') return { status: data.status };
+    if (keys.length === 2 && keys[0] === 'person' && keys[1] === 'status' && data.person === null) {
+      return { status: data.status, person: null };
+    }
+  }
+  throw invalidScanResponse();
 }

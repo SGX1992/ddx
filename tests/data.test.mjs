@@ -2,190 +2,306 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createDataService } from '../src/data.js';
 
+const EVENT_COLUMNS = 'event_id,event_slug,event_name,starts_at,ends_at,timezone,venue,city,event_status,registration_id,attendee_id,badge_number,qr_token,attendee_type,checked_in_at,display_name,job_title,company,avatar_url,conversation_prompt';
+const AGENDA_COLUMNS = 'id,event_id,title,description,starts_at,ends_at,location,track,speaker_names';
+const CONNECTION_COLUMNS = 'connection_id,event_id,connected_at,attendee_id,display_name,job_title,company,avatar_url,conversation_prompt,email,phone,linkedin_url,note_id,note,tags,note_updated_at';
+const PROFILE_COLUMNS = 'id,display_name,job_title,company,avatar_url,conversation_prompt';
+const SPONSOR_COLUMNS = 'sponsor_id,event_id,event_name,sponsor_slug,sponsor_name,description,logo_url,membership_id,membership_role,lead_count';
+const LEAD_COLUMNS = 'id,sponsor_id,attendee_id,consent_status,captured_at';
+const NOW = '2026-08-13T12:00:00.000Z';
+
 class FakeQuery {
-  constructor(table, responses, calls) {
-    this.table = table;
+  constructor(responses, calls) {
     this.responses = responses;
     this.calls = calls;
   }
-
-  select(columns) { this.calls.push(['select', columns]); return this; }
+  select(value) { this.calls.push(['select', value]); return this; }
   eq(column, value) { this.calls.push(['eq', column, value]); return this; }
+  gte(column, value) { this.calls.push(['gte', column, value]); return this; }
+  in(column, value) { this.calls.push(['in', column, value]); return this; }
   order(column, options) { this.calls.push(['order', column, options]); return this; }
+  limit(value) { this.calls.push(['limit', value]); return this; }
   update(value) { this.calls.push(['update', value]); return this; }
-  insert(value) { this.calls.push(['insert', value]); return this; }
   upsert(value, options) { this.calls.push(['upsert', value, options]); return this; }
   single() { this.calls.push(['single']); return Promise.resolve(this.responses.shift()); }
   maybeSingle() { this.calls.push(['maybeSingle']); return Promise.resolve(this.responses.shift()); }
   then(resolve, reject) { return Promise.resolve(this.responses.shift()).then(resolve, reject); }
 }
 
-function fakeClient(responseList) {
+function fakeClient(responses) {
   const calls = [];
   return {
     calls,
     from(table) {
       calls.push(['from', table]);
-      return new FakeQuery(table, responseList, calls);
+      return new FakeQuery(responses, calls);
     },
   };
 }
 
-const eventRow = {
-  event_id: 'event-1',
-  event_slug: 'ddx-2026',
-  event_name: 'DDX 2026',
-  starts_at: '2026-08-13T09:00:00Z',
-  ends_at: '2026-08-13T17:00:00Z',
-  timezone: 'America/Los_Angeles',
-  venue: 'Design Hall',
-  city: 'San Francisco',
-  event_status: 'active',
-  registration_id: 'registration-1',
-  attendee_id: 'attendee-owner',
-  badge_number: 'DDX-001',
-  qr_token: 'abcdefghijklmnopqrstuvwxyz123456',
-  attendee_type: 'attendee',
-  checked_in_at: null,
-  display_name: 'Ari Chen',
-  job_title: 'Designer',
-  company: 'Northstar',
-  avatar_url: null,
-  conversation_prompt: 'Ask me about systems.',
-};
+function service(client) {
+  return createDataService(client, { now: () => new Date(NOW) });
+}
 
-test('loads one event context from the narrow view and normalizes its boundary', async () => {
-  const client = fakeClient([{ data: eventRow, error: null }]);
+function eventRow(overrides = {}) {
+  return {
+    event_id: 'event-1', event_slug: 'ddx-2026', event_name: 'DDX 2026',
+    starts_at: '2026-08-13T09:00:00Z', ends_at: '2026-08-13T17:00:00Z',
+    timezone: 'America/Los_Angeles', venue: 'Design Hall', city: 'San Francisco',
+    event_status: 'active', registration_id: 'registration-1', attendee_id: 'owner-a',
+    badge_number: 'DDX-001', qr_token: 'abcdefghijklmnopqrstuvwxyz123456',
+    attendee_type: 'attendee', checked_in_at: null, display_name: 'Ari Chen',
+    job_title: 'Designer', company: 'Northstar', avatar_url: null,
+    conversation_prompt: 'Ask me about systems.', ...overrides,
+  };
+}
 
-  assert.deepEqual(await createDataService(client).loadEventContext(), {
+function normalizedContext(row) {
+  return {
     event: {
-      id: 'event-1', slug: 'ddx-2026', name: 'DDX 2026',
-      startsAt: '2026-08-13T09:00:00Z', endsAt: '2026-08-13T17:00:00Z',
-      timezone: 'America/Los_Angeles', venue: 'Design Hall', city: 'San Francisco', status: 'active',
+      id: row.event_id, slug: row.event_slug, name: row.event_name,
+      startsAt: row.starts_at, endsAt: row.ends_at, timezone: row.timezone,
+      venue: row.venue, city: row.city, status: row.event_status,
     },
     attendee: {
-      id: 'attendee-owner', displayName: 'Ari Chen', jobTitle: 'Designer', company: 'Northstar',
-      avatarUrl: null, conversationPrompt: 'Ask me about systems.',
+      id: row.attendee_id, displayName: row.display_name, jobTitle: row.job_title,
+      company: row.company, avatarUrl: row.avatar_url,
+      conversationPrompt: row.conversation_prompt,
     },
     registration: {
-      id: 'registration-1', badgeNumber: 'DDX-001', qrToken: 'abcdefghijklmnopqrstuvwxyz123456',
-      attendeeType: 'attendee', checkedInAt: null,
+      id: row.registration_id, badgeNumber: row.badge_number, qrToken: row.qr_token,
+      attendeeType: row.attendee_type, checkedInAt: row.checked_in_at,
     },
-  });
-  assert.equal(client.calls[0][1], 'my_event_context');
-  assert.ok(client.calls.some((call) => call[0] === 'single'));
+  };
+}
+
+const activeContextCalls = (columns = EVENT_COLUMNS) => [
+  ['from', 'my_event_context'], ['select', columns], ['eq', 'event_status', 'active'],
+  ['order', 'starts_at', { ascending: true }], ['limit', 1], ['maybeSingle'],
+];
+
+const upcomingContextCalls = (columns = EVENT_COLUMNS) => [
+  ['from', 'my_event_context'], ['select', columns], ['in', 'event_status', ['active', 'draft']],
+  ['gte', 'starts_at', NOW], ['order', 'starts_at', { ascending: true }],
+  ['limit', 1], ['maybeSingle'],
+];
+
+test('loadEventContext returns the deterministic active registration with an exact limited query', async () => {
+  const row = eventRow();
+  const client = fakeClient([{ data: row, error: null }]);
+  assert.deepEqual(await service(client).loadEventContext(), normalizedContext(row));
+  assert.deepEqual(client.calls, activeContextCalls());
 });
 
-test('loads event-scoped agenda rows in start order and normalizes them', async () => {
-  const rows = [{
+test('loadEventContext falls back to the earliest upcoming registration', async () => {
+  const future = eventRow({
+    event_id: 'event-future', event_status: 'draft',
+    starts_at: '2026-09-01T09:00:00Z', ends_at: '2026-09-01T17:00:00Z',
+  });
+  const client = fakeClient([{ data: null, error: null }, { data: future, error: null }]);
+  assert.deepEqual(await service(client).loadEventContext(), normalizedContext(future));
+  assert.deepEqual(client.calls, [...activeContextCalls(), ...upcomingContextCalls()]);
+});
+
+test('loadEventContext returns null for zero active or upcoming registrations', async () => {
+  const client = fakeClient([{ data: null, error: null }, { data: null, error: null }]);
+  assert.equal(await service(client).loadEventContext(), null);
+  assert.deepEqual(client.calls, [...activeContextCalls(), ...upcomingContextCalls()]);
+});
+
+test('loadEventContext limits multi-registration results to the earliest active row', async () => {
+  const earliest = eventRow({ event_id: 'event-earliest' });
+  const client = fakeClient([{ data: earliest, error: null }]);
+  assert.equal((await service(client).loadEventContext()).event.id, 'event-earliest');
+  assert.deepEqual(client.calls, activeContextCalls());
+});
+
+test('loadAgenda emits the exact event-scoped ordered read and normalizes rows', async () => {
+  const row = {
     id: 'session-1', event_id: 'event-1', title: 'Opening', description: null,
     starts_at: '2026-08-13T09:00:00Z', ends_at: '2026-08-13T10:00:00Z',
     location: 'Main stage', track: 'Design', speaker_names: ['Maya Patel'],
-  }];
-  const client = fakeClient([{ data: rows, error: null }]);
-
-  assert.deepEqual(await createDataService(client).loadAgenda('event-1'), [{
+  };
+  const client = fakeClient([{ data: [row], error: null }]);
+  assert.deepEqual(await service(client).loadAgenda('event-1'), [{
     id: 'session-1', eventId: 'event-1', title: 'Opening', description: null,
     startsAt: '2026-08-13T09:00:00Z', endsAt: '2026-08-13T10:00:00Z',
     location: 'Main stage', track: 'Design', speakerNames: ['Maya Patel'],
   }]);
-  assert.deepEqual(client.calls.filter((call) => ['from', 'eq', 'order'].includes(call[0])), [
-    ['from', 'agenda_sessions'],
-    ['eq', 'event_id', 'event-1'],
+  assert.deepEqual(client.calls, [
+    ['from', 'agenda_sessions'], ['select', AGENDA_COLUMNS], ['eq', 'event_id', 'event-1'],
     ['order', 'starts_at', { ascending: true }],
   ]);
 });
 
-test('loads only connected-person view fields including the owner note and tags', async () => {
-  const client = fakeClient([{ data: [{
+test('loadConnections emits the exact owner-view read and normalizes rows', async () => {
+  const row = {
     connection_id: 'connection-1', event_id: 'event-1', connected_at: '2026-08-13T12:00:00Z',
     attendee_id: 'attendee-2', display_name: 'Maya Patel', job_title: 'Researcher', company: 'DDX',
     avatar_url: null, conversation_prompt: 'Ask about field work.', email: 'maya@example.com',
     phone: null, linkedin_url: 'https://linkedin.com/in/maya', note_id: 'note-1', note: 'Follow up',
     tags: ['research'], note_updated_at: '2026-08-13T12:30:00Z',
-  }], error: null }]);
-
-  const result = await createDataService(client).loadConnections();
-  assert.deepEqual(result, [{
+  };
+  const client = fakeClient([{ data: [row], error: null }]);
+  assert.deepEqual(await service(client).loadConnections(), [{
     connectionId: 'connection-1', eventId: 'event-1', connectedAt: '2026-08-13T12:00:00Z',
     attendeeId: 'attendee-2', displayName: 'Maya Patel', jobTitle: 'Researcher', company: 'DDX',
-    avatarUrl: null, conversationPrompt: 'Ask about field work.', email: 'maya@example.com',
-    phone: null, linkedinUrl: 'https://linkedin.com/in/maya', noteId: 'note-1', note: 'Follow up',
-    tags: ['research'], noteUpdatedAt: '2026-08-13T12:30:00Z',
+    avatarUrl: null, conversationPrompt: 'Ask about field work.', email: 'maya@example.com', phone: null,
+    linkedinUrl: 'https://linkedin.com/in/maya', noteId: 'note-1', note: 'Follow up', tags: ['research'],
+    noteUpdatedAt: '2026-08-13T12:30:00Z',
   }]);
-  assert.equal(client.calls[0][1], 'my_connections');
-});
-
-test('owner-filters profile and note writes and sends only allowlisted columns', async () => {
-  const updatedProfile = { ...eventRow, display_name: 'New Name', job_title: 'Lead', company: 'DDX' };
-  const client = fakeClient([
-    { data: eventRow, error: null },
-    { data: {
-      id: 'attendee-owner', display_name: 'New Name', job_title: 'Lead', company: 'DDX',
-      avatar_url: null, conversation_prompt: 'Hello',
-    }, error: null },
-    { data: { connection_id: 'connection-1', owner_attendee_id: 'attendee-owner', note: 'Hi', tags: ['design'] }, error: null },
+  assert.deepEqual(client.calls, [
+    ['from', 'my_connections'], ['select', CONNECTION_COLUMNS],
+    ['order', 'connected_at', { ascending: false }],
   ]);
-  const data = createDataService(client);
-  await data.loadEventContext();
-  assert.deepEqual(await data.updateProfile({
-    displayName: 'New Name', jobTitle: 'Lead', company: 'DDX', avatarUrl: null, conversationPrompt: 'Hello',
-  }), {
-    id: 'attendee-owner', displayName: 'New Name', jobTitle: 'Lead', company: 'DDX',
-    avatarUrl: null, conversationPrompt: 'Hello',
-  });
-  await data.upsertConnectionNote('connection-1', 'Hi', ['design']);
-
-  assert.ok(client.calls.some((call) => call[0] === 'update' && assert.deepEqual(call[1], {
-    display_name: 'New Name', job_title: 'Lead', company: 'DDX', avatar_url: null, conversation_prompt: 'Hello',
-  }) === undefined));
-  assert.ok(client.calls.some((call) => call[0] === 'eq' && call[1] === 'id' && call[2] === 'attendee-owner'));
-  assert.ok(client.calls.some((call) => call[0] === 'upsert' && assert.deepEqual(call.slice(1), [{
-    connection_id: 'connection-1', owner_attendee_id: 'attendee-owner', note: 'Hi', tags: ['design'],
-  }, { onConflict: 'connection_id,owner_attendee_id' }]) === undefined));
 });
 
-test('rejects profile fields outside the browser update grant', async () => {
-  const data = createDataService(fakeClient([]));
-  await assert.rejects(data.updateProfile({ authUserId: 'someone-else' }), /Unsupported profile field/);
-});
-
-test('loads optional sponsor context and records an owner-bound lead', async () => {
-  const sponsorRow = {
-    sponsor_id: 'sponsor-1', event_id: 'event-1', event_name: 'DDX 2026', sponsor_slug: 'partner',
-    sponsor_name: 'Partner', description: 'A partner', logo_url: null, membership_id: 'member-1',
-    membership_role: 'collector', lead_count: 7,
-  };
+test('updateProfile resolves the current owner on every mutation and emits exact safe writes', async () => {
+  const ownerA = eventRow({ attendee_id: 'owner-a' });
+  const ownerB = eventRow({ attendee_id: 'owner-b', display_name: 'Bea' });
+  const profileA = { id: 'owner-a', display_name: 'Ari A', job_title: 'Lead', company: 'DDX', avatar_url: null, conversation_prompt: 'Hello' };
+  const profileB = { ...profileA, id: 'owner-b', display_name: 'Bea B' };
   const client = fakeClient([
-    { data: eventRow, error: null },
-    { data: sponsorRow, error: null },
-    { data: sponsorRow, error: null },
-    { data: { id: 'lead-1', sponsor_id: 'sponsor-1', attendee_id: 'attendee-target', consent_status: 'granted', captured_at: 'now' }, error: null },
+    { data: { attendee_id: ownerA.attendee_id }, error: null }, { data: profileA, error: null },
+    { data: { attendee_id: ownerB.attendee_id }, error: null }, { data: profileB, error: null },
   ]);
-  const data = createDataService(client);
-  await data.loadEventContext();
-  assert.deepEqual(await data.loadSponsorContext(), {
+  const data = service(client);
+  assert.equal((await data.updateProfile({ displayName: 'Ari A', jobTitle: 'Lead', company: 'DDX', avatarUrl: null, conversationPrompt: 'Hello' })).id, 'owner-a');
+  assert.equal((await data.updateProfile({ displayName: 'Bea B', jobTitle: 'Lead', company: 'DDX', avatarUrl: null, conversationPrompt: 'Hello' })).id, 'owner-b');
+
+  const updateA = [
+    ...activeContextCalls('attendee_id'),
+    ['from', 'attendee_profiles'],
+    ['update', { display_name: 'Ari A', job_title: 'Lead', company: 'DDX', avatar_url: null, conversation_prompt: 'Hello' }],
+    ['eq', 'id', 'owner-a'], ['select', PROFILE_COLUMNS], ['single'],
+  ];
+  const updateB = [
+    ...activeContextCalls('attendee_id'),
+    ['from', 'attendee_profiles'],
+    ['update', { display_name: 'Bea B', job_title: 'Lead', company: 'DDX', avatar_url: null, conversation_prompt: 'Hello' }],
+    ['eq', 'id', 'owner-b'], ['select', PROFILE_COLUMNS], ['single'],
+  ];
+  assert.deepEqual(client.calls, [...updateA, ...updateB]);
+});
+
+test('updateProfile rejects fields outside the browser grant before any query', async () => {
+  const client = fakeClient([]);
+  await assert.rejects(service(client).updateProfile({ linkedinUrl: 'https://linkedin.com/in/ari' }), /Unsupported profile field/);
+  assert.deepEqual(client.calls, []);
+});
+
+test('upsertConnectionNote resolves the current owner and emits the exact granted upsert', async () => {
+  const client = fakeClient([
+    { data: { attendee_id: 'owner-a' }, error: null }, { data: null, error: null },
+  ]);
+  assert.equal(await service(client).upsertConnectionNote('connection-1', 'Hi', ['design']), undefined);
+  assert.deepEqual(client.calls, [
+    ...activeContextCalls('attendee_id'),
+    ['from', 'connection_notes'],
+    ['upsert', {
+      connection_id: 'connection-1', owner_attendee_id: 'owner-a', note: 'Hi', tags: ['design'],
+    }, { onConflict: 'connection_id,owner_attendee_id' }],
+  ]);
+});
+
+const sponsorRow = {
+  sponsor_id: 'sponsor-1', event_id: 'event-1', event_name: 'DDX 2026', sponsor_slug: 'partner',
+  sponsor_name: 'Partner', description: 'A partner', logo_url: null, membership_id: 'member-1',
+  membership_role: 'collector', lead_count: 7,
+};
+
+const sponsorCalls = (eventId = 'event-1') => [
+  ['from', 'my_sponsor_context'], ['select', SPONSOR_COLUMNS],
+  ['eq', 'event_id', eventId],
+  ['order', 'sponsor_name', { ascending: true }], ['limit', 1], ['maybeSingle'],
+];
+
+test('loadSponsorContext uses a deterministic optional narrow read', async () => {
+  const client = fakeClient([
+    { data: { event_id: 'event-1' }, error: null }, { data: sponsorRow, error: null },
+  ]);
+  assert.deepEqual(await service(client).loadSponsorContext(), {
     sponsor: { id: 'sponsor-1', eventId: 'event-1', eventName: 'DDX 2026', slug: 'partner', name: 'Partner', description: 'A partner', logoUrl: null },
-    member: { id: 'member-1', role: 'collector', attendeeId: 'attendee-owner' },
-    count: 7,
+    member: { id: 'member-1', role: 'collector' }, count: 7,
   });
-  assert.deepEqual(await data.recordSponsorLead('attendee-target', 'granted'), {
-    id: 'lead-1', sponsorId: 'sponsor-1', attendeeId: 'attendee-target', consentState: 'granted', capturedAt: 'now',
-  });
-  assert.ok(client.calls.some((call) => call[0] === 'insert' && assert.deepEqual(call[1], {
-    sponsor_id: 'sponsor-1', attendee_id: 'attendee-target',
-    captured_by_member_attendee_id: 'attendee-owner', consent_status: 'granted',
-  }) === undefined));
+  assert.deepEqual(client.calls, [...activeContextCalls('event_id'), ...sponsorCalls()]);
 });
 
-test('returns null when the authenticated attendee has no sponsor membership', async () => {
-  const client = fakeClient([{ data: null, error: null }]);
-  assert.equal(await createDataService(client).loadSponsorContext(), null);
-  assert.ok(client.calls.some((call) => call[0] === 'maybeSingle'));
+test('loadSponsorContext returns null when no membership exists', async () => {
+  const client = fakeClient([
+    { data: { event_id: 'event-1' }, error: null }, { data: null, error: null },
+  ]);
+  assert.equal(await service(client).loadSponsorContext(), null);
+  assert.deepEqual(client.calls, [...activeContextCalls('event_id'), ...sponsorCalls()]);
 });
 
-test('throws the original database error', async () => {
+test('loadSponsorContext performs no sponsor read when there is no current event', async () => {
+  const client = fakeClient([{ data: null, error: null }, { data: null, error: null }]);
+  assert.equal(await service(client).loadSponsorContext(), null);
+  assert.deepEqual(client.calls, [
+    ...activeContextCalls('event_id'), ...upcomingContextCalls('event_id'),
+  ]);
+});
+
+const insertedLead = {
+  id: 'lead-1', sponsor_id: 'sponsor-1', attendee_id: 'target-1',
+  consent_status: 'granted', captured_at: '2026-08-13T12:05:00Z',
+};
+
+const leadPayload = {
+  sponsor_id: 'sponsor-1', attendee_id: 'target-1',
+  captured_by_member_attendee_id: 'owner-a', consent_status: 'granted',
+};
+
+const leadUpsertCalls = [
+  ['from', 'sponsor_leads'],
+  ['upsert', leadPayload, { onConflict: 'sponsor_id,attendee_id', ignoreDuplicates: true }],
+  ['select', LEAD_COLUMNS], ['maybeSingle'],
+];
+
+test('recordSponsorLead returns the first insert through an insert-safe conflict strategy', async () => {
+  const client = fakeClient([
+    { data: { event_id: 'event-1', attendee_id: 'owner-a' }, error: null },
+    { data: sponsorRow, error: null },
+    { data: insertedLead, error: null },
+  ]);
+  assert.deepEqual(await service(client).recordSponsorLead('target-1', 'granted'), {
+    id: 'lead-1', sponsorId: 'sponsor-1', attendeeId: 'target-1',
+    consentState: 'granted', capturedAt: '2026-08-13T12:05:00Z',
+  });
+  assert.deepEqual(client.calls, [
+    ...activeContextCalls('event_id,attendee_id'), ...sponsorCalls(), ...leadUpsertCalls,
+  ]);
+});
+
+test('recordSponsorLead reads and returns the existing allowed row after a duplicate', async () => {
+  const existing = { ...insertedLead, consent_status: 'pending', captured_at: '2026-08-13T11:00:00Z' };
+  const client = fakeClient([
+    { data: { event_id: 'event-1', attendee_id: 'owner-a' }, error: null },
+    { data: sponsorRow, error: null },
+    { data: null, error: null }, { data: existing, error: null },
+  ]);
+  assert.deepEqual(await service(client).recordSponsorLead('target-1', 'granted'), {
+    id: 'lead-1', sponsorId: 'sponsor-1', attendeeId: 'target-1',
+    consentState: 'pending', capturedAt: '2026-08-13T11:00:00Z',
+  });
+  assert.deepEqual(client.calls, [
+    ...activeContextCalls('event_id,attendee_id'), ...sponsorCalls(), ...leadUpsertCalls,
+    ['from', 'sponsor_leads'], ['select', LEAD_COLUMNS],
+    ['eq', 'sponsor_id', 'sponsor-1'], ['eq', 'attendee_id', 'target-1'],
+    ['limit', 1], ['maybeSingle'],
+  ]);
+});
+
+test('all data reads use exact column lists without wildcard or authorization columns', async () => {
+  const selectLists = [EVENT_COLUMNS, AGENDA_COLUMNS, CONNECTION_COLUMNS, PROFILE_COLUMNS, SPONSOR_COLUMNS, LEAD_COLUMNS, 'attendee_id'];
+  for (const columns of selectLists) {
+    assert.doesNotMatch(columns, /(^|,)\*(,|$)|auth_user_id|created_by_attendee_id|owner_attendee_id/);
+  }
+});
+
+test('throws original database errors without replacing their identity', async () => {
   const original = Object.assign(new Error('denied'), { code: '42501' });
-  const data = createDataService(fakeClient([{ data: null, error: original }]));
+  const data = service(fakeClient([{ data: null, error: original }]));
   await assert.rejects(data.loadConnections(), (error) => error === original);
 });

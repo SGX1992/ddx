@@ -113,7 +113,7 @@ function normalizeConnection(row) {
   };
 }
 
-function normalizeSponsorContext(row, ownerAttendeeId) {
+function normalizeSponsorContext(row) {
   return {
     sponsor: {
       id: row.sponsor_id,
@@ -127,41 +127,62 @@ function normalizeSponsorContext(row, ownerAttendeeId) {
     member: {
       id: row.membership_id,
       role: row.membership_role,
-      attendeeId: ownerAttendeeId,
     },
     count: Number(row.lead_count ?? 0),
   };
 }
 
-export function createDataService(client) {
-  let ownerAttendeeId = null;
+export function createDataService(client, { now = () => new Date() } = {}) {
+  async function loadPreferredEventRow(columns) {
+    const active = unwrap(await client
+      .from('my_event_context')
+      .select(columns)
+      .eq('event_status', 'active')
+      .order('starts_at', { ascending: true })
+      .limit(1)
+      .maybeSingle());
+    if (active) return active;
+
+    return unwrap(await client
+      .from('my_event_context')
+      .select(columns)
+      .in('event_status', ['active', 'draft'])
+      .gte('starts_at', now().toISOString())
+      .order('starts_at', { ascending: true })
+      .limit(1)
+      .maybeSingle());
+  }
 
   async function loadEventContext() {
-    const row = unwrap(await client
-      .from('my_event_context')
-      .select(EVENT_CONTEXT_COLUMNS)
-      .single());
-    ownerAttendeeId = row.attendee_id;
-    return normalizeEventContext(row);
+    const row = await loadPreferredEventRow(EVENT_CONTEXT_COLUMNS);
+    return row ? normalizeEventContext(row) : null;
   }
 
   async function getOwnerAttendeeId() {
-    if (ownerAttendeeId) return ownerAttendeeId;
-    const row = unwrap(await client
-      .from('my_event_context')
-      .select('attendee_id')
-      .single());
-    ownerAttendeeId = row.attendee_id;
-    return ownerAttendeeId;
+    const row = await loadPreferredEventRow('attendee_id');
+    if (!row) {
+      throw Object.assign(new Error('Event context is unavailable'), {
+        code: 'SESSION_EXPIRED',
+      });
+    }
+    return row.attendee_id;
   }
 
-  async function loadSponsorContext() {
+  async function loadSponsorContextForEvent(eventId) {
     const row = unwrap(await client
       .from('my_sponsor_context')
       .select(SPONSOR_CONTEXT_COLUMNS)
+      .eq('event_id', eventId)
+      .order('sponsor_name', { ascending: true })
+      .limit(1)
       .maybeSingle());
     if (!row) return null;
-    return normalizeSponsorContext(row, await getOwnerAttendeeId());
+    return normalizeSponsorContext(row);
+  }
+
+  async function loadSponsorContext() {
+    const event = await loadPreferredEventRow('event_id');
+    return event ? loadSponsorContextForEvent(event.event_id) : null;
   }
 
   return {
@@ -225,20 +246,39 @@ export function createDataService(client) {
       if (!['pending', 'granted', 'declined'].includes(consentState)) {
         throw new TypeError('Unsupported sponsor lead consent state');
       }
-      const collectorAttendeeId = await getOwnerAttendeeId();
-      const context = await loadSponsorContext();
+      const identity = await loadPreferredEventRow('event_id,attendee_id');
+      if (!identity) {
+        throw Object.assign(new Error('Event context is unavailable'), {
+          code: 'SESSION_EXPIRED',
+        });
+      }
+      const collectorAttendeeId = identity.attendee_id;
+      const context = await loadSponsorContextForEvent(identity.event_id);
       if (!context) throw new Error('Sponsor membership is required');
 
-      const row = unwrap(await client
+      let row = unwrap(await client
         .from('sponsor_leads')
-        .insert({
+        .upsert({
           sponsor_id: context.sponsor.id,
           attendee_id: attendeeId,
           captured_by_member_attendee_id: collectorAttendeeId,
           consent_status: consentState,
+        }, {
+          onConflict: 'sponsor_id,attendee_id',
+          ignoreDuplicates: true,
         })
         .select(LEAD_COLUMNS)
-        .single());
+        .maybeSingle());
+      if (!row) {
+        row = unwrap(await client
+          .from('sponsor_leads')
+          .select(LEAD_COLUMNS)
+          .eq('sponsor_id', context.sponsor.id)
+          .eq('attendee_id', attendeeId)
+          .limit(1)
+          .maybeSingle());
+      }
+      if (!row) throw new Error('Unable to record sponsor lead');
       return {
         id: row.id,
         sponsorId: row.sponsor_id,

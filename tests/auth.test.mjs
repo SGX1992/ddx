@@ -8,7 +8,7 @@ test('creates one browser client with persistent, refreshing URL-aware auth', ()
   const client = {};
   const result = createSupabaseClient({
     supabaseUrl: 'https://wjoapjwxfxzoelnaubom.supabase.co',
-    publishableKey: 'sb_publishable_example',
+    publishableKey: 'sb_publishable_example_key',
   }, (...args) => {
     calls.push(args);
     return client;
@@ -17,7 +17,7 @@ test('creates one browser client with persistent, refreshing URL-aware auth', ()
   assert.equal(result, client);
   assert.deepEqual(calls, [[
     'https://wjoapjwxfxzoelnaubom.supabase.co',
-    'sb_publishable_example',
+    'sb_publishable_example_key',
     {
       auth: {
         persistSession: true,
@@ -33,6 +33,24 @@ test('rejects a server-side key before constructing a browser client', () => {
     supabaseUrl: 'https://wjoapjwxfxzoelnaubom.supabase.co',
     publishableKey: 'sb_secret_forbidden',
   }, () => assert.fail('client constructor must not run')), /publishable key/i);
+});
+
+test('rejects malformed browser URLs and implausible publishable keys before construction', () => {
+  const invalidConfigs = [
+    { supabaseUrl: 'not a URL', publishableKey: 'sb_publishable_example_key' },
+    { supabaseUrl: 'ftp://project.supabase.co', publishableKey: 'sb_publishable_example_key' },
+    { supabaseUrl: ' https://project.supabase.co ', publishableKey: 'sb_publishable_example_key' },
+    { supabaseUrl: 'https://project.supabase.co', publishableKey: 'sb_publishable_' },
+    { supabaseUrl: 'https://project.supabase.co', publishableKey: 'sb_publishable_   ' },
+    { supabaseUrl: 'https://project.supabase.co', publishableKey: 'service_role_forbidden' },
+    { supabaseUrl: 'https://project.supabase.co', publishableKey: 'sb_secret_forbidden' },
+  ];
+  for (const config of invalidConfigs) {
+    assert.throws(
+      () => createSupabaseClient(config, () => assert.fail('client constructor must not run')),
+      /configuration|URL|publishable key/i,
+    );
+  }
 });
 
 test('requests and verifies email OTPs with the exact Supabase auth contract', async () => {

@@ -1,5 +1,10 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import {
+  FunctionsFetchError,
+  FunctionsHttpError,
+  FunctionsRelayError,
+} from '@supabase/supabase-js';
 import { toUiError } from '../src/errors.js';
 
 const cases = [
@@ -16,6 +21,14 @@ const cases = [
   [new Error('unexpected secret token abc123'), 'UNKNOWN', false],
 ];
 
+const pinnedFunctionCases = [
+  [new FunctionsHttpError(new Response('private expired-session body', { status: 401 })), 'SESSION_EXPIRED', false],
+  [new FunctionsHttpError(new Response('private forbidden body', { status: 403 })), 'FORBIDDEN', false],
+  [new FunctionsHttpError(new Response('private server body', { status: 503 })), 'NETWORK', true],
+  [new FunctionsRelayError({ status: 502, privateRequestId: 'do-not-render' }), 'NETWORK', true],
+  [new FunctionsFetchError(new TypeError('private network target')), 'NETWORK', true],
+];
+
 test('maps operational failures to stable safe UI errors', () => {
   for (const [input, code, retryable] of cases) {
     const result = toUiError(input);
@@ -26,6 +39,15 @@ test('maps operational failures to stable safe UI errors', () => {
     assert.ok(result.title.length > 0 && result.message.length > 0);
     assert.doesNotMatch(`${result.title} ${result.message}`, /998877|private\.invalid|secret|abc123/i);
     assert.deepEqual(Object.keys(result).sort(), ['code', 'message', 'retryable', 'title']);
+  }
+});
+
+test('maps pinned Supabase Function error context without reading private response bodies', () => {
+  for (const [input, code, retryable] of pinnedFunctionCases) {
+    const result = toUiError(input);
+    assert.equal(result.code, code);
+    assert.equal(result.retryable, retryable);
+    assert.doesNotMatch(`${result.title} ${result.message}`, /private|requestid|network target/i);
   }
 });
 
