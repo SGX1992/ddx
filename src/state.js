@@ -18,63 +18,22 @@ const HASH_SAFE_SCREENS = new Set([
 ]);
 const CAMERA_DECISIONS = new Set(['prompt', 'granted', 'denied']);
 const SYNC_STATES = new Set(['idle', 'loading', 'synced', 'pending', 'error']);
+const EVENT_STATUSES = new Set(['draft', 'active', 'completed', 'cancelled']);
+const AGENDA_STATUSES = new Set(['upcoming', 'live', 'past']);
+const CONNECTION_STATUSES = new Set(['synced', 'pending', 'error']);
+const SPONSOR_ROLES = new Set(['collector', 'manager']);
+const ERROR_CODES = new Set([
+  'CONFIG_MISSING', 'OTP_INVALID', 'OTP_EXPIRED', 'SESSION_EXPIRED', 'NETWORK',
+  'CAMERA_DENIED', 'FORBIDDEN', 'UNKNOWN', 'INVALID_QR', 'INVALID_QR_RESPONSE',
+  'duplicate', 'invalid', 'self',
+]);
 const MAX_STATE_LIST_ITEMS = 2_000;
 const MAX_NESTED_LIST_ITEMS = 100;
-
-const SENSITIVE_STRING_PATTERNS = [
-  /[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}/i,
-  /https?:\/\/(?:[^/\s]+\.)?linkedin\.com(?:\/|\b)/i,
-  /ddx:\/\/connect\/v1\/\S+/i,
-  /\bsb_(?:secret|publishable)_[a-z0-9_-]+/i,
-  /[a-z0-9_-]{8,}\.[a-z0-9_-]{8,}\.[a-z0-9_-]{8,}/i,
-  /\b(?:access[_ -]?token|refresh[_ -]?token|qr[_ -]?token|token|api[_ -]?key|secret[_ -]?key|publishable[_ -]?key)\s*[:=]\s*\S+/i,
-  /\b(?:access[_ -]?token|refresh[_ -]?token|qr[_ -]?token|api[_ -]?key|secret[_ -]?key|publishable[_ -]?key|ddx[_ -]?token)\b\s+\S+/i,
-];
-const CONTACT_STRING_PATTERNS = [
-  /(?:\+\s*\d|\(\s*\d{2,4}\s*\))[\d\s().-]{6,}\d/,
-  /\b\d{3}[-.\s]\d{3}[-.\s]\d{4}\b/,
-  /\b\d{3}[-.\s]\d{4}\b/,
-  /\b\d{10,15}\b/,
-];
-const SENSITIVE_URL_PARAMETER_NAMES = new Set([
-  'accesstoken', 'refreshtoken', 'qrtoken', 'token', 'code', 'verificationcode',
-  'key', 'apikey', 'publishablekey', 'email', 'phone', 'otp', 'secret',
-  'session', 'password', 'credential', 'authorization', 'jwt',
-]);
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const RFC3339 = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.(\d{1,9}))?(Z|([+-])(\d{2}):(\d{2}))$/;
-const ERROR_CODE_NUMBER = /\b(?:otp|one[- ]?time(?: password| code)?|verification code|code)\b[^\d]{0,12}\d{4,8}\b/i;
-const NUMBER_ERROR_CODE = /\b\d{4,8}\b[^\d]{0,12}\b(?:otp|one[- ]?time(?: password| code)?|verification code|code)\b/i;
 
 function fail(label, detail) {
   throw new TypeError(`${label} violates the application state schema: ${detail}`);
-}
-
-function inspectString(value, label, {
-  allowHttp = false,
-  contactText = false,
-  errorText = false,
-  required = false,
-} = {}) {
-  if (typeof value !== 'string') fail(label, 'expected a string');
-  const inspected = value.trim();
-  if (required && inspected.length === 0) fail(label, 'must not be blank');
-  if (SENSITIVE_STRING_PATTERNS.some((pattern) => pattern.test(inspected))) {
-    fail(label, 'sensitive string values are not allowed');
-  }
-  if (contactText && CONTACT_STRING_PATTERNS.some((pattern) => pattern.test(inspected))) {
-    fail(label, 'phone-like string values are not allowed');
-  }
-  if (errorText && (ERROR_CODE_NUMBER.test(inspected) || NUMBER_ERROR_CODE.test(inspected))) {
-    fail(label, 'OTP and code-number phrases are not allowed');
-  }
-  if (!allowHttp && /https?:\/\/\S+/i.test(inspected)) {
-    fail(label, 'HTTP contact URLs are not allowed');
-  }
-  return value;
-}
-
-function stringValue(options) {
-  return (value, label) => inspectString(value, label, options);
 }
 
 function nullable(validator) {
@@ -100,17 +59,22 @@ function countValue(value, label) {
 
 function enumValue(values, name) {
   return (value, label) => {
-    if (!values.has(value)) fail(label, `expected a known ${name}`);
-    return value;
+    if (typeof value !== 'string') fail(label, `expected a known ${name}`);
+    const canonical = value.trim();
+    if (!values.has(canonical)) fail(label, `expected a known ${name}`);
+    return canonical;
   };
 }
 
-const safeString = stringValue({ contactText: true });
-const meaningfulString = stringValue({ contactText: true, required: true });
-const identifierString = stringValue({ required: true });
-const errorText = stringValue({ contactText: true, errorText: true, required: true });
+function uuidValue(value, label) {
+  if (typeof value !== 'string') fail(label, 'expected a canonical UUID');
+  const canonical = value.trim().toLowerCase();
+  if (!UUID.test(canonical)) fail(label, 'expected a canonical UUID');
+  return canonical;
+}
+
 const timestampString = (value, label) => {
-  inspectString(value, label, { required: true });
+  if (typeof value !== 'string') fail(label, 'expected an RFC3339 timestamp');
   const inspected = value.trim();
   const match = inspected.match(RFC3339);
   if (!match || !Number.isFinite(Date.parse(inspected))) {
@@ -130,64 +94,8 @@ const timestampString = (value, label) => {
     || hour > 23 || minute > 59 || second > 59 || offsetHour > 23 || offsetMinute > 59) {
     fail(label, 'expected a real RFC3339 calendar timestamp');
   }
-  return value;
+  return new Date(inspected).toISOString();
 };
-const safeImageUrl = nullable((value, label) => {
-  inspectString(value, label, { allowHttp: true, required: true });
-  let parsed;
-  try {
-    parsed = new URL(value.trim());
-  } catch {
-    fail(label, 'expected an HTTP(S) image URL or null');
-  }
-  if (!['http:', 'https:'].includes(parsed.protocol) || parsed.username || parsed.password) {
-    fail(label, 'expected a credential-free HTTP(S) image URL');
-  }
-  if (parsed.hostname === 'linkedin.com' || parsed.hostname.endsWith('.linkedin.com')) {
-    fail(label, 'LinkedIn/contact URLs are not allowed');
-  }
-  if (/\/(?:contact|contacts)(?:\/|$)/i.test(parsed.pathname)) {
-    fail(label, 'contact URLs are not allowed');
-  }
-  for (const [key, parameterValue] of parsed.searchParams) {
-    if (isSensitiveUrlParameter(key)
-      || [...SENSITIVE_STRING_PATTERNS, ...CONTACT_STRING_PATTERNS]
-        .some((pattern) => pattern.test(parameterValue.trim()))) {
-      fail(label, 'sensitive URL parameters are not allowed');
-    }
-  }
-  let decodedHash = parsed.hash;
-  try {
-    decodedHash = decodeURIComponent(parsed.hash);
-  } catch {
-    // The raw hash is still inspected when percent-decoding is malformed.
-  }
-  if (hasSensitiveUrlFragment(decodedHash)) {
-    fail(label, 'sensitive URL fragments are not allowed');
-  }
-  return value;
-});
-const nullableMeaningfulString = nullable(meaningfulString);
-const nullableTimestamp = nullable(timestampString);
-
-function queuedAtValue(value, label) {
-  if (typeof value !== 'number' || !Number.isFinite(value) || value < 0) {
-    fail(label, 'expected a finite non-negative Task 5 queue timestamp');
-  }
-  return value;
-}
-
-function isSensitiveUrlParameter(name) {
-  return SENSITIVE_URL_PARAMETER_NAMES.has(name.replace(/[^a-z0-9]/gi, '').toLowerCase());
-}
-
-function hasSensitiveUrlFragment(hash) {
-  const fragment = hash.replace(/^#/, '');
-  return fragment.split(/[?&]/).some((component) => {
-    const rawName = component.split(/[=:]/, 1)[0].split('/').at(-1);
-    return rawName ? isSensitiveUrlParameter(rawName) : false;
-  });
-}
 
 function ownDataDescriptors(value, label, expectedPrototype) {
   if (!value || typeof value !== 'object' || Object.getPrototypeOf(value) !== expectedPrototype) {
@@ -269,87 +177,72 @@ function arrayOf(itemSchema, maximum = MAX_NESTED_LIST_ITEMS) {
 
 const sessionSchema = nullable(recordSchema({
   authenticated: trueValue,
-  userId: identifierString,
+  userId: uuidValue,
 }, ['authenticated', 'userId']));
 
-const attendeeSchema = recordSchema({
-  id: identifierString,
-  displayName: meaningfulString,
-  jobTitle: nullableMeaningfulString,
-  company: nullableMeaningfulString,
-  avatarUrl: safeImageUrl,
-  conversationPrompt: nullableMeaningfulString,
-}, ['id', 'displayName']);
+const currentUserSchema = recordSchema({
+  id: uuidValue,
+  profileComplete: booleanValue,
+}, ['id', 'profileComplete']);
 
 const eventSchema = recordSchema({
-  id: identifierString,
-  slug: identifierString,
-  name: meaningfulString,
+  id: uuidValue,
+  status: enumValue(EVENT_STATUSES, 'event status'),
   startsAt: timestampString,
   endsAt: timestampString,
-  timezone: meaningfulString,
-  venue: nullableMeaningfulString,
-  city: nullableMeaningfulString,
-  status: identifierString,
-}, ['id', 'name']);
+}, ['id', 'status', 'startsAt', 'endsAt']);
 
 const agendaItemSchema = recordSchema({
-  id: identifierString,
-  eventId: identifierString,
-  title: meaningfulString,
-  description: nullableMeaningfulString,
+  id: uuidValue,
+  eventId: uuidValue,
   startsAt: timestampString,
   endsAt: timestampString,
-  location: nullableMeaningfulString,
-  track: nullableMeaningfulString,
-  speakerNames: arrayOf(meaningfulString),
-}, ['id', 'eventId', 'title']);
+  status: enumValue(AGENDA_STATUSES, 'agenda status'),
+  saved: booleanValue,
+}, ['id', 'eventId', 'startsAt', 'endsAt', 'status', 'saved']);
 
 const connectionSchema = recordSchema({
-  connectionId: identifierString,
-  eventId: identifierString,
+  connectionId: uuidValue,
+  eventId: uuidValue,
   connectedAt: timestampString,
-  attendeeId: identifierString,
-  displayName: meaningfulString,
-  jobTitle: nullableMeaningfulString,
-  company: nullableMeaningfulString,
-  avatarUrl: safeImageUrl,
-  conversationPrompt: nullableMeaningfulString,
-  noteId: nullable(identifierString),
-  note: safeString,
-  tags: arrayOf(meaningfulString),
-  noteUpdatedAt: nullableTimestamp,
-}, ['connectionId', 'eventId', 'attendeeId', 'displayName']);
+  attendeeId: uuidValue,
+  status: enumValue(CONNECTION_STATUSES, 'connection status'),
+  hasNote: booleanValue,
+}, ['connectionId', 'eventId', 'connectedAt', 'attendeeId', 'status', 'hasNote']);
+
+const selectedPersonSchema = recordSchema({
+  connectionId: uuidValue,
+  eventId: uuidValue,
+  attendeeId: uuidValue,
+}, ['connectionId', 'eventId', 'attendeeId']);
 
 const pendingScanSchema = nullable(recordSchema({
   queued: trueValue,
-  eventId: identifierString,
-  queuedAt: queuedAtValue,
+  eventId: uuidValue,
+  queuedAt: countValue,
 }, ['queued', 'eventId', 'queuedAt']));
 
 const sponsorContextSchema = nullable(recordSchema({
-  sponsorId: identifierString,
-  eventId: identifierString,
-  name: meaningfulString,
-  memberRole: meaningfulString,
+  sponsorId: uuidValue,
+  eventId: uuidValue,
+  memberId: uuidValue,
+  memberRole: enumValue(SPONSOR_ROLES, 'sponsor member role'),
   count: countValue,
-}, ['sponsorId', 'eventId', 'name', 'memberRole', 'count']));
+}, ['sponsorId', 'eventId', 'memberId', 'memberRole', 'count']));
 
 const errorSchema = nullable(recordSchema({
-  code: identifierString,
-  title: errorText,
-  message: errorText,
+  code: enumValue(ERROR_CODES, 'error code'),
   retryable: booleanValue,
-}, ['code']));
+}, ['code', 'retryable']));
 
 const STATE_SCHEMA = Object.freeze({
   screen: enumValue(SCREEN_SET, 'screen'),
   session: sessionSchema,
-  currentUser: nullable(attendeeSchema),
+  currentUser: nullable(currentUserSchema),
   event: nullable(eventSchema),
   agenda: arrayOf(agendaItemSchema, MAX_STATE_LIST_ITEMS),
   connections: arrayOf(connectionSchema, MAX_STATE_LIST_ITEMS),
-  selectedPerson: nullable(connectionSchema),
+  selectedPerson: nullable(selectedPersonSchema),
   cameraDecision: enumValue(CAMERA_DECISIONS, 'camera decision'),
   pendingScan: pendingScanSchema,
   syncState: enumValue(SYNC_STATES, 'sync state'),
