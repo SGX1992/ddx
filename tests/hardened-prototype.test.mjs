@@ -401,10 +401,11 @@ test('hardens mobile layout and accessibility', () => {
   assert.match(html, /hashchange/);
 });
 
-test('uses local fixtures without production integration', () => {
+test('uses local fixtures with a public module entry', () => {
   const html = readPrototype();
   for (const name of ['Gauravi Linjara', 'Maya Chen', 'Jordan Reyes', 'Amara Okafor']) {
     assert.match(html, new RegExp(name));
   }
-  assert.doesNotMatch(html, /createClient\(|supabase\.co|service_role/i);
+  assert.match(html, /\/src\/app\.js/);
+  assert.doesNotMatch(html, /service_role|sb_secret_/i);
 });
