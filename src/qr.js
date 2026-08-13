@@ -4,6 +4,202 @@ import QRCode from 'qrcode';
 const DDX_QR_PATTERN = /^ddx:\/\/connect\/v1\/([A-Za-z0-9_-]{32,128})$/;
 const STORAGE_KEY = 'ddx.pendingScans.v1';
 const TERMINAL_STATUSES = new Set(['connected', 'duplicate', 'self', 'invalid']);
+const TERMINAL_SCAN = Object.freeze({ code: 'DDX_SCANNER_TERMINATED' });
+const scannerClassBoundaries = new WeakMap();
+
+function eraseCanvas(canvas) {
+  if (!canvas) return;
+  let width = 0;
+  let height = 0;
+  try {
+    width = Number.isFinite(canvas.width) ? canvas.width : 0;
+    height = Number.isFinite(canvas.height) ? canvas.height : 0;
+  } catch {
+    // Zeroing below can still discard an inaccessible backing store.
+  }
+  try { canvas.getContext?.('2d')?.clearRect?.(0, 0, width, height); } catch {}
+  try { canvas.width = 0; } catch {}
+  try { canvas.height = 0; } catch {}
+}
+
+function closeQrEngine(engine, state) {
+  if (!engine || state.closedEngines.has(engine)) return;
+  state.closedEngines.add(engine);
+  try {
+    if (typeof engine.terminate === 'function') engine.terminate();
+    else if (typeof engine.close === 'function') engine.close();
+    else if (typeof engine.postMessage === 'function') engine.postMessage({ type: 'close' });
+  } catch {
+    // The scanner is already inert; engine disposal remains best effort.
+  }
+}
+
+function observeQrEngine(enginePromise, state) {
+  if (!enginePromise || state.observedEngines.has(enginePromise)) return;
+  state.observedEngines.add(enginePromise);
+  try {
+    void Promise.resolve(enginePromise).then(
+      (engine) => {
+        if (engine) state.resolvedEngines.add(engine);
+        if (state.terminal) closeQrEngine(engine, state);
+      },
+      () => {},
+    );
+  } catch {
+    // A hostile thenable cannot block or reject terminal cleanup.
+  }
+}
+
+function terminalScanRejection() {
+  const rejection = Promise.reject(TERMINAL_SCAN);
+  rejection.catch(() => {});
+  return rejection;
+}
+
+function registerScannerBoundary(Scanner, video, sharedState) {
+  const state = sharedState ?? {
+    terminal: false,
+    canvases: new Set(),
+    scans: new Set(),
+    observedEngines: new Set(),
+    resolvedEngines: new Set(),
+    closedEngines: new Set(),
+    retireCallbacks: new Set(),
+  };
+  if (!Scanner || (typeof Scanner !== 'function' && typeof Scanner !== 'object')) {
+    return { state, unregister() {} };
+  }
+
+  let boundary = scannerClassBoundaries.get(Scanner);
+  if (!boundary || Scanner.scanImage !== boundary.wrapper) {
+    const originalScanImage = Scanner.scanImage;
+    if (typeof originalScanImage !== 'function') return { state, unregister() {} };
+    boundary = { videos: new WeakMap(), wrapper: null };
+    boundary.wrapper = function guardedScanImage(source, ...args) {
+      const options = args[0];
+      const usesOptions = options && typeof options === 'object' && (
+        'scanRegion' in options || 'qrEngine' in options || 'canvas' in options
+        || 'disallowCanvasResizing' in options || 'alsoTryWithoutScanRegion' in options
+        || 'returnDetailedScanResult' in options
+      );
+      const canvas = usesOptions ? options.canvas : args[2];
+      const enginePromise = usesOptions ? options.qrEngine : args[1];
+      const videoRecord = boundary.videos.get(source);
+      if (!videoRecord) return originalScanImage.call(this, source, ...args);
+      if (
+        (canvas && videoRecord.retiredCanvases.has(canvas))
+        || (!canvas && videoRecord.rejectCanvasless)
+      ) return terminalScanRejection();
+      const videoState = videoRecord.activeState;
+      if (!videoState) return originalScanImage.call(this, source, ...args);
+      if (videoState.terminal) return terminalScanRejection();
+
+      if (canvas) videoState.canvases.add(canvas);
+      observeQrEngine(enginePromise, videoState);
+
+      let scanPromise;
+      try {
+        scanPromise = Promise.resolve(originalScanImage.call(this, source, ...args));
+      } catch (error) {
+        if (videoState.terminal) eraseCanvas(canvas);
+        throw error;
+      }
+      const scan = { canvas, enginePromise, promise: scanPromise };
+      videoState.scans.add(scan);
+      const settle = () => {
+        videoState.scans.delete(scan);
+        if (!videoState.terminal) return;
+        eraseCanvas(canvas);
+        observeQrEngine(enginePromise, videoState);
+      };
+      scanPromise.then(settle, settle);
+      return scanPromise;
+    };
+    try {
+      Scanner.scanImage = boundary.wrapper;
+      scannerClassBoundaries.set(Scanner, boundary);
+    } catch {
+      return { state, unregister() {} };
+    }
+  }
+  let videoRecord = boundary.videos.get(video);
+  if (!videoRecord) {
+    videoRecord = { activeState: null, rejectCanvasless: false, retiredCanvases: new WeakSet() };
+    boundary.videos.set(video, videoRecord);
+  }
+  videoRecord.activeState = state;
+  const retire = () => {
+    for (const canvas of state.canvases) {
+      if (canvas && (typeof canvas === 'object' || typeof canvas === 'function')) {
+        videoRecord.retiredCanvases.add(canvas);
+      }
+    }
+    videoRecord.rejectCanvasless = true;
+    if (videoRecord.activeState === state) videoRecord.activeState = null;
+  };
+  state.retireCallbacks.add(retire);
+  return {
+    state,
+    unregister() {
+      state.retireCallbacks.delete(retire);
+      if (videoRecord.activeState === state) videoRecord.activeState = null;
+    },
+  };
+}
+
+function terminateScannerBoundary(state) {
+  state.terminal = true;
+  for (const retire of state.retireCallbacks) retire();
+  for (const canvas of state.canvases) eraseCanvas(canvas);
+  for (const engine of state.resolvedEngines) closeQrEngine(engine, state);
+  for (const scan of state.scans) {
+    eraseCanvas(scan.canvas);
+    observeQrEngine(scan.enginePromise, state);
+  }
+}
+
+function constructWithListenerRollback(targets, construct) {
+  const registrations = [];
+  const restorers = [];
+  for (const target of targets) {
+    if (!target || typeof target.addEventListener !== 'function') continue;
+    const hadOwnAdd = Object.prototype.hasOwnProperty.call(target, 'addEventListener');
+    const originalAdd = target.addEventListener;
+    try {
+      target.addEventListener = function trackedAddEventListener(type, listener, options) {
+        const result = originalAdd.call(this, type, listener, options);
+        registrations.push({ target: this, type, listener, options });
+        return result;
+      };
+      restorers.push(() => {
+        try {
+          if (hadOwnAdd) target.addEventListener = originalAdd;
+          else delete target.addEventListener;
+        } catch {}
+      });
+    } catch {
+      // Listener tracking is best effort for non-writable host objects.
+    }
+  }
+
+  try {
+    const value = construct();
+    for (const restore of restorers.reverse()) restore();
+    return value;
+  } catch (error) {
+    for (const restore of restorers.reverse()) restore();
+    for (const registration of registrations.reverse()) {
+      try {
+        registration.target.removeEventListener?.(
+          registration.type,
+          registration.listener,
+          registration.options,
+        );
+      } catch {}
+    }
+    throw error;
+  }
+}
 
 export function parseDdxQr(payload) {
   if (typeof payload !== 'string') return null;
@@ -24,6 +220,8 @@ export function createQrScanner(video, onPayload, onError, Scanner = QrScanner) 
   let destroyed = false;
   let scanner;
   let cleanupPromise;
+  let scannerBoundaryState;
+  let scannerBoundaryRegistrations = [];
 
   const hadOwnRequestFrame = Object.prototype.hasOwnProperty.call(video, 'requestVideoFrameCallback');
   const hadOwnCancelFrame = Object.prototype.hasOwnProperty.call(video, 'cancelVideoFrameCallback');
@@ -86,23 +284,7 @@ export function createQrScanner(video, onPayload, onError, Scanner = QrScanner) 
       canvas = null;
     }
 
-    if (canvas) {
-      let width = 0;
-      let height = 0;
-      try {
-        width = Number.isFinite(canvas.width) ? canvas.width : 0;
-        height = Number.isFinite(canvas.height) ? canvas.height : 0;
-      } catch {
-        // Continue with backing-store disposal even if dimensions are inaccessible.
-      }
-      try {
-        canvas.getContext?.('2d')?.clearRect?.(0, 0, width, height);
-      } catch {
-        // Pixel erasure is best effort; zeroing below can still discard the store.
-      }
-      try { canvas.width = 0; } catch {}
-      try { canvas.height = 0; } catch {}
-    }
+    eraseCanvas(canvas);
 
     for (const property of ['$canvas', '_onDecode', '_legacyOnDecode', '_onDecodeError']) {
       try { packageScanner[property] = null; } catch {}
@@ -117,27 +299,7 @@ export function createQrScanner(video, onPayload, onError, Scanner = QrScanner) 
     }
   }
 
-  function containedEnginePromise(enginePromise) {
-    try {
-      return Promise.resolve(enginePromise).then((engine) => engine, () => null);
-    } catch {
-      return Promise.resolve(null);
-    }
-  }
-
-  function closeEngine(engine, closedEngines) {
-    if (!engine || closedEngines.has(engine)) return;
-    closedEngines.add(engine);
-    try {
-      if (typeof engine.terminate === 'function') engine.terminate();
-      else if (typeof engine.close === 'function') engine.close();
-      else if (typeof engine.postMessage === 'function') engine.postMessage({ type: 'close' });
-    } catch {
-      // Engine closure is best effort after the package has been made inactive.
-    }
-  }
-
-  function installLateEngineTrap(packageScanner, closeEnginePromise) {
+  function installLateEngineTrap(packageScanner, state) {
     let descriptor;
     try { descriptor = Object.getOwnPropertyDescriptor(packageScanner, '_qrEnginePromise'); } catch {}
     try {
@@ -145,11 +307,26 @@ export function createQrScanner(video, onPayload, onError, Scanner = QrScanner) 
         configurable: true,
         enumerable: descriptor?.enumerable ?? true,
         get() { return null; },
-        set(enginePromise) { closeEnginePromise(enginePromise); },
+        set(enginePromise) { observeQrEngine(enginePromise, state); },
       });
     } catch {
       try { packageScanner._qrEnginePromise = null; } catch {}
     }
+  }
+
+  function detachPackageLifecycle(packageScanner) {
+    if (!packageScanner) return;
+    try { packageScanner.$video?.removeEventListener?.('loadedmetadata', packageScanner._onLoadedMetaData); } catch {}
+    try { packageScanner.$video?.removeEventListener?.('play', packageScanner._onPlay); } catch {}
+    try { globalThis.document?.removeEventListener?.('visibilitychange', packageScanner._onVisibilityChange); } catch {}
+    try { globalThis.window?.removeEventListener?.('resize', packageScanner._updateOverlay); } catch {}
+    try { clearTimeout(packageScanner._codeOutlineHighlightRemovalTimeout); } catch {}
+    try { packageScanner.$overlay?.remove?.(); } catch {}
+    try { packageScanner.$codeOutlineHighlight?.remove?.(); } catch {}
+    try { packageScanner._active = false; } catch {}
+    try { packageScanner._paused = true; } catch {}
+    try { packageScanner._destroyed = true; } catch {}
+    try { packageScanner._flashOn = false; } catch {}
   }
 
   function stopCurrentVideoTracks() {
@@ -185,111 +362,85 @@ export function createQrScanner(video, onPayload, onError, Scanner = QrScanner) 
 
   function releaseAsync() {
     if (cleanupPromise) return cleanupPromise;
+    cleanupPromise = Promise.resolve();
     destroyed = true;
+    if (scannerBoundaryState) terminateScannerBoundary(scannerBoundaryState);
     cancelPendingFrames();
     const packageScanner = scanner;
+    scanner = null;
     const originalEnginePromise = readPackageEngine(packageScanner);
-    const containedOriginalEngine = containedEnginePromise(originalEnginePromise);
-
-    cleanupPromise = (async () => {
-      const closedEngines = new Set();
-      const canvasCandidates = new Set();
-      if (packageScanner?.$canvas) canvasCandidates.add(packageScanner.$canvas);
-      const allTracksStopped = stopCurrentVideoTracks();
-
-      if (packageScanner) {
-        if (allTracksStopped) {
-          try { await packageScanner.pause?.(true); } catch {}
-        } else {
-          try { video.pause?.(); } catch {}
-          try { packageScanner._paused = true; } catch {}
-        }
-        try { packageScanner._active = false; } catch {}
-      }
-
-      await new Promise((resolve) => setTimeout(resolve, 0));
-      cancelPendingFrames();
-      if (packageScanner?.$canvas) canvasCandidates.add(packageScanner.$canvas);
-
-      const originalEngine = await containedOriginalEngine;
-      const continuationEnginePromise = readPackageEngine(packageScanner);
-      const continuationEngine = continuationEnginePromise === originalEnginePromise
-        ? originalEngine
-        : await containedEnginePromise(continuationEnginePromise);
-
-      if (packageScanner) {
-        try { packageScanner._qrEnginePromise = Promise.resolve(null); } catch {}
-        try { packageScanner._active = false; } catch {}
-        try {
-          packageScanner.destroy?.();
-        } catch {
-          // Manual pause, listener/callback detachment, and engine closure continue below.
-        }
-        await Promise.resolve();
-      }
-
-      closeEngine(originalEngine, closedEngines);
-      closeEngine(continuationEngine, closedEngines);
-
-      const lateEnginePromises = new Set();
-      const closeEnginePromise = (enginePromise) => {
-        if (!enginePromise || lateEnginePromises.has(enginePromise)) return;
-        lateEnginePromises.add(enginePromise);
-        void containedEnginePromise(enginePromise).then((engine) => closeEngine(engine, closedEngines));
-      };
-      closeEnginePromise(readPackageEngine(packageScanner));
-      if (packageScanner) installLateEngineTrap(packageScanner, closeEnginePromise);
-
-      for (const canvas of canvasCandidates) {
-        discardPackageFrame({ $canvas: canvas });
-      }
-      try { packageScanner.$canvas = null; } catch {}
-      discardPackageFrame(packageScanner);
-      restoreVideoFrameApi();
-      scanner = null;
-    })().catch(() => {
-      restoreVideoFrameApi();
-      scanner = null;
-    });
-
+    if (scannerBoundaryState) {
+      try {
+        if (packageScanner?.$canvas) scannerBoundaryState.canvases.add(packageScanner.$canvas);
+      } catch {}
+      observeQrEngine(originalEnginePromise, scannerBoundaryState);
+      terminateScannerBoundary(scannerBoundaryState);
+    }
+    stopCurrentVideoTracks();
+    try { video.pause?.(); } catch {}
+    detachPackageLifecycle(packageScanner);
+    if (packageScanner && scannerBoundaryState) installLateEngineTrap(packageScanner, scannerBoundaryState);
+    discardPackageFrame(packageScanner);
+    restoreVideoFrameApi();
     return cleanupPromise;
   }
 
   function finishWithError(error) {
     if (terminal || destroyed) return cleanupPromise;
     terminal = true;
-    const notification = releaseAsync().then(() => onError(error));
+    const notification = releaseAsync().then(() => {
+      try { onError(error); } catch {}
+    });
     notification.catch(() => {});
     return notification;
   }
 
-  scanner = new Scanner(video, (result) => {
-    if (destroyed || terminal) return;
-    const payload = typeof result === 'string' ? result : result?.data;
-    result = null;
-    if (!parseDdxQr(payload)) {
-      finishWithError({ code: 'INVALID_QR' });
-      return;
-    }
-    terminal = true;
-    const notification = releaseAsync().then(() => onPayload(payload));
-    notification.catch(() => {});
-  }, {
-    onDecodeError(error) {
-      if (error === Scanner.NO_QR_CODE_FOUND || error === QrScanner.NO_QR_CODE_FOUND) return;
-      finishWithError(error);
-    },
-    preferredCamera: 'environment',
-    returnDetailedScanResult: true,
-    highlightScanRegion: false,
-    highlightCodeOutline: false,
-  });
+  const scannerClasses = [Scanner];
+  if (Scanner !== QrScanner && Scanner?.prototype instanceof QrScanner) scannerClasses.push(QrScanner);
+  for (const ScannerClass of scannerClasses) {
+    const registration = registerScannerBoundary(ScannerClass, video, scannerBoundaryState);
+    scannerBoundaryState = registration.state;
+    scannerBoundaryRegistrations.push(registration);
+  }
+  try {
+    scanner = constructWithListenerRollback(
+      [video, globalThis.document, globalThis.window],
+      () => new Scanner(video, (result) => {
+        if (destroyed || terminal) return;
+        const payload = typeof result === 'string' ? result : result?.data;
+        result = null;
+        if (!parseDdxQr(payload)) {
+          finishWithError({ code: 'INVALID_QR' });
+          return;
+        }
+        terminal = true;
+        const notification = releaseAsync().then(() => {
+          try { onPayload(payload); } catch {}
+        });
+        notification.catch(() => {});
+      }, {
+        onDecodeError(error) {
+          if (error === TERMINAL_SCAN || error === Scanner.NO_QR_CODE_FOUND || error === QrScanner.NO_QR_CODE_FOUND) return;
+          finishWithError(error);
+        },
+        preferredCamera: 'environment',
+        returnDetailedScanResult: true,
+        highlightScanRegion: false,
+        highlightCodeOutline: false,
+      }),
+    );
+  } catch (error) {
+    for (const registration of scannerBoundaryRegistrations) registration.unregister();
+    scannerBoundaryRegistrations = [];
+    restoreVideoFrameApi();
+    throw error;
+  }
 
   return {
     async start() {
       if (destroyed || terminal) return;
       try {
-        await scanner.start();
+        await scanner?.start();
       } catch (error) {
         if (error?.name === 'NotAllowedError') await finishWithError({ code: 'CAMERA_DENIED' });
         else await finishWithError(error);

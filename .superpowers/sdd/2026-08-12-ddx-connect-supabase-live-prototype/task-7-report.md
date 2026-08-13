@@ -211,3 +211,64 @@ After the bounded observer initially passed 78/78, a stricter in-flight RED dela
 - Browser-source secret/service-role scan over `design/` and `src/`: no matches.
 - Independent full-stylesheet scanner media scan: exactly one video, 22 relevant CSS rules, and zero forbidden media hits.
 - Shared untracked `node_modules/` remained untouched and is not staged.
+
+## Fix round 4/5: guarded package boundary and non-blocking terminal cleanup
+
+This current-state section supersedes the cleanup sequencing described in the earlier fix rounds. Direct probes against installed `qr-scanner` 1.4.2 showed two remaining races: a scheduled `_scanFrame()` that had already entered its scan-rate delay could reach the static `scanImage()` after terminal teardown, and awaiting an unresolved engine promise could indefinitely postpone frame erasure and consumer notification.
+
+### Adapter/package boundary redesign
+
+The scanner adapter now installs a module-level, once-per-scanner-class wrapper around static `scanImage()`. Each source video is registered in a weak boundary record. The wrapper checks terminal state immediately before delegating to the pinned package, which is the last safe point before the package can allocate/draw a canvas or use an engine.
+
+- Queued video-frame callbacks are still ID-tracked, canceled, and generation-guarded.
+- A frame already inside the pinned scan-rate delay reaches the guarded static boundary and receives a private, internally contained terminal sentinel before the original `scanImage()` runs.
+- Delegated calls record their supplied canvas and engine promise. Terminal cleanup zeros those canvases immediately and again when the scan settles; resolved, pending, replacement, and later assigned engines are observed and closed without awaiting them.
+- Retired package canvases remain tombstoned per video. Reusing the same video for a new scanner permits the new canvas while permanently rejecting late calls carrying a retired canvas or no canvas.
+- Terminal release stores its single cleanup promise and marks the static boundary terminal synchronously, cancels callbacks, severs the adapter scanner reference, performs the bounded two-attempt track stop, pauses the video, and manually detaches the pinned package's video/document/window listeners and callback fields.
+- The adapter does not call pinned `destroy()` or `pause()` during terminal cleanup. This avoids their ignored asynchronous rejection paths for rejected engines and persistently throwing tracks while still setting the package destroyed/inactive/paused flags and closing all observable resources.
+- Canvas erasure, frame-API restoration, scanner-reference severing, and consumer notification never await engine settlement. A never-settling engine therefore cannot retain a package frame or block terminal UI state.
+- Constructor execution temporarily tracks listener registrations. If pinned engine creation throws synchronously after the constructor registers listeners, those registrations, video frame methods, and boundary registration are rolled back before the original constructor error is rethrown.
+- Payload and error consumers are invoked from internally caught notification promises. A throwing consumer cannot reject `start()` or produce an unhandled rejection even when `start()` itself is fire-and-forget.
+
+When a media track throws on both immediate stop attempts, browser-level physical shutdown still cannot be guaranteed. The stream remains attached for observability, the video is paused, the package is inactive, and package asynchronous cleanup is deliberately not entered. The actual pinned delayed-rejection probe remains clean.
+
+### Actual pinned regression coverage
+
+Controlled probes subclass the installed package while preserving its real constructor, `_onPlay()`, `_scanFrame()`, and teardown-sensitive fields. Coverage now proves:
+
+- queued frame cancellation before entry;
+- an already-entered delayed frame cannot reach original static scanning;
+- an already-delegated scan has its package canvas cleared synchronously and again at settlement, and its worker closes once;
+- a never-settling pinned engine does not delay canvas clearing, callback detachment, video API restoration, notification, or terminal `start()` behavior;
+- rejected pinned engines and persistently throwing tracks emit zero `unhandledRejection` events;
+- a pinned constructor whose engine factory throws rolls back all registered video, document, and window listeners plus video wrappers;
+- reused video elements reject late retired-canvas calls without blocking the current scanner;
+- throwing error consumers remain contained when public `start()` is not awaited.
+
+### Static media boundary
+
+Within `.scan-stage`, the static assertion now rejects `badge` case-insensitively in every class value, id value, data-attribute name, and data-attribute value, in addition to rejecting SVG decoration. Scanner-targeting CSS rules are still derived from exact live markup tokens. Every `var(--name)` used by those rules is now resolved recursively against all custom-property definitions in the complete stylesheet, and the collected dependency values are scanned for remote/protocol-relative URLs, `url()`, `image-set`, data/base64 images, and image markers. A two-level custom-property mutation containing a remote `image-set(url(...))` fails as intended.
+
+### Fix-round TDD evidence
+
+The first focused RED produced seven intended failures:
+
+```text
+tests 7
+pass 0
+fail 7
+```
+
+They demonstrated the already-entered static race, delayed erasure for a delegated scan, cleanup blocked by a never-settling engine, incomplete constructor rollback, an escaping consumer callback, unrecognized badge attributes, and unresolved nested CSS media variables. After the boundary redesign all seven passed. A subsequent actual pinned constructor test failed because 1.4.2 had registered two video listeners plus document/window listeners before its engine factory threw; listener-transaction rollback made that probe pass.
+
+### Fix-round verification
+
+- Targeted Task 7/static suite: 92 passed, 0 failed.
+- Actual pinned/privacy focused probes: 9 passed, 0 failed.
+- Full `npm test`: 151 passed, 0 failed.
+- `npm run build`: passed with Vite 8.2.0.
+- `git diff --check`: passed with no whitespace errors.
+- Browser-source secret/service-role scan over `design/` and `src/`: no matches.
+- Scanner markup scan: exactly one video and zero remote URLs, CSS media functions, data/base64 images, image/source elements, source/poster attributes, portrait/photo markers, or demo QR data.
+- Dynamic scanner CSS/media suite, including recursive custom-property indirection, passed 5/5.
+- Shared untracked `node_modules/` remained untouched and is not staged.

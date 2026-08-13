@@ -37,6 +37,7 @@ function escapeRegExp(value) {
 function scannerCss(html, scanner) {
   const styles = [...html.matchAll(/<style\b[^>]*>([\s\S]*?)<\/style>/gi)];
   assert.ok(styles.length > 0, 'prototype stylesheet should exist');
+  const stylesheet = styles.map((style) => style[1]).join('\n').replace(/\/\*[\s\S]*?\*\//g, '');
   const classTokens = new Set();
   const idTokens = new Set();
   for (const [, , classValue] of scanner.matchAll(/\bclass=(['"])(.*?)\1/gis)) {
@@ -58,15 +59,33 @@ function scannerCss(html, scanner) {
     return false;
   };
   const relevantRules = [];
-  for (const style of styles) {
-    for (const rule of style[1].replace(/\/\*[\s\S]*?\*\//g, '').matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
-      if (rule[1].split(',').some((selector) => isScannerSelector(selector))) {
-        relevantRules.push(`${rule[1]}{${rule[2]}}`);
-      }
+  for (const rule of stylesheet.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
+    if (rule[1].split(',').some((selector) => isScannerSelector(selector))) {
+      relevantRules.push(`${rule[1]}{${rule[2]}}`);
     }
   }
   assert.ok(relevantRules.length > 0, 'scanner-targeted CSS rules should exist');
-  return relevantRules.join('\n');
+
+  const definitions = new Map();
+  for (const definition of stylesheet.matchAll(/(--[\w-]+)\s*:\s*([^;}]+)/g)) {
+    const values = definitions.get(definition[1]) ?? [];
+    values.push(definition[2]);
+    definitions.set(definition[1], values);
+  }
+  const dependencies = [];
+  const visited = new Set();
+  function resolveVariables(value) {
+    for (const variable of value.matchAll(/var\(\s*(--[\w-]+)/g)) {
+      if (visited.has(variable[1])) continue;
+      visited.add(variable[1]);
+      for (const definition of definitions.get(variable[1]) ?? []) {
+        dependencies.push(`${variable[1]}:${definition}`);
+        resolveVariables(definition);
+      }
+    }
+  }
+  resolveVariables(relevantRules.join('\n'));
+  return [...relevantRules, ...dependencies].join('\n');
 }
 
 function assertQrOnlyScanner(html) {
@@ -91,8 +110,12 @@ function assertQrOnlyScanner(html) {
   assert.ok(stageStart >= 0 && stageEnd > stageStart, 'scan stage should precede the scanner top bar');
   const stage = scanner.slice(stageStart, stageEnd);
   assert.doesNotMatch(stage, /<svg\b/i);
-  for (const [, , classValue] of stage.matchAll(/\bclass=(['"])(.*?)\1/gis)) {
-    for (const className of classValue.split(/\s+/)) assert.doesNotMatch(className, /badge/i);
+  for (const tag of stage.matchAll(/<[a-z][\w:-]*\b([^>]*)>/gi)) {
+    for (const [name, value] of tagAttributes(tag[1])) {
+      if (name === 'class' || name === 'id' || name.startsWith('data-')) {
+        assert.doesNotMatch(`${name} ${value ?? ''}`, /badge/i);
+      }
+    }
   }
 
   const scannerMediaBoundary = `${scannerCss(html, scanner)}\n${scanner}`;
@@ -296,6 +319,18 @@ test('rejects badge classes and decorative SVG markup inside the scan stage', ()
   assert.throws(() => assertQrOnlyScanner(html));
 });
 
+test('rejects badge markers in every stage class, id, and data attribute', () => {
+  const html = readPrototype();
+  for (const injected of [
+    '<div class="sample-badge"></div>',
+    '<div id="attendee-badge"></div>',
+    '<div data-badge-art="clean"></div>',
+    '<div data-role="sample-badge"></div>',
+  ]) {
+    assert.throws(() => assertQrOnlyScanner(html.replace('<div class="scan-stage">', `<div class="scan-stage">${injected}`)));
+  }
+});
+
 test('scans scanner-targeted CSS rules outside the isolated scanner block', () => {
   const html = readPrototype().replace(
     '</style>',
@@ -317,6 +352,14 @@ test('does not treat class names containing video as video type selectors', () =
     '.video-card{background-image:url("https://unrelated.example/card.jpg")}</style>',
   );
   assert.doesNotThrow(() => assertQrOnlyScanner(html));
+});
+
+test('resolves nested custom properties used by scanner CSS before checking media', () => {
+  const html = readPrototype().replace(
+    '</style>',
+    ':root{--scanner-surface:var(--private-art);--private-art:image-set(url("https://tracker.example/frame.jpg") 1x)}.scan-stage{background:var(--scanner-surface)}</style>',
+  );
+  assert.throws(() => assertQrOnlyScanner(html));
 });
 
 test('keeps the camera permission primer explicit about image retention', () => {

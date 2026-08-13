@@ -98,7 +98,7 @@ async function settleScannerRelease() {
   await new Promise((resolve) => setTimeout(resolve, 0));
 }
 
-async function withPinnedScannerProbe({ enginePromise, track }, run) {
+async function withPinnedScannerProbe({ createEngineImplementation, enginePromise, scanImplementation, track }, run) {
   const globalNames = [
     'document', 'window', 'navigator', 'Worker', 'MediaStream',
     'requestAnimationFrame', 'cancelAnimationFrame',
@@ -206,10 +206,11 @@ async function withPinnedScannerProbe({ enginePromise, track }, run) {
     },
   });
 
-  QrScanner.createQrEngine = () => enginePromise;
+  QrScanner.createQrEngine = createEngineImplementation ?? (() => enginePromise);
   const scanCalls = [];
   QrScanner.scanImage = async (...args) => {
     scanCalls.push(args);
+    if (scanImplementation) return scanImplementation(...args);
     return { data: VALID_PAYLOAD, cornerPoints: [] };
   };
 
@@ -225,11 +226,14 @@ async function withPinnedScannerProbe({ enginePromise, track }, run) {
       ProbeScanner,
       ProbeWorker,
       canvas,
+      documentListeners,
       events,
       frameCallbacks,
       instance: () => instance,
       scanCalls,
       video,
+      videoListeners,
+      windowListeners,
     });
   } finally {
     QrScanner.createQrEngine = originalCreateQrEngine;
@@ -270,10 +274,11 @@ async function assertFrameRelease(trigger, harnessOptions) {
 
   const packageScanner = harness.instance();
   await settleScannerRelease();
-  assert.deepEqual(harness.clearCalls, [[0, 0, 17, 11]]);
+  assert.deepEqual(harness.clearCalls[0], [0, 0, 17, 11]);
+  for (const repeatedClear of harness.clearCalls.slice(1)) assert.deepEqual(repeatedClear, [0, 0, 0, 0]);
   assert.equal(harness.canvas.width, 0);
   assert.equal(harness.canvas.height, 0);
-  assert.ok(harness.events.indexOf('destroy') < harness.events.indexOf('clear-frame'));
+  assert.doesNotMatch(harness.events.join(','), /destroy/);
   assert.equal(packageScanner.$canvas, null);
   assert.equal(packageScanner._onDecode, null);
   assert.equal(packageScanner._onDecodeError, null);
@@ -323,7 +328,7 @@ test('scanner erases its package frame after a start failure', async () => {
   assert.deepEqual(result.errors, [original]);
 });
 
-test('public destroy erases its package frame even when package destroy throws', async () => {
+test('public destroy erases its package frame without invoking unsafe package destroy', async () => {
   const result = await assertFrameRelease(
     async ({ adapter }) => adapter.destroy(),
     { destroyError: new Error('destroy failed') },
@@ -369,10 +374,9 @@ test('decoder continuation closes original and replacement engines after the cal
 
   assert.deepEqual(errors, [original]);
   assert.deepEqual(events, [
-    'engine-preserved',
-    'replacement-created',
-    'destroy',
+    'engine-changed',
     'terminate-original',
+    'replacement-created',
     'terminate-replacement',
   ]);
   assert.equal(instance._qrEnginePromise, null);
@@ -424,7 +428,6 @@ test('public destroy closes a replacement created by an in-flight success contin
   assert.deepEqual(payloads, []);
   assert.deepEqual(errors, []);
   assert.deepEqual(events, [
-    'destroy',
     'terminate-original',
     'replacement-created',
     'terminate-replacement',
@@ -460,7 +463,175 @@ test('actual pinned scanner cancels an already-scheduled frame before it can sca
     assert.equal(probe.canvas.width, 0);
     assert.equal(probe.canvas.height, 0);
     assert.equal(packageScanner.$canvas, null);
+    assert.equal(probe.videoListeners.size, 0);
+    assert.equal(probe.documentListeners.size, 0);
+    assert.equal(probe.windowListeners.size, 0);
   });
+});
+
+test('actual pinned scanner blocks an already-entered delayed frame at the static scan boundary', async () => {
+  const worker = { postMessage() {}, terminate() {} };
+  const track = { stop() {} };
+  await withPinnedScannerProbe({ enginePromise: Promise.resolve(worker), track }, async (probe) => {
+    const adapter = createQrScanner(probe.video, () => assert.fail('must not emit'), () => {}, probe.ProbeScanner);
+    const packageScanner = probe.instance();
+    packageScanner._active = true;
+    packageScanner._lastScanTimestamp = Date.now();
+    packageScanner._maxScansPerSecond = 25;
+    packageScanner._onPlay();
+    const frame = [...probe.frameCallbacks.values()].at(-1);
+    assert.ok(frame);
+
+    const enteredFrame = frame();
+    await Promise.resolve();
+    adapter.destroy();
+    await enteredFrame;
+    await new Promise((resolve) => setTimeout(resolve, 50));
+
+    assert.deepEqual(probe.scanCalls, []);
+    assert.equal(probe.canvas.width, 0);
+    assert.equal(packageScanner.$canvas, null);
+  });
+});
+
+test('actual pinned scanner immediately clears resources for an already-delegated scan', async () => {
+  let finishScan;
+  const scanResult = new Promise((resolve) => { finishScan = resolve; });
+  let workerStops = 0;
+  const worker = { postMessage() {}, terminate() { workerStops += 1; } };
+  const track = { stop() {} };
+  await withPinnedScannerProbe({
+    enginePromise: Promise.resolve(worker),
+    scanImplementation: () => scanResult,
+    track,
+  }, async (probe) => {
+    const adapter = createQrScanner(probe.video, () => assert.fail('must not emit'), () => {}, probe.ProbeScanner);
+    const packageScanner = probe.instance();
+    packageScanner._active = true;
+    packageScanner._lastScanTimestamp = 0;
+    packageScanner._onPlay();
+    const frame = [...probe.frameCallbacks.values()].at(-1);
+    const delegatedFrame = frame();
+    await Promise.resolve();
+    assert.equal(probe.scanCalls.length, 1);
+
+    adapter.destroy();
+    assert.equal(probe.canvas.width, 0, 'terminal cleanup must erase the delegated canvas synchronously');
+    assert.equal(packageScanner.$canvas, null);
+
+    finishScan({ data: VALID_PAYLOAD, cornerPoints: [] });
+    await delegatedFrame;
+    await settleScannerRelease();
+    assert.equal(probe.canvas.width, 0);
+    assert.ok(probe.events.filter(([event]) => event === 'clear-frame').length >= 2);
+    assert.equal(workerStops, 1);
+  });
+});
+
+test('actual pinned never-settling engine cannot block terminal frame cleanup or notification', async () => {
+  const enginePromise = new Promise(() => {});
+  await withPinnedScannerProbe({ enginePromise, track: { stop() {} } }, async (probe) => {
+    const originalRequest = probe.video.requestVideoFrameCallback;
+    const originalCancel = probe.video.cancelVideoFrameCallback;
+    const errors = [];
+    const adapter = createQrScanner(probe.video, () => {}, (error) => errors.push(error), probe.ProbeScanner);
+    const packageScanner = probe.instance();
+    packageScanner._onDecode({ data: 'invalid' });
+    await settleScannerRelease();
+
+    assert.deepEqual(errors, [{ code: 'INVALID_QR' }]);
+    assert.equal(probe.canvas.width, 0);
+    assert.equal(packageScanner.$canvas, null);
+    assert.equal(packageScanner._onDecode, null);
+    assert.equal(probe.video.requestVideoFrameCallback, originalRequest);
+    assert.equal(probe.video.cancelVideoFrameCallback, originalCancel);
+    await adapter.start();
+  });
+});
+
+test('throwing scanner constructor restores video frame methods', () => {
+  const originalRequest = () => 51;
+  const originalCancel = () => {};
+  const video = {
+    requestVideoFrameCallback: originalRequest,
+    cancelVideoFrameCallback: originalCancel,
+  };
+  class ThrowingScanner {
+    static scanCalls = 0;
+    static scanImage() { this.scanCalls += 1; }
+    constructor() { throw new Error('constructor failed'); }
+  }
+  assert.throws(() => createQrScanner(video, () => {}, () => {}, ThrowingScanner), /constructor failed/);
+  assert.equal(video.requestVideoFrameCallback, originalRequest);
+  assert.equal(video.cancelVideoFrameCallback, originalCancel);
+  ThrowingScanner.scanImage(video);
+  assert.equal(ThrowingScanner.scanCalls, 1, 'constructor rollback should remove the terminal video guard');
+});
+
+test('actual pinned constructor failure rolls back registered listeners', async () => {
+  const original = new Error('engine construction failed');
+  await withPinnedScannerProbe({
+    createEngineImplementation() { throw original; },
+    track: { stop() {} },
+  }, async (probe) => {
+    const originalRequest = probe.video.requestVideoFrameCallback;
+    const originalCancel = probe.video.cancelVideoFrameCallback;
+    assert.throws(
+      () => createQrScanner(probe.video, () => {}, () => {}, probe.ProbeScanner),
+      (error) => error === original,
+    );
+    assert.equal(probe.video.requestVideoFrameCallback, originalRequest);
+    assert.equal(probe.video.cancelVideoFrameCallback, originalCancel);
+    assert.equal(probe.videoListeners.size, 0);
+    assert.equal(probe.documentListeners.size, 0);
+    assert.equal(probe.windowListeners.size, 0);
+  });
+});
+
+test('throwing terminal error callback is contained when public start is fire-and-forget', async () => {
+  let callbackCalls = 0;
+  class StartFailureScanner {
+    async start() { throw new Error('start failed'); }
+  }
+  const unhandled = await captureUnhandledRejections(async () => {
+    const adapter = createQrScanner(
+      { srcObject: { getTracks: () => [] } },
+      () => {},
+      () => { callbackCalls += 1; throw new Error('consumer callback failed'); },
+      StartFailureScanner,
+    );
+    void adapter.start();
+    await settleScannerRelease();
+  });
+  assert.equal(callbackCalls, 1);
+  assert.deepEqual(unhandled, []);
+});
+
+test('reusing a video never admits a late scan from its retired package canvas', async () => {
+  const packageInstances = [];
+  class ReusableScanner {
+    static delegatedCanvases = [];
+    static async scanImage(_source, options) {
+      this.delegatedCanvases.push(options.canvas);
+      return { data: VALID_PAYLOAD };
+    }
+    constructor() {
+      this.$canvas = { width: 4, height: 4, getContext: () => ({ clearRect() {} }) };
+      packageInstances.push(this);
+    }
+  }
+  const video = { srcObject: { getTracks: () => [] } };
+  const first = createQrScanner(video, () => {}, () => {}, ReusableScanner);
+  const retiredCanvas = packageInstances[0].$canvas;
+  await ReusableScanner.scanImage(video, { canvas: retiredCanvas });
+  first.destroy();
+
+  const second = createQrScanner(video, () => {}, () => {}, ReusableScanner);
+  const currentCanvas = packageInstances[1].$canvas;
+  await assert.rejects(ReusableScanner.scanImage(video, { canvas: retiredCanvas }));
+  await ReusableScanner.scanImage(video, { canvas: currentCanvas });
+  assert.deepEqual(ReusableScanner.delegatedCanvases, [retiredCanvas, currentCanvas]);
+  second.destroy();
 });
 
 test('actual pinned scanner contains a rejected engine without unhandled cleanup rejection', async () => {
@@ -541,7 +712,7 @@ test('scanner requests the environment camera, emits one valid payload, and rele
 
   assert.deepEqual(payloads, [VALID_PAYLOAD]);
   assert.deepEqual(errors, []);
-  assert.deepEqual(events.slice(1), ['start', ['pause', true], 'destroy']);
+  assert.deepEqual(events.slice(1), ['start']);
   assert.equal(video.srcObject, null);
 });
 
@@ -559,7 +730,7 @@ test('scanner reports a malformed payload once and releases the lifecycle', asyn
   decode({ data: 'https://example.com/person/maya' });
   await settleScannerRelease();
   await scanner.start();
-  assert.deepEqual(events, ['track-stop', 'package-destroy-delayed', { code: 'INVALID_QR' }]);
+  assert.deepEqual(events, ['track-stop', { code: 'INVALID_QR' }]);
   assert.equal(video.srcObject, null);
 });
 
@@ -574,7 +745,7 @@ test('scanner maps camera permission denial as one terminal error and releases l
   const video = { srcObject: { getTracks: () => [track] } };
   const scanner = createQrScanner(video, () => assert.fail('must not emit'), (error) => events.push(error), FakeScanner);
   await scanner.start();
-  assert.deepEqual(events, ['track-stop', 'package-destroy-delayed', { code: 'CAMERA_DENIED' }]);
+  assert.deepEqual(events, ['track-stop', { code: 'CAMERA_DENIED' }]);
   assert.equal(video.srcObject, null);
 });
 
@@ -592,7 +763,7 @@ test('scanner forwards one decoder error after synchronously stopping tracks', a
   decodeError(original);
   decodeError(new Error('second error'));
   await settleScannerRelease();
-  assert.deepEqual(events, ['track-stop', 'package-destroy-delayed', original]);
+  assert.deepEqual(events, ['track-stop', original]);
   assert.equal(video.srcObject, null);
 });
 
@@ -626,7 +797,7 @@ test('generic start errors stop a stream acquired before start rejects', async (
   }
   const scanner = createQrScanner(video, () => assert.fail('must not emit'), (error) => events.push(error), FakeScanner);
   await scanner.start();
-  assert.deepEqual(events, ['track-stop', 'package-destroy-delayed', original]);
+  assert.deepEqual(events, ['track-stop', original]);
   assert.equal(video.srcObject, null);
 });
 
@@ -642,7 +813,7 @@ test('public destroy synchronously stops all tracks exactly once before package 
   scanner.destroy();
   scanner.destroy();
   await settleScannerRelease();
-  assert.deepEqual(events, ['track-1-stop', 'track-2-stop', 'package-destroy-delayed']);
+  assert.deepEqual(events, ['track-1-stop', 'track-2-stop']);
   assert.equal(video.srcObject, null);
 });
 
@@ -673,7 +844,6 @@ test('scanner retries a throwing track immediately and clears only after confirm
   assert.deepEqual(events, [
     'track-stop-1',
     'track-stop-2',
-    ['package-destroy', null],
   ]);
   assert.deepEqual(errors, [{ code: 'INVALID_QR' }]);
   assert.equal(video.srcObject, null);
@@ -702,7 +872,6 @@ test('scanner retains the stream reference when a track never stops', async () =
   assert.deepEqual(events, [
     'track-stop-failed',
     'track-stop-failed',
-    ['package-destroy-sees', stream],
   ]);
   assert.deepEqual(errors, [{ code: 'INVALID_QR' }]);
   assert.equal(video.srcObject, stream);
@@ -725,7 +894,7 @@ test('scanner emits one terminal payload and never reports a later pause failure
   await settleScannerRelease();
   assert.deepEqual(payloads, [VALID_PAYLOAD]);
   assert.deepEqual(errors, []);
-  assert.deepEqual(lifecycle, ['pause', 'destroy']);
+  assert.deepEqual(lifecycle, []);
   assert.equal(video.srcObject, null);
 });
 
@@ -744,7 +913,7 @@ test('scanner bounds repeated malformed frames to one terminal error and release
   decode({ data: 'still-not-ddx' });
   await settleScannerRelease();
   assert.deepEqual(errors, [{ code: 'INVALID_QR' }]);
-  assert.deepEqual(lifecycle, ['pause', 'destroy']);
+  assert.deepEqual(lifecycle, []);
   assert.equal(video.srcObject, null);
 });
 
