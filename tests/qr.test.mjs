@@ -171,6 +171,66 @@ test('public destroy synchronously stops all tracks exactly once before package 
   assert.equal(video.srcObject, null);
 });
 
+test('scanner retries a throwing track immediately and clears only after confirmed stop', () => {
+  const events = [];
+  let decode;
+  let attempts = 0;
+  const stream = {
+    getTracks() {
+      return [{
+        stop() {
+          attempts += 1;
+          events.push(`track-stop-${attempts}`);
+          if (attempts === 1) throw new Error('transient stop failure');
+        },
+      }];
+    },
+  };
+  const video = { srcObject: stream };
+  class FakeScanner {
+    constructor(_video, callback) { decode = callback; }
+    destroy() { events.push(['package-destroy', video.srcObject]); }
+  }
+  const errors = [];
+  createQrScanner(video, () => assert.fail('must not emit'), (error) => errors.push(error), FakeScanner);
+  decode({ data: 'invalid' });
+  assert.deepEqual(events, [
+    'track-stop-1',
+    'track-stop-2',
+    ['package-destroy', null],
+  ]);
+  assert.deepEqual(errors, [{ code: 'INVALID_QR' }]);
+  assert.equal(video.srcObject, null);
+});
+
+test('scanner retains the stream for package retry when a track never stops', () => {
+  const events = [];
+  let decode;
+  const track = {
+    stop() {
+      events.push('track-stop-failed');
+      throw new Error('persistent stop failure');
+    },
+  };
+  const stream = { getTracks: () => [track] };
+  const video = { srcObject: stream };
+  class FakeScanner {
+    constructor(_video, callback) { decode = callback; }
+    destroy() { events.push(['package-destroy-sees', video.srcObject]); }
+  }
+  const errors = [];
+  const scanner = createQrScanner(video, () => assert.fail('must not emit'), (error) => errors.push(error), FakeScanner);
+  decode({ data: 'invalid' });
+  scanner.destroy();
+  assert.deepEqual(events, [
+    'track-stop-failed',
+    'track-stop-failed',
+    ['package-destroy-sees', stream],
+  ]);
+  assert.deepEqual(errors, [{ code: 'INVALID_QR' }]);
+  assert.equal(video.srcObject, stream);
+});
+
 test('scanner emits one terminal payload and never reports a later pause failure', async () => {
   const payloads = [];
   const errors = [];
@@ -219,6 +279,30 @@ function memoryStorage(initial = null) {
     getItem(key) { assert.equal(key, 'ddx.pendingScans.v1'); return value; },
     setItem(key, next) { assert.equal(key, 'ddx.pendingScans.v1'); value = next; writes.push(JSON.parse(next)); },
     removeItem(key) { assert.equal(key, 'ddx.pendingScans.v1'); value = null; },
+  };
+}
+
+function transientStorage(initial = null) {
+  let value = initial;
+  let available = true;
+  return {
+    setAvailable(next) { available = next; },
+    storedValue() { return value; },
+    getItem(key) {
+      assert.equal(key, 'ddx.pendingScans.v1');
+      if (!available) throw new DOMException('blocked', 'SecurityError');
+      return value;
+    },
+    setItem(key, next) {
+      assert.equal(key, 'ddx.pendingScans.v1');
+      if (!available) throw new DOMException('quota', 'QuotaExceededError');
+      value = next;
+    },
+    removeItem(key) {
+      assert.equal(key, 'ddx.pendingScans.v1');
+      if (!available) throw new DOMException('blocked', 'SecurityError');
+      value = null;
+    },
   };
 }
 
@@ -298,6 +382,64 @@ test('offline queue preserves sanitized memory state when persistence hits quota
   assert.equal(queue.remove('missing', 'event'), false);
   assert.doesNotThrow(() => queue.clear());
   assert.deepEqual(queue.list(), []);
+});
+
+test('offline queue retries a failed removal and stale persisted data stays deleted after reload', () => {
+  const initial = JSON.stringify([
+    { payload: VALID_PAYLOAD, eventId: 'event-1', queuedAt: 1 },
+  ]);
+  const storage = transientStorage(initial);
+  const queue = createOfflineScanQueue(storage);
+  assert.deepEqual(queue.list(), [
+    { payload: VALID_PAYLOAD, eventId: 'event-1', queuedAt: 1 },
+  ]);
+
+  storage.setAvailable(false);
+  assert.equal(queue.removeTerminal(VALID_PAYLOAD, 'event-1', { status: 'connected' }), true);
+  assert.equal(storage.storedValue(), initial);
+
+  storage.setAvailable(true);
+  assert.deepEqual(queue.list(), []);
+  assert.deepEqual(JSON.parse(storage.storedValue()), []);
+  assert.deepEqual(createOfflineScanQueue(storage).list(), []);
+});
+
+test('offline queue retries a failed enqueue and persists exact safe memory after recovery', () => {
+  const storage = transientStorage();
+  const queue = createOfflineScanQueue(storage);
+  assert.deepEqual(queue.list(), []);
+  storage.setAvailable(false);
+  queue.enqueue(VALID_PAYLOAD, 'event-1', 10);
+  assert.equal(storage.storedValue(), null);
+
+  storage.setAvailable(true);
+  const expected = [{ payload: VALID_PAYLOAD, eventId: 'event-1', queuedAt: 10 }];
+  assert.deepEqual(queue.list(), expected);
+  assert.deepEqual(JSON.parse(storage.storedValue()), expected);
+  assert.deepEqual(createOfflineScanQueue(storage).list(), expected);
+});
+
+test('offline queue recovery keeps deliberate safe memory authoritative over unread stale data', () => {
+  const storage = transientStorage(JSON.stringify([
+    { payload: VALID_PAYLOAD, eventId: 'stale-event', queuedAt: 1 },
+    {
+      payload: VALID_PAYLOAD,
+      eventId: 'private-event',
+      queuedAt: 2,
+      attendeeEmail: 'private@example.com',
+    },
+  ]));
+  storage.setAvailable(false);
+  const queue = createOfflineScanQueue(storage);
+  assert.deepEqual(queue.list(), []);
+  queue.enqueue(VALID_PAYLOAD, 'new-event', 3);
+
+  storage.setAvailable(true);
+  const expected = [{ payload: VALID_PAYLOAD, eventId: 'new-event', queuedAt: 3 }];
+  assert.deepEqual(queue.list(), expected);
+  assert.deepEqual(JSON.parse(storage.storedValue()), expected);
+  assert.doesNotMatch(storage.storedValue(), /stale-event|private-event|attendeeEmail/);
+  assert.deepEqual(createOfflineScanQueue(storage).list(), expected);
 });
 
 test('connectQr invokes only the protected function and returns its normalized response', async () => {

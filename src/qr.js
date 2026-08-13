@@ -26,20 +26,33 @@ export function createQrScanner(video, onPayload, onError, Scanner = QrScanner) 
 
   function stopCurrentVideoTracks() {
     const stream = video.srcObject;
+    if (!stream) return true;
+    let tracks;
     try {
-      const tracks = typeof stream?.getTracks === 'function' ? stream.getTracks() : [];
-      for (const track of tracks) {
+      tracks = typeof stream.getTracks === 'function' ? stream.getTracks() : [];
+      if (!Array.isArray(tracks)) return false;
+    } catch {
+      return false;
+    }
+
+    let allStopped = true;
+    for (const track of tracks) {
+      let stopped = false;
+      for (let attempt = 0; attempt < 2 && !stopped; attempt += 1) {
         try {
           track.stop();
+          stopped = true;
         } catch {
-          // Continue stopping the remaining tracks.
+          // Retry once immediately, then leave the stream for package cleanup.
         }
       }
-    } catch {
-      // An opaque stream must not block the remaining cleanup.
-    } finally {
+      if (!stopped) allStopped = false;
+    }
+
+    if (allStopped && video.srcObject === stream) {
       video.srcObject = null;
     }
+    return allStopped;
   }
 
   function release() {
@@ -50,8 +63,6 @@ export function createQrScanner(video, onPayload, onError, Scanner = QrScanner) 
       scanner.destroy();
     } catch {
       // Cleanup failures must not create a second terminal callback.
-    } finally {
-      video.srcObject = null;
     }
   }
 
@@ -120,47 +131,84 @@ function isSafeQueueEntry(value) {
 export function createOfflineScanQueue(storage) {
   let hydrated = false;
   let memoryEntries = [];
+  let pendingPersistence = null;
 
-  function removePersistedValue() {
-    try {
-      storage?.removeItem(STORAGE_KEY);
-    } catch {
-      // Storage can be disabled even when the API exists.
-    }
-  }
-
-  function persist(entries, { recovery = false } = {}) {
-    memoryEntries = entries.map(({ payload, eventId, queuedAt }) => ({
+  function cloneEntries(entries) {
+    return entries.map(({ payload, eventId, queuedAt }) => ({
       payload,
       eventId,
       queuedAt,
     }));
+  }
+
+  function removePersistedValue() {
+    if (typeof storage?.removeItem !== 'function') return false;
     try {
-      storage?.setItem(STORAGE_KEY, JSON.stringify(memoryEntries));
+      storage.removeItem(STORAGE_KEY);
+      return true;
     } catch {
-      if (recovery) removePersistedValue();
+      return false;
     }
   }
 
-  function hydrate() {
-    if (hydrated) return;
-    hydrated = true;
+  function writePersistedValue() {
+    if (typeof storage?.setItem !== 'function') return false;
+    try {
+      storage.setItem(STORAGE_KEY, JSON.stringify(memoryEntries));
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  function flushPendingPersistence() {
+    if (pendingPersistence === null) return true;
+    const succeeded = pendingPersistence === 'clear'
+      ? removePersistedValue()
+      : writePersistedValue();
+    if (succeeded) {
+      pendingPersistence = null;
+      hydrated = true;
+    }
+    return succeeded;
+  }
+
+  function replaceMemory(entries, persistence = null) {
+    memoryEntries = cloneEntries(entries);
+    if (persistence !== null) {
+      pendingPersistence = persistence;
+      flushPendingPersistence();
+    }
+  }
+
+  function synchronize() {
+    if (pendingPersistence !== null) {
+      flushPendingPersistence();
+      return;
+    }
+    if (hydrated || typeof storage?.getItem !== 'function') return;
+
     let raw;
     try {
-      raw = storage?.getItem(STORAGE_KEY) ?? null;
+      raw = storage.getItem(STORAGE_KEY) ?? null;
     } catch {
       return;
     }
-    if (raw === null) return;
+    if (raw === null) {
+      hydrated = true;
+      return;
+    }
     let parsed;
     try {
       parsed = JSON.parse(raw);
     } catch {
-      removePersistedValue();
+      hydrated = true;
+      replaceMemory([], 'clear');
       return;
     }
     if (!Array.isArray(parsed)) {
-      removePersistedValue();
+      hydrated = true;
+      replaceMemory([], 'clear');
       return;
     }
 
@@ -177,24 +225,20 @@ export function createOfflineScanQueue(storage) {
         queuedAt: value.queuedAt,
       });
     }
-    memoryEntries = safeEntries;
-    if (safeEntries.length !== parsed.length) persist(safeEntries, { recovery: true });
+    hydrated = true;
+    replaceMemory(safeEntries, safeEntries.length === parsed.length ? null : 'write');
   }
 
   function list() {
-    hydrate();
-    return memoryEntries.map(({ payload, eventId, queuedAt }) => ({
-      payload,
-      eventId,
-      queuedAt,
-    }));
+    synchronize();
+    return cloneEntries(memoryEntries);
   }
 
   function remove(payload, eventId) {
     const entries = list();
     const next = entries.filter((entry) => entry.payload !== payload || entry.eventId !== eventId);
     if (next.length === entries.length) return false;
-    persist(next);
+    replaceMemory(next, 'write');
     return true;
   }
 
@@ -208,7 +252,7 @@ export function createOfflineScanQueue(storage) {
       const existing = entries.find((item) => item.payload === payload && item.eventId === eventId);
       if (existing) return existing;
       entries.push(entry);
-      persist(entries);
+      replaceMemory(entries, 'write');
       return entry;
     },
 
@@ -221,8 +265,7 @@ export function createOfflineScanQueue(storage) {
 
     clear() {
       hydrated = true;
-      memoryEntries = [];
-      removePersistedValue();
+      replaceMemory([], 'clear');
     },
   };
 }
