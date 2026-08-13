@@ -739,7 +739,7 @@ At bootstrap, derive review mode with `config.isDevelopment && new URLSearchPara
 5. resolve the initial route;
 6. subscribe to auth changes and clean up on page unload.
 
-Bind the existing email and six-code inputs to real OTP request/verification. On onboarding completion, call `updateProfile` with the tester's display name, title, company, LinkedIn URL, and conversation prompt before routing home. Bind profile edits to the same adapter and bind sign-out to `auth.signOut()`. Remove `PROTOTYPE_CODE` and `fillCode` from normal mode. A review-only OTP helper may fill visual boxes but must never submit a real hard-coded code.
+Bind the existing email and six-code inputs to real OTP request/verification. On onboarding completion, call `updateProfile` with the tester's display name, title, company, avatar URL, and conversation prompt before routing home. Show an existing LinkedIn URL as read-only and do not include `linkedinUrl` in any save call: Task 3 intentionally grants no browser UPDATE privilege on `attendee_contacts`, and Task 5 rejects that field. Bind the five authorized profile edits to the same adapter and bind sign-out to `auth.signOut()`. Remove `PROTOTYPE_CODE` and `fillCode` from normal mode. A review-only OTP helper may fill visual boxes but must never submit a real hard-coded code.
 
 - [ ] **Step 6: Connect QR, connections, notes, tags, and sponsor flows**
 
