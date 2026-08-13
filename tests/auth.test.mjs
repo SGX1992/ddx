@@ -1,0 +1,116 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { createSupabaseClient } from '../src/supabase-client.js';
+import { createAuthService } from '../src/auth.js';
+
+test('creates one browser client with persistent, refreshing URL-aware auth', () => {
+  const calls = [];
+  const client = {};
+  const result = createSupabaseClient({
+    supabaseUrl: 'https://wjoapjwxfxzoelnaubom.supabase.co',
+    publishableKey: 'sb_publishable_example',
+  }, (...args) => {
+    calls.push(args);
+    return client;
+  });
+
+  assert.equal(result, client);
+  assert.deepEqual(calls, [[
+    'https://wjoapjwxfxzoelnaubom.supabase.co',
+    'sb_publishable_example',
+    {
+      auth: {
+        persistSession: true,
+        autoRefreshToken: true,
+        detectSessionInUrl: true,
+      },
+    },
+  ]]);
+});
+
+test('rejects a server-side key before constructing a browser client', () => {
+  assert.throws(() => createSupabaseClient({
+    supabaseUrl: 'https://wjoapjwxfxzoelnaubom.supabase.co',
+    publishableKey: 'sb_secret_forbidden',
+  }, () => assert.fail('client constructor must not run')), /publishable key/i);
+});
+
+test('requests and verifies email OTPs with the exact Supabase auth contract', async () => {
+  const calls = [];
+  const client = {
+    auth: {
+      async signInWithOtp(options) {
+        calls.push(['signInWithOtp', options]);
+        return { data: { messageId: 'message-1' }, error: null };
+      },
+      async verifyOtp(options) {
+        calls.push(['verifyOtp', options]);
+        return { data: { session: { access_token: 'kept-in-memory' } }, error: null };
+      },
+    },
+  };
+  const auth = createAuthService(client);
+
+  assert.deepEqual(await auth.requestOtp('tester@example.com'), { messageId: 'message-1' });
+  assert.deepEqual(await auth.verifyEmailOtp('tester@example.com', '123456'), {
+    session: { access_token: 'kept-in-memory' },
+  });
+  assert.deepEqual(calls, [
+    ['signInWithOtp', {
+      email: 'tester@example.com',
+      options: { shouldCreateUser: true },
+    }],
+    ['verifyOtp', {
+      email: 'tester@example.com',
+      token: '123456',
+      type: 'email',
+    }],
+  ]);
+});
+
+test('restores sessions, subscribes with cleanup, and signs out', async () => {
+  const events = [];
+  const callback = () => {};
+  const client = {
+    auth: {
+      async getSession() {
+        events.push('getSession');
+        return { data: { session: { user: { id: 'user-1' } } }, error: null };
+      },
+      onAuthStateChange(received) {
+        events.push(['onAuthStateChange', received]);
+        return { data: { subscription: { unsubscribe: () => events.push('unsubscribe') } } };
+      },
+      async signOut() {
+        events.push('signOut');
+        return { error: null };
+      },
+    },
+  };
+  const auth = createAuthService(client);
+
+  assert.deepEqual(await auth.getSession(), { user: { id: 'user-1' } });
+  const unsubscribe = auth.onAuthStateChange(callback);
+  assert.equal(typeof unsubscribe, 'function');
+  unsubscribe();
+  assert.equal(await auth.signOut(), undefined);
+  assert.deepEqual(events, [
+    'getSession',
+    ['onAuthStateChange', callback],
+    'unsubscribe',
+    'signOut',
+  ]);
+});
+
+test('throws original Supabase auth errors for centralized normalization', async () => {
+  const original = Object.assign(new Error('Token has expired'), { code: 'otp_expired' });
+  const auth = createAuthService({
+    auth: {
+      async signInWithOtp() {
+        return { data: null, error: original };
+      },
+    },
+  });
+
+  await assert.rejects(auth.requestOtp('tester@example.com'), (error) => error === original);
+});
