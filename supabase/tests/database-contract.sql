@@ -398,13 +398,14 @@ declare
 begin
   select pg_catalog.array_agg(
     pg_catalog.format(
-      '%s|%s|%s',
+      '%s|%s|%s|%s',
       relation.relname,
       coalesce(grantee.rolname, 'PUBLIC'),
-      privilege.privilege_type
+      privilege.privilege_type,
+      privilege.is_grantable::text
     )
     order by relation.relname, coalesce(grantee.rolname, 'PUBLIC'),
-      privilege.privilege_type
+      privilege.privilege_type, privilege.is_grantable
   )
   into actual_table_acls
   from pg_catalog.pg_class as relation
@@ -432,22 +433,22 @@ begin
   select pg_catalog.array_agg(expected.entry order by expected.entry)
   into expected_table_acls
   from pg_catalog.unnest(array[
-    'agenda_sessions|authenticated|SELECT',
-    'attendee_contacts|authenticated|SELECT',
-    'attendee_profiles|authenticated|SELECT',
-    'connection_notes|authenticated|DELETE',
-    'connection_notes|authenticated|INSERT',
-    'connection_notes|authenticated|SELECT',
-    'connection_notes|authenticated|UPDATE',
-    'connections|authenticated|SELECT',
-    'event_attendees|authenticated|SELECT',
-    'events|authenticated|SELECT',
-    'my_connections|authenticated|SELECT',
-    'my_event_context|authenticated|SELECT',
-    'my_sponsor_context|authenticated|SELECT',
-    'sponsor_leads|authenticated|SELECT',
-    'sponsor_memberships|authenticated|SELECT',
-    'sponsors|authenticated|SELECT'
+    'agenda_sessions|authenticated|SELECT|false',
+    'attendee_contacts|authenticated|SELECT|false',
+    'attendee_profiles|authenticated|SELECT|false',
+    'connection_notes|authenticated|DELETE|false',
+    'connection_notes|authenticated|INSERT|false',
+    'connection_notes|authenticated|SELECT|false',
+    'connection_notes|authenticated|UPDATE|false',
+    'connections|authenticated|SELECT|false',
+    'event_attendees|authenticated|SELECT|false',
+    'events|authenticated|SELECT|false',
+    'my_connections|authenticated|SELECT|false',
+    'my_event_context|authenticated|SELECT|false',
+    'my_sponsor_context|authenticated|SELECT|false',
+    'sponsor_leads|authenticated|SELECT|false',
+    'sponsor_memberships|authenticated|SELECT|false',
+    'sponsors|authenticated|SELECT|false'
   ]::text[]) as expected(entry);
 
   if actual_table_acls is distinct from expected_table_acls then
@@ -457,14 +458,16 @@ begin
 
   select pg_catalog.array_agg(
     pg_catalog.format(
-      '%s.%s|%s|%s',
+      '%s.%s|%s|%s|%s',
       relation.relname,
       attribute.attname,
       coalesce(grantee.rolname, 'PUBLIC'),
-      privilege.privilege_type
+      privilege.privilege_type,
+      privilege.is_grantable::text
     )
     order by relation.relname, attribute.attname,
-      coalesce(grantee.rolname, 'PUBLIC'), privilege.privilege_type
+      coalesce(grantee.rolname, 'PUBLIC'), privilege.privilege_type,
+      privilege.is_grantable::text
   )
   into actual_column_acls
   from pg_catalog.pg_attribute as attribute
@@ -491,15 +494,15 @@ begin
   select pg_catalog.array_agg(expected.entry order by expected.entry)
   into expected_column_acls
   from pg_catalog.unnest(array[
-    'attendee_profiles.avatar_url|authenticated|UPDATE',
-    'attendee_profiles.company|authenticated|UPDATE',
-    'attendee_profiles.conversation_prompt|authenticated|UPDATE',
-    'attendee_profiles.display_name|authenticated|UPDATE',
-    'attendee_profiles.job_title|authenticated|UPDATE',
-    'sponsor_leads.attendee_id|authenticated|INSERT',
-    'sponsor_leads.captured_by_member_attendee_id|authenticated|INSERT',
-    'sponsor_leads.consent_status|authenticated|INSERT',
-    'sponsor_leads.sponsor_id|authenticated|INSERT'
+    'attendee_profiles.avatar_url|authenticated|UPDATE|false',
+    'attendee_profiles.company|authenticated|UPDATE|false',
+    'attendee_profiles.conversation_prompt|authenticated|UPDATE|false',
+    'attendee_profiles.display_name|authenticated|UPDATE|false',
+    'attendee_profiles.job_title|authenticated|UPDATE|false',
+    'sponsor_leads.attendee_id|authenticated|INSERT|false',
+    'sponsor_leads.captured_by_member_attendee_id|authenticated|INSERT|false',
+    'sponsor_leads.consent_status|authenticated|INSERT|false',
+    'sponsor_leads.sponsor_id|authenticated|INSERT|false'
   ]::text[]) as expected(entry);
 
   if actual_column_acls is distinct from expected_column_acls then
@@ -509,16 +512,18 @@ begin
 
   select pg_catalog.array_agg(
     pg_catalog.format(
-      '%s.%s(%s)|%s|%s',
+      '%s.%s(%s)|%s|%s|%s',
       namespace.nspname,
       function.proname,
       pg_catalog.pg_get_function_identity_arguments(function.oid),
       coalesce(grantee.rolname, 'PUBLIC'),
-      privilege.privilege_type
+      privilege.privilege_type,
+      privilege.is_grantable::text
     )
     order by namespace.nspname, function.proname,
       pg_catalog.pg_get_function_identity_arguments(function.oid),
-      coalesce(grantee.rolname, 'PUBLIC'), privilege.privilege_type
+      coalesce(grantee.rolname, 'PUBLIC'), privilege.privilege_type,
+      privilege.is_grantable
   )
   into actual_function_acls
   from pg_catalog.pg_proc as function
@@ -543,8 +548,8 @@ begin
   select pg_catalog.array_agg(expected.entry order by expected.entry)
   into expected_function_acls
   from pg_catalog.unnest(array[
-    'private.can_capture_sponsor_lead(target_sponsor_id uuid, target_attendee_id uuid)|authenticated|EXECUTE',
-    'private.current_attendee_id()|authenticated|EXECUTE'
+    'private.can_capture_sponsor_lead(target_sponsor_id uuid, target_attendee_id uuid)|authenticated|EXECUTE|false',
+    'private.current_attendee_id()|authenticated|EXECUTE|false'
   ]::text[]) as expected(entry);
 
   if actual_function_acls is distinct from expected_function_acls then
