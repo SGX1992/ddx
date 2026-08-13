@@ -77,12 +77,14 @@ function normalizedContext(row) {
 
 const activeContextCalls = (columns = EVENT_COLUMNS) => [
   ['from', 'my_event_context'], ['select', columns], ['eq', 'event_status', 'active'],
-  ['order', 'starts_at', { ascending: true }], ['limit', 1], ['maybeSingle'],
+  ['order', 'starts_at', { ascending: true }], ['order', 'event_id', { ascending: true }],
+  ['limit', 1], ['maybeSingle'],
 ];
 
 const upcomingContextCalls = (columns = EVENT_COLUMNS) => [
   ['from', 'my_event_context'], ['select', columns], ['in', 'event_status', ['active', 'draft']],
   ['gte', 'starts_at', NOW], ['order', 'starts_at', { ascending: true }],
+  ['order', 'event_id', { ascending: true }],
   ['limit', 1], ['maybeSingle'],
 ];
 
@@ -131,6 +133,7 @@ test('loadAgenda emits the exact event-scoped ordered read and normalizes rows',
   assert.deepEqual(client.calls, [
     ['from', 'agenda_sessions'], ['select', AGENDA_COLUMNS], ['eq', 'event_id', 'event-1'],
     ['order', 'starts_at', { ascending: true }],
+    ['order', 'id', { ascending: true }],
   ]);
 });
 
@@ -153,6 +156,7 @@ test('loadConnections emits the exact owner-view read and normalizes rows', asyn
   assert.deepEqual(client.calls, [
     ['from', 'my_connections'], ['select', CONNECTION_COLUMNS],
     ['order', 'connected_at', { ascending: false }],
+    ['order', 'connection_id', { ascending: true }],
   ]);
 });
 
@@ -213,7 +217,8 @@ const sponsorRow = {
 const sponsorCalls = (eventId = 'event-1') => [
   ['from', 'my_sponsor_context'], ['select', SPONSOR_COLUMNS],
   ['eq', 'event_id', eventId],
-  ['order', 'sponsor_name', { ascending: true }], ['limit', 1], ['maybeSingle'],
+  ['order', 'sponsor_name', { ascending: true }],
+  ['order', 'sponsor_id', { ascending: true }], ['limit', 1], ['maybeSingle'],
 ];
 
 test('loadSponsorContext uses a deterministic optional narrow read', async () => {
@@ -253,10 +258,16 @@ const leadPayload = {
   captured_by_member_attendee_id: 'owner-a', consent_status: 'granted',
 };
 
-const leadUpsertCalls = [
+const leadUpsertCalls = (payload = leadPayload) => [
   ['from', 'sponsor_leads'],
-  ['upsert', leadPayload, { onConflict: 'sponsor_id,attendee_id', ignoreDuplicates: true }],
+  ['upsert', payload, { onConflict: 'sponsor_id,attendee_id', ignoreDuplicates: true }],
   ['select', LEAD_COLUMNS], ['maybeSingle'],
+];
+
+const leadSelectCalls = (attendeeId = 'target-1') => [
+  ['from', 'sponsor_leads'], ['select', LEAD_COLUMNS],
+  ['eq', 'sponsor_id', 'sponsor-1'], ['eq', 'attendee_id', attendeeId],
+  ['limit', 1], ['maybeSingle'],
 ];
 
 test('recordSponsorLead returns the first insert through an insert-safe conflict strategy', async () => {
@@ -270,7 +281,7 @@ test('recordSponsorLead returns the first insert through an insert-safe conflict
     consentState: 'granted', capturedAt: '2026-08-13T12:05:00Z',
   });
   assert.deepEqual(client.calls, [
-    ...activeContextCalls('event_id,attendee_id'), ...sponsorCalls(), ...leadUpsertCalls,
+    ...activeContextCalls('event_id,attendee_id'), ...sponsorCalls(), ...leadUpsertCalls(),
   ]);
 });
 
@@ -286,10 +297,62 @@ test('recordSponsorLead reads and returns the existing allowed row after a dupli
     consentState: 'pending', capturedAt: '2026-08-13T11:00:00Z',
   });
   assert.deepEqual(client.calls, [
-    ...activeContextCalls('event_id,attendee_id'), ...sponsorCalls(), ...leadUpsertCalls,
-    ['from', 'sponsor_leads'], ['select', LEAD_COLUMNS],
-    ['eq', 'sponsor_id', 'sponsor-1'], ['eq', 'attendee_id', 'target-1'],
-    ['limit', 1], ['maybeSingle'],
+    ...activeContextCalls('event_id,attendee_id'), ...sponsorCalls(), ...leadUpsertCalls(),
+    ...leadSelectCalls(),
+  ]);
+});
+
+test('recordSponsorLead throws the original upsert error without attempting fallback', async () => {
+  const original = Object.assign(new Error('private upsert detail'), { code: '42501' });
+  const client = fakeClient([
+    { data: { event_id: 'event-1', attendee_id: 'owner-a' }, error: null },
+    { data: sponsorRow, error: null }, { data: null, error: original },
+  ]);
+  await assert.rejects(
+    service(client).recordSponsorLead('target-1', 'granted'),
+    (error) => error === original,
+  );
+  assert.deepEqual(client.calls, [
+    ...activeContextCalls('event_id,attendee_id'), ...sponsorCalls(), ...leadUpsertCalls(),
+  ]);
+});
+
+test('recordSponsorLead throws the original fallback SELECT error', async () => {
+  const original = Object.assign(new Error('private fallback detail'), { code: '42501' });
+  const client = fakeClient([
+    { data: { event_id: 'event-1', attendee_id: 'owner-a' }, error: null },
+    { data: sponsorRow, error: null }, { data: null, error: null },
+    { data: null, error: original },
+  ]);
+  await assert.rejects(
+    service(client).recordSponsorLead('target-1', 'granted'),
+    (error) => error === original,
+  );
+  assert.deepEqual(client.calls, [
+    ...activeContextCalls('event_id,attendee_id'), ...sponsorCalls(), ...leadUpsertCalls(),
+    ...leadSelectCalls(),
+  ]);
+});
+
+test('recordSponsorLead returns a fixed safe error if neither path yields a row', async () => {
+  const client = fakeClient([
+    { data: { event_id: 'event-1', attendee_id: 'owner-a' }, error: null },
+    { data: sponsorRow, error: null }, { data: null, error: null },
+    { data: null, error: null },
+  ]);
+  await assert.rejects(
+    service(client).recordSponsorLead('target-private-value', 'granted'),
+    (error) => error?.code === 'UNKNOWN'
+      && error.message === 'Unable to record sponsor lead'
+      && !error.message.includes('target-private-value'),
+  );
+  const privatePayload = {
+    ...leadPayload,
+    attendee_id: 'target-private-value',
+  };
+  assert.deepEqual(client.calls, [
+    ...activeContextCalls('event_id,attendee_id'), ...sponsorCalls(),
+    ...leadUpsertCalls(privatePayload), ...leadSelectCalls('target-private-value'),
   ]);
 });
 

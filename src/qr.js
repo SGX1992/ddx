@@ -24,9 +24,28 @@ export function createQrScanner(video, onPayload, onError, Scanner = QrScanner) 
   let destroyed = false;
   let scanner;
 
+  function stopCurrentVideoTracks() {
+    const stream = video.srcObject;
+    try {
+      const tracks = typeof stream?.getTracks === 'function' ? stream.getTracks() : [];
+      for (const track of tracks) {
+        try {
+          track.stop();
+        } catch {
+          // Continue stopping the remaining tracks.
+        }
+      }
+    } catch {
+      // An opaque stream must not block the remaining cleanup.
+    } finally {
+      video.srcObject = null;
+    }
+  }
+
   function release() {
     if (destroyed) return;
     destroyed = true;
+    stopCurrentVideoTracks();
     try {
       scanner.destroy();
     } catch {
@@ -59,6 +78,10 @@ export function createQrScanner(video, onPayload, onError, Scanner = QrScanner) 
     release();
     onPayload(payload);
   }, {
+    onDecodeError(error) {
+      if (error === Scanner.NO_QR_CODE_FOUND || error === QrScanner.NO_QR_CODE_FOUND) return;
+      finishWithError(error);
+    },
     preferredCamera: 'environment',
     returnDetailedScanResult: true,
     highlightScanRegion: false,
@@ -95,19 +118,50 @@ function isSafeQueueEntry(value) {
 }
 
 export function createOfflineScanQueue(storage) {
-  function list() {
-    const raw = storage.getItem(STORAGE_KEY);
-    if (raw === null) return [];
+  let hydrated = false;
+  let memoryEntries = [];
+
+  function removePersistedValue() {
+    try {
+      storage?.removeItem(STORAGE_KEY);
+    } catch {
+      // Storage can be disabled even when the API exists.
+    }
+  }
+
+  function persist(entries, { recovery = false } = {}) {
+    memoryEntries = entries.map(({ payload, eventId, queuedAt }) => ({
+      payload,
+      eventId,
+      queuedAt,
+    }));
+    try {
+      storage?.setItem(STORAGE_KEY, JSON.stringify(memoryEntries));
+    } catch {
+      if (recovery) removePersistedValue();
+    }
+  }
+
+  function hydrate() {
+    if (hydrated) return;
+    hydrated = true;
+    let raw;
+    try {
+      raw = storage?.getItem(STORAGE_KEY) ?? null;
+    } catch {
+      return;
+    }
+    if (raw === null) return;
     let parsed;
     try {
       parsed = JSON.parse(raw);
     } catch {
-      storage.removeItem(STORAGE_KEY);
-      return [];
+      removePersistedValue();
+      return;
     }
     if (!Array.isArray(parsed)) {
-      storage.removeItem(STORAGE_KEY);
-      return [];
+      removePersistedValue();
+      return;
     }
 
     const seen = new Set();
@@ -123,19 +177,24 @@ export function createOfflineScanQueue(storage) {
         queuedAt: value.queuedAt,
       });
     }
-    if (safeEntries.length !== parsed.length) save(safeEntries);
-    return safeEntries;
+    memoryEntries = safeEntries;
+    if (safeEntries.length !== parsed.length) persist(safeEntries, { recovery: true });
   }
 
-  function save(entries) {
-    storage.setItem(STORAGE_KEY, JSON.stringify(entries));
+  function list() {
+    hydrate();
+    return memoryEntries.map(({ payload, eventId, queuedAt }) => ({
+      payload,
+      eventId,
+      queuedAt,
+    }));
   }
 
   function remove(payload, eventId) {
     const entries = list();
     const next = entries.filter((entry) => entry.payload !== payload || entry.eventId !== eventId);
     if (next.length === entries.length) return false;
-    save(next);
+    persist(next);
     return true;
   }
 
@@ -149,7 +208,7 @@ export function createOfflineScanQueue(storage) {
       const existing = entries.find((item) => item.payload === payload && item.eventId === eventId);
       if (existing) return existing;
       entries.push(entry);
-      save(entries);
+      persist(entries);
       return entry;
     },
 
@@ -161,7 +220,9 @@ export function createOfflineScanQueue(storage) {
     },
 
     clear() {
-      storage.removeItem(STORAGE_KEY);
+      hydrated = true;
+      memoryEntries = [];
+      removePersistedValue();
     },
   };
 }
@@ -195,8 +256,11 @@ function isRecord(value) {
 }
 
 function hasExactKeys(value, keys) {
-  return isRecord(value)
-    && Object.keys(value).sort().join('\u0000') === keys.join('\u0000');
+  if (!isRecord(value)) return false;
+  const ownKeys = Reflect.ownKeys(value);
+  return ownKeys.length === keys.length
+    && ownKeys.every((key) => typeof key === 'string')
+    && ownKeys.sort().join('\u0000') === keys.join('\u0000');
 }
 
 function normalizePerson(person) {
@@ -234,9 +298,7 @@ function normalizeScanResponse(data) {
     return { status: data.status, person: normalizePerson(data.person) };
   }
   if (data.status === 'self' || data.status === 'invalid') {
-    const keys = Object.keys(data).sort();
-    if (keys.length === 1 && keys[0] === 'status') return { status: data.status };
-    if (keys.length === 2 && keys[0] === 'person' && keys[1] === 'status' && data.person === null) {
+    if (hasExactKeys(data, ['person', 'status']) && data.person === null) {
       return { status: data.status, person: null };
     }
   }

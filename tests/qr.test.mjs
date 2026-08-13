@@ -52,12 +52,16 @@ test('scanner requests the environment camera, emits one valid payload, and rele
   const errors = [];
   const scanner = createQrScanner(video, (payload) => payloads.push(payload), (error) => errors.push(error), FakeScanner);
 
-  assert.deepEqual(events[0], ['construct', video, {
+  const [, constructedVideo, options] = events[0];
+  assert.equal(constructedVideo, video);
+  assert.equal(typeof options.onDecodeError, 'function');
+  assert.deepEqual({ ...options, onDecodeError: undefined }, {
+    onDecodeError: undefined,
     preferredCamera: 'environment',
     returnDetailedScanResult: true,
     highlightScanRegion: false,
     highlightCodeOutline: false,
-  }]);
+  });
   await scanner.start();
   decode({ data: VALID_PAYLOAD });
   decode({ data: VALID_PAYLOAD });
@@ -70,32 +74,100 @@ test('scanner requests the environment camera, emits one valid payload, and rele
 });
 
 test('scanner reports a malformed payload once and releases the lifecycle', async () => {
-  const errors = [];
+  const events = [];
   let decode;
+  const track = { stop() { events.push('track-stop'); } };
   class FakeScanner {
     constructor(_video, callback) { decode = callback; }
     async start() { throw Object.assign(new Error('camera detail'), { name: 'NotAllowedError' }); }
-    destroy() { errors.push({ lifecycle: 'destroy' }); }
+    destroy() { events.push('package-destroy-delayed'); }
   }
-  const video = { srcObject: { active: true } };
-  const scanner = createQrScanner(video, () => assert.fail('must not emit'), (error) => errors.push(error), FakeScanner);
+  const video = { srcObject: { getTracks: () => [track] } };
+  const scanner = createQrScanner(video, () => assert.fail('must not emit'), (error) => events.push(error), FakeScanner);
   decode({ data: 'https://example.com/person/maya' });
   await scanner.start();
-  assert.deepEqual(errors, [{ lifecycle: 'destroy' }, { code: 'INVALID_QR' }]);
+  assert.deepEqual(events, ['track-stop', 'package-destroy-delayed', { code: 'INVALID_QR' }]);
   assert.equal(video.srcObject, null);
 });
 
 test('scanner maps camera permission denial as one terminal error and releases lifecycle', async () => {
   const events = [];
+  const track = { stop() { events.push('track-stop'); } };
   class FakeScanner {
     constructor() {}
     async start() { throw Object.assign(new Error('private camera detail'), { name: 'NotAllowedError' }); }
-    destroy() { events.push('destroy'); }
+    destroy() { events.push('package-destroy-delayed'); }
   }
-  const video = { srcObject: { active: true } };
+  const video = { srcObject: { getTracks: () => [track] } };
   const scanner = createQrScanner(video, () => assert.fail('must not emit'), (error) => events.push(error), FakeScanner);
   await scanner.start();
-  assert.deepEqual(events, ['destroy', { code: 'CAMERA_DENIED' }]);
+  assert.deepEqual(events, ['track-stop', 'package-destroy-delayed', { code: 'CAMERA_DENIED' }]);
+  assert.equal(video.srcObject, null);
+});
+
+test('scanner forwards one decoder error after synchronously stopping tracks', () => {
+  const events = [];
+  let decodeError;
+  const original = new Error('decoder worker failed');
+  const track = { stop() { events.push('track-stop'); } };
+  class FakeScanner {
+    constructor(_video, _callback, options) { decodeError = options.onDecodeError; }
+    destroy() { events.push('package-destroy-delayed'); }
+  }
+  const video = { srcObject: { getTracks: () => [track] } };
+  createQrScanner(video, () => assert.fail('must not emit'), (error) => events.push(error), FakeScanner);
+  decodeError(original);
+  decodeError(new Error('second error'));
+  assert.deepEqual(events, ['track-stop', 'package-destroy-delayed', original]);
+  assert.equal(video.srcObject, null);
+});
+
+test('scanner ignores the pinned no-code frame error without terminating the scan', () => {
+  const events = [];
+  let decodeError;
+  class FakeScanner {
+    static NO_QR_CODE_FOUND = 'No QR code found';
+    constructor(_video, _callback, options) { decodeError = options.onDecodeError; }
+    destroy() { events.push('destroy'); }
+  }
+  const video = { srcObject: { getTracks: () => [] } };
+  const scanner = createQrScanner(video, () => {}, (error) => events.push(error), FakeScanner);
+  decodeError(FakeScanner.NO_QR_CODE_FOUND);
+  assert.deepEqual(events, []);
+  scanner.destroy();
+});
+
+test('generic start errors stop a stream acquired before start rejects', async () => {
+  const events = [];
+  const original = new Error('start failed');
+  const track = { stop() { events.push('track-stop'); } };
+  const video = { srcObject: null };
+  class FakeScanner {
+    constructor() {}
+    async start() {
+      video.srcObject = { getTracks: () => [track] };
+      throw original;
+    }
+    destroy() { events.push('package-destroy-delayed'); }
+  }
+  const scanner = createQrScanner(video, () => assert.fail('must not emit'), (error) => events.push(error), FakeScanner);
+  await scanner.start();
+  assert.deepEqual(events, ['track-stop', 'package-destroy-delayed', original]);
+  assert.equal(video.srcObject, null);
+});
+
+test('public destroy synchronously stops all tracks exactly once before package cleanup', () => {
+  const events = [];
+  const tracks = [1, 2].map((id) => ({ stop() { events.push(`track-${id}-stop`); } }));
+  class FakeScanner {
+    constructor() {}
+    destroy() { events.push('package-destroy-delayed'); }
+  }
+  const video = { srcObject: { getTracks: () => tracks } };
+  const scanner = createQrScanner(video, () => {}, () => {}, FakeScanner);
+  scanner.destroy();
+  scanner.destroy();
+  assert.deepEqual(events, ['track-1-stop', 'track-2-stop', 'package-destroy-delayed']);
   assert.equal(video.srcObject, null);
 });
 
@@ -184,6 +256,50 @@ test('offline queue clears malformed persisted JSON immediately', () => {
   assert.equal(storage.storedValue(), null);
 });
 
+test('offline queue degrades to safe deduplicated memory when storage is disabled', () => {
+  const disabledStorage = {
+    getItem() { throw Object.assign(new Error('private security detail'), { name: 'SecurityError' }); },
+    setItem() { throw Object.assign(new Error('private security detail'), { name: 'SecurityError' }); },
+    removeItem() { throw Object.assign(new Error('private security detail'), { name: 'SecurityError' }); },
+  };
+  const queue = createOfflineScanQueue(disabledStorage);
+  assert.deepEqual(queue.list(), []);
+  assert.deepEqual(queue.enqueue(VALID_PAYLOAD, 'event-1', 10), {
+    payload: VALID_PAYLOAD, eventId: 'event-1', queuedAt: 10,
+  });
+  queue.enqueue(VALID_PAYLOAD, 'event-1', 20);
+  assert.deepEqual(queue.list(), [
+    { payload: VALID_PAYLOAD, eventId: 'event-1', queuedAt: 10 },
+  ]);
+  assert.equal(queue.removeTerminal(VALID_PAYLOAD, 'event-1', { status: 'connected' }), true);
+  assert.deepEqual(queue.list(), []);
+  assert.doesNotThrow(() => queue.clear());
+});
+
+test('offline queue preserves sanitized memory state when persistence hits quota', () => {
+  const initial = JSON.stringify([
+    { payload: VALID_PAYLOAD, eventId: 'event-1', queuedAt: 1 },
+    { payload: VALID_PAYLOAD, eventId: 'private-event', queuedAt: 2, email: 'private@example.com' },
+  ]);
+  const quotaStorage = {
+    getItem() { return initial; },
+    setItem() { throw Object.assign(new Error('private quota detail'), { name: 'QuotaExceededError' }); },
+    removeItem() { throw Object.assign(new Error('private quota detail'), { name: 'QuotaExceededError' }); },
+  };
+  const queue = createOfflineScanQueue(quotaStorage);
+  assert.deepEqual(queue.list(), [
+    { payload: VALID_PAYLOAD, eventId: 'event-1', queuedAt: 1 },
+  ]);
+  queue.enqueue(VALID_PAYLOAD, 'event-2', 3);
+  assert.deepEqual(queue.list(), [
+    { payload: VALID_PAYLOAD, eventId: 'event-1', queuedAt: 1 },
+    { payload: VALID_PAYLOAD, eventId: 'event-2', queuedAt: 3 },
+  ]);
+  assert.equal(queue.remove('missing', 'event'), false);
+  assert.doesNotThrow(() => queue.clear());
+  assert.deepEqual(queue.list(), []);
+});
+
 test('connectQr invokes only the protected function and returns its normalized response', async () => {
   const calls = [];
   const response = {
@@ -201,10 +317,10 @@ test('connectQr invokes only the protected function and returns its normalized r
   assert.deepEqual(calls, [['connect-qr', { body: { payload: VALID_PAYLOAD, eventId: 'event-1' } }]]);
 });
 
-test('connectQr accepts only terminal no-person relationships for self and invalid', async () => {
+test('connectQr accepts explicit terminal no-person relationships for self and invalid', async () => {
   for (const response of [
     { status: 'self', person: null },
-    { status: 'invalid' },
+    { status: 'invalid', person: null },
   ]) {
     const client = { functions: { async invoke() { return { data: response, error: null }; } } };
     assert.deepEqual(await connectQr(client, VALID_PAYLOAD, 'event-1'), response);
@@ -225,7 +341,18 @@ test('connectQr rejects malformed or leaky success responses with one safe error
     { status: 'connected', person: { ...validPerson, tags: ['safe', 7] } },
     { status: 'connected', person: { ...validPerson, displayName: null } },
     { status: 'self', person: validPerson },
+    { status: 'self' },
+    { status: 'invalid' },
     { status: 'invalid', person: null, debug: 'private' },
+    Object.defineProperty({ status: 'self', person: null }, 'debug', {
+      value: 'private', enumerable: false,
+    }),
+    {
+      status: 'connected',
+      person: Object.defineProperty({ ...validPerson }, 'privateField', {
+        value: 'private', enumerable: false,
+      }),
+    },
   ];
   for (const response of invalidResponses) {
     const client = { functions: { async invoke() { return { data: response, error: null }; } } };

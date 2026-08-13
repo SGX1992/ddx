@@ -3,12 +3,14 @@ import test from 'node:test';
 import { createSupabaseClient } from '../src/supabase-client.js';
 import { createAuthService } from '../src/auth.js';
 
+const VALID_KEY = 'sb_publishable_0123456789abcdefghijklmnopqrstuv';
+
 test('creates one browser client with persistent, refreshing URL-aware auth', () => {
   const calls = [];
   const client = {};
   const result = createSupabaseClient({
     supabaseUrl: 'https://wjoapjwxfxzoelnaubom.supabase.co',
-    publishableKey: 'sb_publishable_example_key',
+    publishableKey: VALID_KEY,
   }, (...args) => {
     calls.push(args);
     return client;
@@ -17,7 +19,7 @@ test('creates one browser client with persistent, refreshing URL-aware auth', ()
   assert.equal(result, client);
   assert.deepEqual(calls, [[
     'https://wjoapjwxfxzoelnaubom.supabase.co',
-    'sb_publishable_example_key',
+    VALID_KEY,
     {
       auth: {
         persistSession: true,
@@ -37,10 +39,11 @@ test('rejects a server-side key before constructing a browser client', () => {
 
 test('rejects malformed browser URLs and implausible publishable keys before construction', () => {
   const invalidConfigs = [
-    { supabaseUrl: 'not a URL', publishableKey: 'sb_publishable_example_key' },
-    { supabaseUrl: 'ftp://project.supabase.co', publishableKey: 'sb_publishable_example_key' },
-    { supabaseUrl: ' https://project.supabase.co ', publishableKey: 'sb_publishable_example_key' },
+    { supabaseUrl: 'not a URL', publishableKey: VALID_KEY },
+    { supabaseUrl: 'ftp://project.supabase.co', publishableKey: VALID_KEY },
+    { supabaseUrl: ' https://project.supabase.co ', publishableKey: VALID_KEY },
     { supabaseUrl: 'https://project.supabase.co', publishableKey: 'sb_publishable_' },
+    { supabaseUrl: 'https://project.supabase.co', publishableKey: 'sb_publishable_short' },
     { supabaseUrl: 'https://project.supabase.co', publishableKey: 'sb_publishable_   ' },
     { supabaseUrl: 'https://project.supabase.co', publishableKey: 'service_role_forbidden' },
     { supabaseUrl: 'https://project.supabase.co', publishableKey: 'sb_secret_forbidden' },

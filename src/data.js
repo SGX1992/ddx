@@ -139,6 +139,7 @@ export function createDataService(client, { now = () => new Date() } = {}) {
       .select(columns)
       .eq('event_status', 'active')
       .order('starts_at', { ascending: true })
+      .order('event_id', { ascending: true })
       .limit(1)
       .maybeSingle());
     if (active) return active;
@@ -149,6 +150,7 @@ export function createDataService(client, { now = () => new Date() } = {}) {
       .in('event_status', ['active', 'draft'])
       .gte('starts_at', now().toISOString())
       .order('starts_at', { ascending: true })
+      .order('event_id', { ascending: true })
       .limit(1)
       .maybeSingle());
   }
@@ -174,6 +176,7 @@ export function createDataService(client, { now = () => new Date() } = {}) {
       .select(SPONSOR_CONTEXT_COLUMNS)
       .eq('event_id', eventId)
       .order('sponsor_name', { ascending: true })
+      .order('sponsor_id', { ascending: true })
       .limit(1)
       .maybeSingle());
     if (!row) return null;
@@ -193,7 +196,8 @@ export function createDataService(client, { now = () => new Date() } = {}) {
         .from('agenda_sessions')
         .select(AGENDA_COLUMNS)
         .eq('event_id', eventId)
-        .order('starts_at', { ascending: true }));
+        .order('starts_at', { ascending: true })
+        .order('id', { ascending: true }));
       return (rows ?? []).map(normalizeAgendaSession);
     },
 
@@ -201,7 +205,8 @@ export function createDataService(client, { now = () => new Date() } = {}) {
       const rows = unwrap(await client
         .from('my_connections')
         .select(CONNECTION_COLUMNS)
-        .order('connected_at', { ascending: false }));
+        .order('connected_at', { ascending: false })
+        .order('connection_id', { ascending: true }));
       return (rows ?? []).map(normalizeConnection);
     },
 
@@ -278,7 +283,11 @@ export function createDataService(client, { now = () => new Date() } = {}) {
           .limit(1)
           .maybeSingle());
       }
-      if (!row) throw new Error('Unable to record sponsor lead');
+      if (!row) {
+        throw Object.assign(new Error('Unable to record sponsor lead'), {
+          code: 'UNKNOWN',
+        });
+      }
       return {
         id: row.id,
         sponsorId: row.sponsor_id,
