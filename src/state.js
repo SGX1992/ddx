@@ -18,26 +18,54 @@ const HASH_SAFE_SCREENS = new Set([
 ]);
 const CAMERA_DECISIONS = new Set(['prompt', 'granted', 'denied']);
 const SYNC_STATES = new Set(['idle', 'loading', 'synced', 'pending', 'error']);
+const MAX_STATE_LIST_ITEMS = 2_000;
+const MAX_NESTED_LIST_ITEMS = 100;
 
 const SENSITIVE_STRING_PATTERNS = [
   /[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}/i,
-  /(?:\+\s*\d|\(\s*\d{2,4}\s*\))[\d\s().-]{6,}\d/,
-  /\b\d{3}[-.\s]\d{3}[-.\s]\d{4}\b/,
   /https?:\/\/(?:[^/\s]+\.)?linkedin\.com(?:\/|\b)/i,
   /ddx:\/\/connect\/v1\/\S+/i,
   /\bsb_(?:secret|publishable)_[a-z0-9_-]+/i,
   /[a-z0-9_-]{8,}\.[a-z0-9_-]{8,}\.[a-z0-9_-]{8,}/i,
+  /\b(?:access[_ -]?token|refresh[_ -]?token|qr[_ -]?token|token|api[_ -]?key|secret[_ -]?key|publishable[_ -]?key)\s*[:=]\s*\S+/i,
+  /\b(?:access[_ -]?token|refresh[_ -]?token|qr[_ -]?token|api[_ -]?key|secret[_ -]?key|publishable[_ -]?key|ddx[_ -]?token)\b\s+\S+/i,
 ];
+const CONTACT_STRING_PATTERNS = [
+  /(?:\+\s*\d|\(\s*\d{2,4}\s*\))[\d\s().-]{6,}\d/,
+  /\b\d{3}[-.\s]\d{3}[-.\s]\d{4}\b/,
+  /\b\d{3}[-.\s]\d{4}\b/,
+  /\b\d{10,15}\b/,
+];
+const SENSITIVE_URL_PARAMETER_NAMES = new Set([
+  'accesstoken', 'refreshtoken', 'qrtoken', 'token', 'code', 'verificationcode',
+  'key', 'apikey', 'publishablekey', 'email', 'phone', 'otp', 'secret',
+  'session', 'password', 'credential', 'authorization', 'jwt',
+]);
+const RFC3339 = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.(\d{1,9}))?(Z|([+-])(\d{2}):(\d{2}))$/;
+const ERROR_CODE_NUMBER = /\b(?:otp|one[- ]?time(?: password| code)?|verification code|code)\b[^\d]{0,12}\d{4,8}\b/i;
+const NUMBER_ERROR_CODE = /\b\d{4,8}\b[^\d]{0,12}\b(?:otp|one[- ]?time(?: password| code)?|verification code|code)\b/i;
 
 function fail(label, detail) {
   throw new TypeError(`${label} violates the application state schema: ${detail}`);
 }
 
-function inspectString(value, label, { allowHttp = false } = {}) {
+function inspectString(value, label, {
+  allowHttp = false,
+  contactText = false,
+  errorText = false,
+  required = false,
+} = {}) {
   if (typeof value !== 'string') fail(label, 'expected a string');
   const inspected = value.trim();
+  if (required && inspected.length === 0) fail(label, 'must not be blank');
   if (SENSITIVE_STRING_PATTERNS.some((pattern) => pattern.test(inspected))) {
     fail(label, 'sensitive string values are not allowed');
+  }
+  if (contactText && CONTACT_STRING_PATTERNS.some((pattern) => pattern.test(inspected))) {
+    fail(label, 'phone-like string values are not allowed');
+  }
+  if (errorText && (ERROR_CODE_NUMBER.test(inspected) || NUMBER_ERROR_CODE.test(inspected))) {
+    fail(label, 'OTP and code-number phrases are not allowed');
   }
   if (!allowHttp && /https?:\/\/\S+/i.test(inspected)) {
     fail(label, 'HTTP contact URLs are not allowed');
@@ -77,21 +105,89 @@ function enumValue(values, name) {
   };
 }
 
-const safeString = stringValue();
+const safeString = stringValue({ contactText: true });
+const meaningfulString = stringValue({ contactText: true, required: true });
+const identifierString = stringValue({ required: true });
+const errorText = stringValue({ contactText: true, errorText: true, required: true });
+const timestampString = (value, label) => {
+  inspectString(value, label, { required: true });
+  const inspected = value.trim();
+  const match = inspected.match(RFC3339);
+  if (!match || !Number.isFinite(Date.parse(inspected))) {
+    fail(label, 'expected an RFC3339 timestamp');
+  }
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  const hour = Number(match[4]);
+  const minute = Number(match[5]);
+  const second = Number(match[6]);
+  const offsetHour = match[10] === undefined ? 0 : Number(match[10]);
+  const offsetMinute = match[11] === undefined ? 0 : Number(match[11]);
+  const leapYear = year % 4 === 0 && (year % 100 !== 0 || year % 400 === 0);
+  const daysInMonth = [31, leapYear ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+  if (month < 1 || month > 12 || day < 1 || day > daysInMonth[month - 1]
+    || hour > 23 || minute > 59 || second > 59 || offsetHour > 23 || offsetMinute > 59) {
+    fail(label, 'expected a real RFC3339 calendar timestamp');
+  }
+  return value;
+};
 const safeImageUrl = nullable((value, label) => {
-  inspectString(value, label, { allowHttp: true });
+  inspectString(value, label, { allowHttp: true, required: true });
   let parsed;
   try {
-    parsed = new URL(value);
+    parsed = new URL(value.trim());
   } catch {
     fail(label, 'expected an HTTP(S) image URL or null');
   }
   if (!['http:', 'https:'].includes(parsed.protocol) || parsed.username || parsed.password) {
     fail(label, 'expected a credential-free HTTP(S) image URL');
   }
+  if (parsed.hostname === 'linkedin.com' || parsed.hostname.endsWith('.linkedin.com')) {
+    fail(label, 'LinkedIn/contact URLs are not allowed');
+  }
+  if (/\/(?:contact|contacts)(?:\/|$)/i.test(parsed.pathname)) {
+    fail(label, 'contact URLs are not allowed');
+  }
+  for (const [key, parameterValue] of parsed.searchParams) {
+    if (isSensitiveUrlParameter(key)
+      || [...SENSITIVE_STRING_PATTERNS, ...CONTACT_STRING_PATTERNS]
+        .some((pattern) => pattern.test(parameterValue.trim()))) {
+      fail(label, 'sensitive URL parameters are not allowed');
+    }
+  }
+  let decodedHash = parsed.hash;
+  try {
+    decodedHash = decodeURIComponent(parsed.hash);
+  } catch {
+    // The raw hash is still inspected when percent-decoding is malformed.
+  }
+  if (hasSensitiveUrlFragment(decodedHash)) {
+    fail(label, 'sensitive URL fragments are not allowed');
+  }
   return value;
 });
-const nullableString = nullable(safeString);
+const nullableMeaningfulString = nullable(meaningfulString);
+const nullableTimestamp = nullable(timestampString);
+
+function queuedAtValue(value, label) {
+  if (typeof value !== 'number' || !Number.isFinite(value) || value < 0) {
+    fail(label, 'expected a finite non-negative Task 5 queue timestamp');
+  }
+  return value;
+}
+
+function isSensitiveUrlParameter(name) {
+  return SENSITIVE_URL_PARAMETER_NAMES.has(name.replace(/[^a-z0-9]/gi, '').toLowerCase());
+}
+
+function hasSensitiveUrlFragment(hash) {
+  const fragment = hash.replace(/^#/, '');
+  return fragment.split(/[?&]/).some((component) => {
+    const rawName = component.split(/[=:]/, 1)[0].split('/').at(-1);
+    return rawName ? isSensitiveUrlParameter(rawName) : false;
+  });
+}
 
 function ownDataDescriptors(value, label, expectedPrototype) {
   if (!value || typeof value !== 'object' || Object.getPrototypeOf(value) !== expectedPrototype) {
@@ -136,18 +232,29 @@ function recordSchema(fields, required = []) {
   };
 }
 
-function arrayOf(itemSchema) {
+function arrayOf(itemSchema, maximum = MAX_NESTED_LIST_ITEMS) {
   return (value, label, ancestors = new Set()) => {
-    const descriptors = ownDataDescriptors(value, label, Array.prototype);
-    const length = descriptors.length?.value;
+    if (!value || typeof value !== 'object' || Object.getPrototypeOf(value) !== Array.prototype) {
+      fail(label, 'expected an array');
+    }
+    if (Object.getOwnPropertySymbols(value).length > 0) fail(label, 'symbol properties are not allowed');
+    const lengthDescriptor = Object.getOwnPropertyDescriptor(value, 'length');
+    if (!lengthDescriptor || !Object.hasOwn(lengthDescriptor, 'value')) {
+      fail(label, 'array length must be a data property');
+    }
+    const length = lengthDescriptor.value;
     if (!Number.isSafeInteger(length) || length < 0) fail(label, 'invalid array length');
-    const expectedKeys = new Set(['length']);
-    for (let index = 0; index < length; index += 1) expectedKeys.add(String(index));
+    if (length > maximum) fail(label, `array exceeds maximum length ${maximum}`);
+    const descriptors = Object.getOwnPropertyDescriptors(value);
+    const descriptorKeys = Object.keys(descriptors);
+    if (descriptorKeys.length !== length + 1) fail(label, 'array must be dense');
     for (const [key, descriptor] of Object.entries(descriptors)) {
-      if (!expectedKeys.has(key)) fail(`${label}.${key}`, 'extra array properties are not allowed');
+      if (!Object.hasOwn(descriptor, 'value')) fail(`${label}.${key}`, 'accessors are not allowed');
+      if (key !== 'length' && (!/^(?:0|[1-9]\d*)$/.test(key) || Number(key) >= length)) {
+        fail(`${label}.${key}`, 'extra array properties are not allowed');
+      }
       if (key !== 'length' && !descriptor.enumerable) fail(`${label}.${key}`, 'array items must be enumerable');
     }
-    if (Object.keys(descriptors).length !== length + 1) fail(label, 'array must be dense');
     return withAncestor(value, label, ancestors, () => {
       const copy = [];
       for (let index = 0; index < length; index += 1) {
@@ -162,76 +269,76 @@ function arrayOf(itemSchema) {
 
 const sessionSchema = nullable(recordSchema({
   authenticated: trueValue,
-  userId: safeString,
+  userId: identifierString,
 }, ['authenticated', 'userId']));
 
 const attendeeSchema = recordSchema({
-  id: safeString,
-  displayName: safeString,
-  jobTitle: nullableString,
-  company: nullableString,
+  id: identifierString,
+  displayName: meaningfulString,
+  jobTitle: nullableMeaningfulString,
+  company: nullableMeaningfulString,
   avatarUrl: safeImageUrl,
-  conversationPrompt: nullableString,
+  conversationPrompt: nullableMeaningfulString,
 }, ['id', 'displayName']);
 
 const eventSchema = recordSchema({
-  id: safeString,
-  slug: safeString,
-  name: safeString,
-  startsAt: safeString,
-  endsAt: safeString,
-  timezone: safeString,
-  venue: nullableString,
-  city: nullableString,
-  status: safeString,
+  id: identifierString,
+  slug: identifierString,
+  name: meaningfulString,
+  startsAt: timestampString,
+  endsAt: timestampString,
+  timezone: meaningfulString,
+  venue: nullableMeaningfulString,
+  city: nullableMeaningfulString,
+  status: identifierString,
 }, ['id', 'name']);
 
 const agendaItemSchema = recordSchema({
-  id: safeString,
-  eventId: safeString,
-  title: safeString,
-  description: nullableString,
-  startsAt: safeString,
-  endsAt: safeString,
-  location: nullableString,
-  track: nullableString,
-  speakerNames: arrayOf(safeString),
+  id: identifierString,
+  eventId: identifierString,
+  title: meaningfulString,
+  description: nullableMeaningfulString,
+  startsAt: timestampString,
+  endsAt: timestampString,
+  location: nullableMeaningfulString,
+  track: nullableMeaningfulString,
+  speakerNames: arrayOf(meaningfulString),
 }, ['id', 'eventId', 'title']);
 
 const connectionSchema = recordSchema({
-  connectionId: safeString,
-  eventId: safeString,
-  connectedAt: safeString,
-  attendeeId: safeString,
-  displayName: safeString,
-  jobTitle: nullableString,
-  company: nullableString,
+  connectionId: identifierString,
+  eventId: identifierString,
+  connectedAt: timestampString,
+  attendeeId: identifierString,
+  displayName: meaningfulString,
+  jobTitle: nullableMeaningfulString,
+  company: nullableMeaningfulString,
   avatarUrl: safeImageUrl,
-  conversationPrompt: nullableString,
-  noteId: nullableString,
+  conversationPrompt: nullableMeaningfulString,
+  noteId: nullable(identifierString),
   note: safeString,
-  tags: arrayOf(safeString),
-  noteUpdatedAt: nullableString,
+  tags: arrayOf(meaningfulString),
+  noteUpdatedAt: nullableTimestamp,
 }, ['connectionId', 'eventId', 'attendeeId', 'displayName']);
 
 const pendingScanSchema = nullable(recordSchema({
-  queued: booleanValue,
-  eventId: safeString,
-  queuedAt: safeString,
-}, ['queued']));
+  queued: trueValue,
+  eventId: identifierString,
+  queuedAt: queuedAtValue,
+}, ['queued', 'eventId', 'queuedAt']));
 
 const sponsorContextSchema = nullable(recordSchema({
-  sponsorId: safeString,
-  eventId: safeString,
-  name: safeString,
-  memberRole: safeString,
+  sponsorId: identifierString,
+  eventId: identifierString,
+  name: meaningfulString,
+  memberRole: meaningfulString,
   count: countValue,
 }, ['sponsorId', 'eventId', 'name', 'memberRole', 'count']));
 
 const errorSchema = nullable(recordSchema({
-  code: safeString,
-  title: safeString,
-  message: safeString,
+  code: identifierString,
+  title: errorText,
+  message: errorText,
   retryable: booleanValue,
 }, ['code']));
 
@@ -240,8 +347,8 @@ const STATE_SCHEMA = Object.freeze({
   session: sessionSchema,
   currentUser: nullable(attendeeSchema),
   event: nullable(eventSchema),
-  agenda: arrayOf(agendaItemSchema),
-  connections: arrayOf(connectionSchema),
+  agenda: arrayOf(agendaItemSchema, MAX_STATE_LIST_ITEMS),
+  connections: arrayOf(connectionSchema, MAX_STATE_LIST_ITEMS),
   selectedPerson: nullable(connectionSchema),
   cameraDecision: enumValue(CAMERA_DECISIONS, 'camera decision'),
   pendingScan: pendingScanSchema,
@@ -317,11 +424,12 @@ function screenFromHash(hash) {
 
 export function resolveInitialScreen({ hash, session, profileComplete, pendingScan }) {
   const requested = screenFromHash(hash);
+  const hasPendingScan = pendingScan?.queued === true;
   if (!session) {
-    if (pendingScan) return 'qrteaser';
+    if (hasPendingScan) return 'qrteaser';
     return requested && PUBLIC_HASH_SCREENS.has(requested) ? requested : 'signin';
   }
-  if (pendingScan) return 'connecting';
+  if (hasPendingScan) return 'connecting';
   if (!profileComplete) return 'onboard';
   return requested && AUTHENTICATED_HASH_SCREENS.has(requested) ? requested : 'home';
 }
@@ -336,16 +444,17 @@ export function createAppState(initial = {}, { writeHash = defaultWriteHash } = 
   const subscribers = new Set();
   const transitions = [];
   let notifying = false;
+  let commitDepth = 0;
 
   function getState() {
     return state;
   }
 
-  function notifyCommitted(next, previous) {
-    transitions.push({ next, previous, subscribers: [...subscribers] });
-    if (notifying) return;
+  function drainTransitions() {
+    if (notifying || commitDepth > 0) return;
     notifying = true;
-    let firstError = null;
+    let didThrow = false;
+    let firstThrown;
     try {
       while (transitions.length > 0) {
         const transition = transitions.shift();
@@ -353,14 +462,17 @@ export function createAppState(initial = {}, { writeHash = defaultWriteHash } = 
           try {
             subscriber(transition.next, transition.previous);
           } catch (error) {
-            firstError ??= error;
+            if (!didThrow) {
+              didThrow = true;
+              firstThrown = error;
+            }
           }
         }
       }
     } finally {
       notifying = false;
     }
-    if (firstError) throw firstError;
+    if (didThrow) throw firstThrown;
   }
 
   function setState(patch) {
@@ -369,15 +481,27 @@ export function createAppState(initial = {}, { writeHash = defaultWriteHash } = 
     const signingOut = Object.hasOwn(safePatch, 'session')
       && safePatch.session === null
       && previous.session !== null;
-    const next = signingOut ? signedOutState() : { ...previous, ...safePatch };
-    const requestedScreen = next.screen;
-    next.screen = sanitizeScreen(next.screen, next);
-    state = deepFreeze(next);
-    if (signingOut || Object.hasOwn(safePatch, 'screen') || requestedScreen !== next.screen) {
-      updateHash(next.screen, writeHash);
+    let committed;
+    commitDepth += 1;
+    try {
+      const next = signingOut ? signedOutState() : { ...previous, ...safePatch };
+      const requestedScreen = next.screen;
+      next.screen = sanitizeScreen(next.screen, next);
+      committed = deepFreeze(next);
+      state = committed;
+      transitions.push({
+        next: committed,
+        previous,
+        subscribers: [...subscribers],
+      });
+      if (signingOut || Object.hasOwn(safePatch, 'screen') || requestedScreen !== next.screen) {
+        updateHash(next.screen, writeHash);
+      }
+    } finally {
+      commitDepth -= 1;
     }
-    notifyCommitted(state, previous);
-    return state;
+    drainTransitions();
+    return committed;
   }
 
   function subscribe(callback) {

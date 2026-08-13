@@ -20,6 +20,8 @@ const STATE_KEYS = [
   'sponsorContext', 'syncState',
 ];
 
+const PENDING_SCAN = Object.freeze({ queued: true, eventId: 'event-1', queuedAt: 100 });
+
 function authenticatedState(initial = {}) {
   return createAppState({
     session: { authenticated: true, userId: 'auth-user-current' },
@@ -40,7 +42,7 @@ test('resolves the required initial routing matrix', () => {
 });
 
 test('resumes a pending cold scan through sign-in and OTP without exposing its QR payload', () => {
-  const pendingScan = { queued: true };
+  const pendingScan = PENDING_SCAN;
 
   assert.equal(resolveInitialScreen({ hash: '#qrteaser', session: null, profileComplete: false, pendingScan: null }), 'signin');
   assert.equal(resolveInitialScreen({ hash: '#connected', session: null, profileComplete: false, pendingScan }), 'qrteaser');
@@ -54,7 +56,7 @@ test('resumes a pending cold scan through sign-in and OTP without exposing its Q
   state.route('connecting');
 
   assert.equal(state.getState().screen, 'connecting');
-  assert.deepEqual(state.getState().pendingScan, { queued: true });
+  assert.deepEqual(state.getState().pendingScan, PENDING_SCAN);
 });
 
 test('models camera grant and denial transitions', () => {
@@ -76,7 +78,7 @@ test('models connected, duplicate, invalid, self, and pending-network scan outco
     connectionId: 'connection-1', eventId: 'event-1', connectedAt: '2026-09-17T10:31:00Z',
     attendeeId: 'attendee-maya', displayName: 'Maya Chen',
   };
-  const state = authenticatedState({ pendingScan: { queued: true } });
+  const state = authenticatedState({ pendingScan: PENDING_SCAN });
 
   state.route('connecting');
   state.setState({ selectedPerson: person, pendingScan: null, syncState: 'synced' });
@@ -90,7 +92,7 @@ test('models connected, duplicate, invalid, self, and pending-network scan outco
     assert.equal(state.getState().screen, 'qrerror');
   }
 
-  state.setState({ pendingScan: { queued: true }, syncState: 'pending', error: { code: 'NETWORK', retryable: true } });
+  state.setState({ pendingScan: PENDING_SCAN, syncState: 'pending', error: { code: 'NETWORK', retryable: true } });
   state.route('networkerror');
   assert.equal(state.getState().screen, 'networkerror');
   assert.equal(state.getState().syncState, 'pending');
@@ -191,7 +193,7 @@ test('accepts the exact redacted projections needed by live UI integration', () 
       note: 'Follow up', tags: ['Research'], noteUpdatedAt: '2026-09-17T10:32:00Z',
     },
     cameraDecision: 'granted',
-    pendingScan: { queued: true, eventId: 'event-1', queuedAt: '2026-09-17T10:33:00Z' },
+    pendingScan: PENDING_SCAN,
     syncState: 'pending',
     sponsorContext: {
       sponsorId: 'sponsor-1', eventId: 'event-1', name: 'Synthetic Sponsor',
@@ -203,9 +205,7 @@ test('accepts the exact redacted projections needed by live UI integration', () 
 
   assert.equal(state.getState().session.userId, 'auth-user-1');
   assert.equal(state.getState().connections[0].displayName, 'Maya Chen');
-  assert.deepEqual(state.getState().pendingScan, {
-    queued: true, eventId: 'event-1', queuedAt: '2026-09-17T10:33:00Z',
-  });
+  assert.deepEqual(state.getState().pendingScan, PENDING_SCAN);
 });
 
 test('positive schemas reject unknown keys, aliases, and raw Task 5 service results', () => {
@@ -225,6 +225,7 @@ test('positive schemas reject unknown keys, aliases, and raw Task 5 service resu
     { connections: [rawConnection] },
     { selectedPerson: rawConnection },
     { pendingScan: { queued: true, payload: 'not-even-a-real-token' } },
+    { contactMap: { 'attendee-2': { email: 'maya@example.test' } } },
     { sponsorContext: { sponsorId: 'sponsor-1', eventId: 'event-1', name: 'Sponsor', memberRole: 'collector', count: 1, memberId: 'private' } },
     { error: { code: 'NETWORK', retryable: true, cause: 'private' } },
     { event: { id: 'event-1', name: 'DDX', supabase: { from() {} } } },
@@ -234,6 +235,24 @@ test('positive schemas reject unknown keys, aliases, and raw Task 5 service resu
     assert.throws(() => createAppState(patch), /schema|field|allowed|state/i);
     assert.throws(() => createAppState().setState(patch), /schema|field|allowed|state/i);
   }
+});
+
+test('requires a complete literal-true numeric pending marker and ignores false routing markers', () => {
+  assert.deepEqual(createAppState({ pendingScan: PENDING_SCAN }).getState().pendingScan, PENDING_SCAN);
+  for (const pendingScan of [
+    { queued: false, eventId: 'event-1', queuedAt: 100 },
+    { queued: true, queuedAt: 100 },
+    { queued: true, eventId: 'event-1' },
+    { queued: true, eventId: 'event-1', queuedAt: '100' },
+    { queued: true, eventId: 'event-1', queuedAt: -1 },
+    { queued: true, eventId: 'event-1', queuedAt: Number.POSITIVE_INFINITY },
+  ]) {
+    assert.throws(() => createAppState({ pendingScan }), /pendingScan|schema/i);
+  }
+  assert.equal(resolveInitialScreen({
+    hash: '#scan', session: null, profileComplete: false,
+    pendingScan: { queued: false, eventId: 'event-1', queuedAt: 100 },
+  }), 'signin');
 });
 
 test('rejects sensitive strings after trimming and when embedded in otherwise allowed fields', () => {
@@ -253,6 +272,67 @@ test('rejects sensitive strings after trimming and when embedded in otherwise al
       /sensitive|state/i,
     );
   }
+});
+
+test('applies field-specific text, error, and URL privacy validation without normal-copy false positives', () => {
+  assert.doesNotThrow(() => createAppState({
+    session: { authenticated: true, userId: '123e4567-e89b-12d3-a456-123456789012' },
+    event: { id: 'event-1', name: 'DDX 2026', startsAt: '2026-09-17T09:00:00-07:00' },
+    agenda: [{
+      id: 'agenda-1', eventId: 'event-1', title: 'Design Systems 101',
+      description: 'Session 2 begins at 10:30.',
+    }],
+    currentUser: {
+      id: 'attendee-1', displayName: 'Ari Chen',
+      avatarUrl: 'https://images.example.test/1234567890.png?monkey=banana#crop',
+    },
+    error: { code: 'NETWORK', title: 'Connection interrupted', message: 'Try again in 30 seconds.' },
+  }));
+
+  const sensitivePatches = [
+    { error: { code: 'OTP_INVALID', title: 'OTP code 481902 rejected' } },
+    { error: { code: 'OTP_INVALID', message: '481902 is the OTP code' } },
+    { error: { code: 'UNKNOWN', message: 'Contact maya@example.test for help' } },
+    { error: { code: 'UNKNOWN', message: 'Call 555-0100 for help' } },
+    { currentUser: { id: 'attendee-1', displayName: 'Maya +1 (555) 010-1234' } },
+    { event: { id: 'event-1', name: 'Use token=private-value' } },
+    { event: { id: 'event-1', name: 'Leaked access token private-value' } },
+    { currentUser: { id: 'attendee-1', displayName: 'Ari', avatarUrl: 'https://user:pass@images.example.test/a.png' } },
+    { currentUser: { id: 'attendee-1', displayName: 'Ari', avatarUrl: 'https://images.example.test/a.png?access_token=private' } },
+    { currentUser: { id: 'attendee-1', displayName: 'Ari', avatarUrl: 'https://images.example.test/a.png?verification_code=481902' } },
+    { currentUser: { id: 'attendee-1', displayName: 'Ari', avatarUrl: 'https://images.example.test/a.png#code=481902' } },
+    { currentUser: { id: 'attendee-1', displayName: 'Ari', avatarUrl: 'https://images.example.test/a.png#session=private' } },
+    { currentUser: { id: 'attendee-1', displayName: 'Ari', avatarUrl: 'https://linkedin.com/in/ari' } },
+    { currentUser: { id: 'attendee-1', displayName: 'Ari', avatarUrl: 'https://images.example.test/contact/ari' } },
+  ];
+  for (const patch of sensitivePatches) {
+    assert.throws(() => createAppState(patch), /sensitive|URL|schema/i);
+  }
+});
+
+test('requires meaningful IDs and labels and validates every timestamp field consistently', () => {
+  const invalid = [
+    { session: { authenticated: true, userId: '   ' } },
+    { session: { authenticated: false, userId: 'auth-user-1' } },
+    { currentUser: { id: '', displayName: 'Ari' } },
+    { currentUser: { id: 'attendee-1', displayName: '  ' } },
+    { currentUser: { id: 'attendee-1', displayName: 'Ari', company: '   ' } },
+    { event: { id: 'event-1', name: 'DDX', startsAt: 'September someday' } },
+    { event: { id: 'event-1', name: 'DDX', startsAt: '2026-02-31T10:00:00Z' } },
+    { agenda: [{ id: 'agenda-1', eventId: 'event-1', title: 'Talk', endsAt: '2026-09-17 10:00' }] },
+    { connections: [{
+      connectionId: 'connection-1', eventId: 'event-1', attendeeId: 'attendee-2',
+      displayName: 'Maya', connectedAt: 'tomorrow',
+    }] },
+    { selectedPerson: {
+      connectionId: 'connection-1', eventId: 'event-1', attendeeId: 'attendee-2',
+      displayName: 'Maya', noteUpdatedAt: '2026-99-99T10:00:00Z',
+    } },
+    { sponsorContext: {
+      sponsorId: 'sponsor-1', eventId: 'event-1', name: '', memberRole: 'collector', count: 1,
+    } },
+  ];
+  for (const patch of invalid) assert.throws(() => createAppState(patch), /schema/i);
 });
 
 test('rejects adversarial arrays and objects without invoking accessors', () => {
@@ -277,6 +357,19 @@ test('rejects adversarial arrays and objects without invoking accessors', () => 
     assert.throws(() => createAppState(patch), /accessor|array|symbol|schema|state/i);
   }
   assert.equal(reads, 0);
+});
+
+test('rejects enormous sparse and over-limit arrays in bounded time', () => {
+  const enormous = new Array(4_000_000_000);
+  const started = performance.now();
+  assert.throws(() => createAppState({ agenda: enormous }), /maximum|array|schema/i);
+  const elapsed = performance.now() - started;
+  assert.ok(elapsed < 250, `huge sparse array rejection took ${elapsed.toFixed(1)}ms`);
+
+  assert.throws(() => createAppState({ connections: new Array(2_001) }), /maximum|array|schema/i);
+  assert.throws(() => createAppState({ agenda: [{
+    id: 'agenda-1', eventId: 'event-1', title: 'Talk', speakerNames: new Array(101),
+  }] }), /maximum|array|schema/i);
 });
 
 test('queues reentrant subscriber transitions in commit order with coherent snapshots', () => {
@@ -341,6 +434,71 @@ test('keeps nested route hash writes in the same order as committed transitions'
 
   assert.deepEqual(hashes, ['#home', '#event']);
   assert.equal(state.getState().screen, 'event');
+});
+
+test('queues transitions before a reentrant hash writer calls route and setState', () => {
+  const hashes = [];
+  const seen = [];
+  let state;
+  state = createAppState({
+    session: { authenticated: true, userId: 'auth-user-1' },
+  }, {
+    writeHash(hash) {
+      hashes.push(hash);
+      if (hash === '#home') state.route('event');
+      if (hash === '#event') state.setState({ loading: true });
+    },
+  });
+  state.subscribe((next, previous) => {
+    seen.push(`${previous.screen}:${previous.loading}->${next.screen}:${next.loading}`);
+  });
+
+  state.route('home');
+
+  assert.deepEqual(hashes, ['#home', '#event']);
+  assert.deepEqual(seen, [
+    'signin:false->home:false',
+    'home:false->event:false',
+    'event:false->event:true',
+  ]);
+  assert.equal(state.getState().screen, 'event');
+  assert.equal(state.getState().loading, true);
+});
+
+test('rethrows exact falsy subscriber values after draining nested transitions', () => {
+  for (const thrown of [null, false, 0, '']) {
+    const state = authenticatedState();
+    const seen = [];
+    let nested = false;
+    state.subscribe((next, previous) => {
+      seen.push(`first:${previous.loading}->${next.loading}:${next.screen}`);
+      if (!nested) {
+        nested = true;
+        state.route('event');
+        throw thrown;
+      }
+    });
+    state.subscribe((next, previous) => {
+      seen.push(`second:${previous.loading}->${next.loading}:${next.screen}`);
+    });
+
+    const sentinel = Symbol('not-thrown');
+    let caught = sentinel;
+    try {
+      state.setState({ loading: true });
+    } catch (error) {
+      caught = error;
+    }
+
+    assert.notEqual(caught, sentinel);
+    assert.ok(Object.is(caught, thrown));
+    assert.deepEqual(seen, [
+      'first:false->true:signin',
+      'second:false->true:signin',
+      'first:true->true:event',
+      'second:true->true:event',
+    ]);
+  }
 });
 
 test('updates hashes only for stable review-safe destinations and sanitizes signed-out routes', () => {
