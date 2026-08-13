@@ -297,8 +297,8 @@ svg.ic{width:19px;height:19px;stroke:currentColor;stroke-width:2;fill:none;strok
 
 /* ====== SCANNER ====== */
 #scan{background:#050505}
-.viewport{position:absolute;inset:0;overflow:hidden}
-.viewport [data-camera-view]{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;background:#111}
+.scan-stage{position:absolute;inset:0;overflow:hidden}
+.scan-stage [data-camera-view]{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;background:#111}
 .reticle{position:absolute;z-index:2;top:42%;left:50%;transform:translate(-50%,-54%);width:244px;height:244px}
 .reticle i{position:absolute;width:52px;height:52px;border:0 solid var(--yellow)}
 .reticle i:nth-child(1){top:0;left:0;border-top-width:4px;border-left-width:4px;border-top-left-radius:22px}
@@ -972,7 +972,7 @@ button.inforow{width:100%;border:0;background:transparent;color:inherit;font:inh
 
   <!-- ================= SCANNER ================= -->
   <section class="screen" id="scan">
-    <div class="viewport">
+    <div class="scan-stage">
       <video data-camera-view autoplay playsinline muted aria-label="Camera view for scanning DDX QR codes"></video>
       <div class="reticle"><i></i><i></i><i></i><i></i><div class="beam"></div></div>
       <div class="scanlabel"><span>Fit the QR code inside the frame</span></div>

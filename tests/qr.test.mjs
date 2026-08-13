@@ -35,6 +35,134 @@ test('renders a validated badge payload to the supplied canvas', async () => {
   await assert.rejects(renderBadgeQr(canvas, 'https://example.com', { toCanvas() {} }), /Invalid DDX QR payload/);
 });
 
+function frameBackedScannerHarness({ startError, destroyError } = {}) {
+  const events = [];
+  const clearCalls = [];
+  const canvas = {
+    width: 17,
+    height: 11,
+    getContext(kind) {
+      assert.equal(kind, '2d');
+      return {
+        clearRect(...args) {
+          events.push('clear-frame');
+          clearCalls.push(args);
+        },
+      };
+    },
+  };
+  let decode;
+  let decodeError;
+  let instance;
+
+  class FakeScanner {
+    constructor(_video, onDecode, options) {
+      decode = onDecode;
+      decodeError = options.onDecodeError;
+      instance = this;
+      this.$canvas = canvas;
+      this._qrEnginePromise = Promise.resolve({ privateWorker: true });
+      this._onDecode = onDecode;
+      this._onDecodeError = options.onDecodeError;
+    }
+    async start() {
+      events.push('start');
+      if (startError) throw startError;
+    }
+    pause(stopStreamImmediately) { events.push(['pause', stopStreamImmediately]); }
+    destroy() {
+      events.push('destroy');
+      if (destroyError) throw destroyError;
+    }
+  }
+
+  return {
+    FakeScanner,
+    canvas,
+    clearCalls,
+    events,
+    decode(result) { decode(result); },
+    decodeError(error) { decodeError(error); },
+    instance() { return instance; },
+  };
+}
+
+async function assertFrameRelease(trigger, harnessOptions) {
+  const harness = frameBackedScannerHarness(harnessOptions);
+  const video = { srcObject: { getTracks: () => [] } };
+  const payloads = [];
+  const errors = [];
+  const adapter = createQrScanner(
+    video,
+    (payload) => payloads.push(payload),
+    (error) => errors.push(error),
+    harness.FakeScanner,
+  );
+
+  await trigger({ adapter, harness });
+
+  const packageScanner = harness.instance();
+  assert.deepEqual(harness.clearCalls, [[0, 0, 17, 11]]);
+  assert.equal(harness.canvas.width, 0);
+  assert.equal(harness.canvas.height, 0);
+  assert.ok(harness.events.indexOf('destroy') < harness.events.indexOf('clear-frame'));
+  assert.equal(packageScanner.$canvas, null);
+  assert.equal(packageScanner._qrEnginePromise, null);
+  assert.equal(packageScanner._onDecode, null);
+  assert.equal(packageScanner._onDecodeError, null);
+  assert.equal(video.srcObject, null);
+
+  const lifecycleBeforeRepeat = [...harness.events];
+  adapter.destroy();
+  await adapter.start();
+  assert.deepEqual(harness.events, lifecycleBeforeRepeat);
+  return { errors, packageScanner, payloads };
+}
+
+test('scanner erases its package frame after a valid decode', async () => {
+  const result = await assertFrameRelease(async ({ harness }) => {
+    harness.decode({ data: VALID_PAYLOAD, cornerPoints: [{ x: 1, y: 2 }] });
+  });
+  assert.deepEqual(result.payloads, [VALID_PAYLOAD]);
+  assert.deepEqual(result.errors, []);
+});
+
+test('scanner erases its package frame after an invalid decode', async () => {
+  const result = await assertFrameRelease(async ({ harness }) => {
+    harness.decode({ data: 'not-ddx', cornerPoints: [{ x: 3, y: 4 }] });
+  });
+  assert.deepEqual(result.payloads, []);
+  assert.deepEqual(result.errors, [{ code: 'INVALID_QR' }]);
+});
+
+test('scanner erases its package frame after a decoder failure', async () => {
+  const original = new Error('decoder failed');
+  const result = await assertFrameRelease(async ({ harness }) => {
+    harness.decodeError(original);
+  });
+  assert.deepEqual(result.payloads, []);
+  assert.deepEqual(result.errors, [original]);
+});
+
+test('scanner erases its package frame after a start failure', async () => {
+  const original = new Error('start failed');
+  const result = await assertFrameRelease(
+    async ({ adapter }) => adapter.start(),
+    { startError: original },
+  );
+  assert.deepEqual(result.payloads, []);
+  assert.deepEqual(result.errors, [original]);
+});
+
+test('public destroy erases its package frame even when package destroy throws', async () => {
+  const result = await assertFrameRelease(
+    async ({ adapter }) => adapter.destroy(),
+    { destroyError: new Error('destroy failed') },
+  );
+  assert.deepEqual(result.payloads, []);
+  assert.deepEqual(result.errors, []);
+});
+
 test('scanner requests the environment camera, emits one valid payload, and releases video state', async () => {
   const events = [];
   let decode;

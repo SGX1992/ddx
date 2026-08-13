@@ -24,6 +24,37 @@ export function createQrScanner(video, onPayload, onError, Scanner = QrScanner) 
   let destroyed = false;
   let scanner;
 
+  function discardPackageFrame(packageScanner) {
+    let canvas;
+    try {
+      canvas = packageScanner?.$canvas;
+    } catch {
+      canvas = null;
+    }
+
+    if (canvas) {
+      let width = 0;
+      let height = 0;
+      try {
+        width = Number.isFinite(canvas.width) ? canvas.width : 0;
+        height = Number.isFinite(canvas.height) ? canvas.height : 0;
+      } catch {
+        // Continue with backing-store disposal even if dimensions are inaccessible.
+      }
+      try {
+        canvas.getContext?.('2d')?.clearRect?.(0, 0, width, height);
+      } catch {
+        // Pixel erasure is best effort; zeroing below can still discard the store.
+      }
+      try { canvas.width = 0; } catch {}
+      try { canvas.height = 0; } catch {}
+    }
+
+    for (const property of ['$canvas', '_qrEnginePromise', '_onDecode', '_legacyOnDecode', '_onDecodeError']) {
+      try { packageScanner[property] = null; } catch {}
+    }
+  }
+
   function stopCurrentVideoTracks() {
     const stream = video.srcObject;
     if (!stream) return true;
@@ -59,10 +90,14 @@ export function createQrScanner(video, onPayload, onError, Scanner = QrScanner) 
     if (destroyed) return;
     destroyed = true;
     stopCurrentVideoTracks();
+    const packageScanner = scanner;
     try {
-      scanner.destroy();
+      packageScanner?.destroy();
     } catch {
       // Cleanup failures must not create a second terminal callback.
+    } finally {
+      discardPackageFrame(packageScanner);
+      scanner = null;
     }
   }
 
@@ -76,6 +111,7 @@ export function createQrScanner(video, onPayload, onError, Scanner = QrScanner) 
   scanner = new Scanner(video, (result) => {
     if (destroyed || terminal) return;
     const payload = typeof result === 'string' ? result : result?.data;
+    result = null;
     if (!parseDdxQr(payload)) {
       finishWithError({ code: 'INVALID_QR' });
       return;

@@ -20,6 +20,20 @@ function screen(html, id) {
   return match[0];
 }
 
+function tagAttributes(source) {
+  const attributes = new Map();
+  for (const match of source.matchAll(/([^\s=/>]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+)))?/g)) {
+    attributes.set(match[1].toLowerCase(), match[2] ?? match[3] ?? match[4] ?? null);
+  }
+  return attributes;
+}
+
+function scannerCss(html) {
+  const match = html.match(/\/\* ====== SCANNER ====== \*\/([\s\S]*?)\/\* ====== CONNECT SUCCESS ====== \*\//);
+  assert.ok(match, 'scanner CSS block should exist');
+  return match[1];
+}
+
 const requiredScreens = [
   'signin', 'sent', 'notfound', 'qrteaser', 'connecting',
   'autherror', 'networkerror', 'qrerror', 'camdenied', 'onboard',
@@ -187,12 +201,30 @@ test('implements the natural attendee connection journey', () => {
 test('presents scanning as QR recognition rather than face recognition', () => {
   const html = readPrototype();
   const scanner = screen(html, 'scan');
-  assert.match(scanner, /<video[^>]+data-camera-view[^>]+autoplay[^>]+playsinline[^>]+muted[^>]+aria-label="Camera view for scanning DDX QR codes"[^>]*><\/video>/);
+  const videoTags = [...scanner.matchAll(/<video\b([^>]*)>/gi)];
+  assert.equal(videoTags.length, 1, 'scanner should have exactly one camera video');
+  assert.equal((scanner.match(/<\/video>/gi) ?? []).length, 1, 'camera video should have exactly one closing tag');
+  const videoAttributes = tagAttributes(videoTags[0][1]);
+  for (const attribute of ['data-camera-view', 'autoplay', 'playsinline', 'muted']) {
+    assert.ok(videoAttributes.has(attribute), `camera video should include ${attribute}`);
+  }
+  assert.equal(videoAttributes.get('aria-label'), 'Camera view for scanning DDX QR codes');
+  assert.match(scanner, /class="scan-stage"/);
   assert.match(scanner, />QR scanner</);
   assert.match(scanner, /Scan Maya’s QR/);
   assert.doesNotMatch(scanner, /Simulated scanner|Recognize Maya/);
-  assert.doesNotMatch(scanner, /squarespace-cdn\.com|<img\b|class="cam"|class="scan-badge"|data-demo-qr/);
   assert.match(scanner, /class="reticle"[\s\S]*class="scanlabel"/);
+  assert.match(scanner, /class="scan-review glass-nav"/);
+
+  const scannerMediaBoundary = `${scannerCss(html)}\n${scanner}`;
+  assert.doesNotMatch(scannerMediaBoundary, /https?:|(?:^|[^:])\/\/|url\s*\(|data\s*:\s*image|base64/i);
+  assert.doesNotMatch(scannerMediaBoundary, /<(?:img|picture|canvas|source)\b|\bsrc(?:set)?\s*=|\bposter\s*=/i);
+  assert.doesNotMatch(scannerMediaBoundary, /portrait|photo|image|data-demo-qr/i);
+  for (const [, , classValue] of scanner.matchAll(/\bclass=(['"])(.*?)\1/gis)) {
+    for (const className of classValue.split(/\s+/)) {
+      assert.doesNotMatch(className, /(?:^cam(?!era(?:$|[-_]))|(?:scan|sample)[\w_-]*badge)/i);
+    }
+  }
   assert.match(html, /querySelectorAll\('\[data-demo-qr\]'\)/);
   assert.match(html, /svgs\.forEach\(svg=>svg\.innerHTML=cells\)/);
 });

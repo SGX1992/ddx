@@ -66,6 +66,50 @@ fail 0
 ## Files
 
 - `design/ddx-connect-hardened.html`
+- `src/qr.js`
 - `tests/qr.test.mjs`
 - `tests/hardened-prototype.test.mjs`
 - `.superpowers/sdd/2026-08-12-ddx-connect-supabase-live-prototype/task-7-report.md`
+
+## Fix round 1/5: package frame disposal and hardened QR-only boundary
+
+### Review verification and implementation
+
+The review finding was verified against pinned `qr-scanner` 1.4.2 source and types. The package constructs and reuses an internal `$canvas` for decoded video frames. Its `destroy()` removes listeners, stops the scanner, and posts `close` to `_qrEnginePromise`, but it does not erase or detach the canvas, worker promise, or decode callbacks.
+
+Every adapter release path now performs cleanup in this order:
+
+1. synchronously stop current video tracks with the existing bounded immediate retry;
+2. invoke package `destroy()` so its worker close and delayed stream cleanup are scheduled;
+3. best-effort clear the package canvas over its actual width and height, then zero both dimensions to discard its backing store;
+4. null the package canvas, worker-promise, and decode-callback fields accessible at runtime;
+5. null the adapter closure's package-scanner reference.
+
+The decoded package result is reduced immediately to the payload string and the callback's result parameter is cleared before validation or application callbacks. Valid, invalid, decoder-error, start-error, and public-destroy paths all use the same release boundary. Repeated `destroy()` and `start()` calls after a terminal release are explicit no-ops and cannot reconstruct or call the released package scanner.
+
+The package `$video` reference is intentionally not severed. Pinned `destroy()` calls `pause(false)`, whose 300 ms cleanup closure reads `$video`; when a media track throws on both immediate stop attempts, leaving the original stream on `video.srcObject` and leaving `$video` intact allows that package cleanup to retry. The existing persistent-failure regression continues to enforce this privacy fallback.
+
+The static QR-only test now parses video attributes independent of source order, requires exactly one opening and closing video tag, and checks `data-camera-view`, `autoplay`, `playsinline`, `muted`, and the exact accessible label individually. Scanner markup and the isolated scanner CSS block are scanned together for remote/protocol-relative URLs, CSS `url(...)`, image data/base64, image/source elements and attributes, portrait/photo/image markers, demo QR data, and camera/sample/scan-badge class variants. The stage is scoped as `.scan-stage`; the reticle, instruction pill, QR label, and review tray remain unchanged.
+
+### Fix-round TDD evidence
+
+The targeted RED produced six intended failures:
+
+```text
+node --test tests/qr.test.mjs tests/hardened-prototype.test.mjs
+tests 73
+pass 67
+fail 6
+```
+
+Five failures showed no package-canvas clearing on valid, invalid, decoder-error, start-error, or public-destroy release. The static failure showed the scan surface was not yet isolated under `.scan-stage`. After the shared release cleanup and CSS/markup scoping, the targeted suite passed 73/73.
+
+### Fix-round verification
+
+- Targeted Task 7/static suite: 73 passed, 0 failed.
+- Full `npm test`: 132 passed, 0 failed.
+- `npm run build`: passed with Vite 8.2.0.
+- `git diff --check`: passed with no whitespace errors.
+- Browser-source secret/service-role scan over `design/` and `src/`: no matches.
+- Independent scanner markup/CSS media scan: exactly one video and zero forbidden media hits.
+- Shared untracked `node_modules/` remained untouched and is not staged.
