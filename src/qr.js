@@ -131,6 +131,7 @@ function isSafeQueueEntry(value) {
 export function createOfflineScanQueue(storage) {
   let hydrated = false;
   let memoryEntries = [];
+  let pendingOperations = [];
   let pendingPersistence = null;
 
   function cloneEntries(entries) {
@@ -139,6 +140,10 @@ export function createOfflineScanQueue(storage) {
       eventId,
       queuedAt,
     }));
+  }
+
+  function entryKey(entry) {
+    return `${entry.payload}\u0000${entry.eventId}`;
   }
 
   function removePersistedValue() {
@@ -162,31 +167,75 @@ export function createOfflineScanQueue(storage) {
   }
 
   function flushPendingPersistence() {
-    if (pendingPersistence === null) return true;
+    if (!hydrated || pendingPersistence === null) return pendingPersistence === null;
     const succeeded = pendingPersistence === 'clear'
       ? removePersistedValue()
       : writePersistedValue();
     if (succeeded) {
       pendingPersistence = null;
-      hydrated = true;
+      pendingOperations = [];
     }
     return succeeded;
   }
 
-  function replaceMemory(entries, persistence = null) {
-    memoryEntries = cloneEntries(entries);
-    if (persistence !== null) {
-      pendingPersistence = persistence;
-      flushPendingPersistence();
+  function applyPendingOperations(entries) {
+    let result = cloneEntries(entries);
+    for (const operation of pendingOperations) {
+      if (operation.type === 'clear') {
+        result = [];
+      } else if (operation.type === 'enqueue') {
+        const key = entryKey(operation.entry);
+        if (!result.some((entry) => entryKey(entry) === key)) {
+          result.push({ ...operation.entry });
+        }
+      } else {
+        result = result.filter((entry) => entryKey(entry) !== operation.key);
+      }
     }
+    return result;
+  }
+
+  function sanitizePersistedValue(raw) {
+    if (raw === null) return { entries: [], repair: null };
+    let parsed;
+    try {
+      parsed = JSON.parse(raw);
+    } catch {
+      return { entries: [], repair: 'clear' };
+    }
+    if (!Array.isArray(parsed)) return { entries: [], repair: 'clear' };
+
+    const seen = new Set();
+    const entries = [];
+    for (const value of parsed) {
+      if (!isSafeQueueEntry(value)) continue;
+      const key = entryKey(value);
+      if (seen.has(key)) continue;
+      seen.add(key);
+      entries.push({
+        payload: value.payload,
+        eventId: value.eventId,
+        queuedAt: value.queuedAt,
+      });
+    }
+    return {
+      entries,
+      repair: entries.length === parsed.length ? null : 'write',
+    };
+  }
+
+  function recordOperation(operation, persistence) {
+    pendingOperations.push(operation);
+    pendingPersistence = persistence;
+    if (hydrated) flushPendingPersistence();
   }
 
   function synchronize() {
-    if (pendingPersistence !== null) {
+    if (hydrated) {
       flushPendingPersistence();
       return;
     }
-    if (hydrated || typeof storage?.getItem !== 'function') return;
+    if (typeof storage?.getItem !== 'function') return;
 
     let raw;
     try {
@@ -194,39 +243,11 @@ export function createOfflineScanQueue(storage) {
     } catch {
       return;
     }
-    if (raw === null) {
-      hydrated = true;
-      return;
-    }
-    let parsed;
-    try {
-      parsed = JSON.parse(raw);
-    } catch {
-      hydrated = true;
-      replaceMemory([], 'clear');
-      return;
-    }
-    if (!Array.isArray(parsed)) {
-      hydrated = true;
-      replaceMemory([], 'clear');
-      return;
-    }
-
-    const seen = new Set();
-    const safeEntries = [];
-    for (const value of parsed) {
-      if (!isSafeQueueEntry(value)) continue;
-      const dedupeKey = `${value.payload}\u0000${value.eventId}`;
-      if (seen.has(dedupeKey)) continue;
-      seen.add(dedupeKey);
-      safeEntries.push({
-        payload: value.payload,
-        eventId: value.eventId,
-        queuedAt: value.queuedAt,
-      });
-    }
+    const { entries, repair } = sanitizePersistedValue(raw);
+    memoryEntries = applyPendingOperations(entries);
     hydrated = true;
-    replaceMemory(safeEntries, safeEntries.length === parsed.length ? null : 'write');
+    if (pendingPersistence === null) pendingPersistence = repair;
+    flushPendingPersistence();
   }
 
   function list() {
@@ -236,9 +257,11 @@ export function createOfflineScanQueue(storage) {
 
   function remove(payload, eventId) {
     const entries = list();
+    const wasHydrated = hydrated;
     const next = entries.filter((entry) => entry.payload !== payload || entry.eventId !== eventId);
-    if (next.length === entries.length) return false;
-    replaceMemory(next, 'write');
+    if (next.length === entries.length && wasHydrated) return false;
+    memoryEntries = next;
+    recordOperation({ type: 'remove', key: entryKey({ payload, eventId }) }, 'write');
     return true;
   }
 
@@ -251,8 +274,8 @@ export function createOfflineScanQueue(storage) {
       const entries = list();
       const existing = entries.find((item) => item.payload === payload && item.eventId === eventId);
       if (existing) return existing;
-      entries.push(entry);
-      replaceMemory(entries, 'write');
+      memoryEntries = [...entries, entry];
+      recordOperation({ type: 'enqueue', entry: { ...entry } }, 'write');
       return entry;
     },
 
@@ -264,8 +287,11 @@ export function createOfflineScanQueue(storage) {
     },
 
     clear() {
-      hydrated = true;
-      replaceMemory([], 'clear');
+      memoryEntries = [];
+      pendingOperations = [{ type: 'clear' }];
+      pendingPersistence = 'clear';
+      if (hydrated) flushPendingPersistence();
+      else synchronize();
     },
   };
 }

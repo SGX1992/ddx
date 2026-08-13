@@ -285,9 +285,11 @@ function memoryStorage(initial = null) {
 function transientStorage(initial = null) {
   let value = initial;
   let available = true;
+  let writes = 0;
   return {
     setAvailable(next) { available = next; },
     storedValue() { return value; },
+    writeCount() { return writes; },
     getItem(key) {
       assert.equal(key, 'ddx.pendingScans.v1');
       if (!available) throw new DOMException('blocked', 'SecurityError');
@@ -297,6 +299,7 @@ function transientStorage(initial = null) {
       assert.equal(key, 'ddx.pendingScans.v1');
       if (!available) throw new DOMException('quota', 'QuotaExceededError');
       value = next;
+      writes += 1;
     },
     removeItem(key) {
       assert.equal(key, 'ddx.pendingScans.v1');
@@ -419,9 +422,9 @@ test('offline queue retries a failed enqueue and persists exact safe memory afte
   assert.deepEqual(createOfflineScanQueue(storage).list(), expected);
 });
 
-test('offline queue recovery keeps deliberate safe memory authoritative over unread stale data', () => {
+test('offline queue merges a safe enqueue with valid persisted entries after an initial read failure', () => {
   const storage = transientStorage(JSON.stringify([
-    { payload: VALID_PAYLOAD, eventId: 'stale-event', queuedAt: 1 },
+    { payload: VALID_PAYLOAD, eventId: 'event-a', queuedAt: 1 },
     {
       payload: VALID_PAYLOAD,
       eventId: 'private-event',
@@ -435,10 +438,85 @@ test('offline queue recovery keeps deliberate safe memory authoritative over unr
   queue.enqueue(VALID_PAYLOAD, 'new-event', 3);
 
   storage.setAvailable(true);
-  const expected = [{ payload: VALID_PAYLOAD, eventId: 'new-event', queuedAt: 3 }];
+  const expected = [
+    { payload: VALID_PAYLOAD, eventId: 'event-a', queuedAt: 1 },
+    { payload: VALID_PAYLOAD, eventId: 'new-event', queuedAt: 3 },
+  ];
   assert.deepEqual(queue.list(), expected);
   assert.deepEqual(JSON.parse(storage.storedValue()), expected);
-  assert.doesNotMatch(storage.storedValue(), /stale-event|private-event|attendeeEmail/);
+  assert.doesNotMatch(storage.storedValue(), /private-event|attendeeEmail/);
+  assert.deepEqual(createOfflineScanQueue(storage).list(), expected);
+});
+
+test('offline queue recovery deduplicates an enqueue already present in persisted data', () => {
+  const storage = transientStorage(JSON.stringify([
+    { payload: VALID_PAYLOAD, eventId: 'event-a', queuedAt: 1 },
+    { payload: VALID_PAYLOAD, eventId: 'event-b', queuedAt: 2 },
+  ]));
+  storage.setAvailable(false);
+  const queue = createOfflineScanQueue(storage);
+  queue.enqueue(VALID_PAYLOAD, 'event-b', 99);
+
+  storage.setAvailable(true);
+  const expected = [
+    { payload: VALID_PAYLOAD, eventId: 'event-a', queuedAt: 1 },
+    { payload: VALID_PAYLOAD, eventId: 'event-b', queuedAt: 2 },
+  ];
+  assert.deepEqual(queue.list(), expected);
+  assert.deepEqual(JSON.parse(storage.storedValue()), expected);
+  assert.deepEqual(createOfflineScanQueue(storage).list(), expected);
+});
+
+test('offline queue records a tombstone when removal happens during an initial read failure', () => {
+  const storage = transientStorage(JSON.stringify([
+    { payload: VALID_PAYLOAD, eventId: 'event-a', queuedAt: 1 },
+    { payload: VALID_PAYLOAD, eventId: 'event-b', queuedAt: 2 },
+  ]));
+  storage.setAvailable(false);
+  const queue = createOfflineScanQueue(storage);
+  assert.equal(queue.removeTerminal(VALID_PAYLOAD, 'event-a', { status: 'duplicate' }), true);
+
+  storage.setAvailable(true);
+  const expected = [
+    { payload: VALID_PAYLOAD, eventId: 'event-b', queuedAt: 2 },
+  ];
+  assert.deepEqual(queue.list(), expected);
+  assert.deepEqual(JSON.parse(storage.storedValue()), expected);
+  assert.deepEqual(createOfflineScanQueue(storage).list(), expected);
+});
+
+test('offline queue clear remains authoritative after an initial read failure', () => {
+  const storage = transientStorage(JSON.stringify([
+    { payload: VALID_PAYLOAD, eventId: 'event-a', queuedAt: 1 },
+  ]));
+  storage.setAvailable(false);
+  const queue = createOfflineScanQueue(storage);
+  queue.clear();
+
+  storage.setAvailable(true);
+  assert.deepEqual(queue.list(), []);
+  assert.equal(storage.storedValue(), null);
+  assert.deepEqual(createOfflineScanQueue(storage).list(), []);
+});
+
+test('offline queue resets recovery operations only after persistence succeeds', () => {
+  const storage = transientStorage(JSON.stringify([
+    { payload: VALID_PAYLOAD, eventId: 'event-a', queuedAt: 1 },
+  ]));
+  storage.setAvailable(false);
+  const queue = createOfflineScanQueue(storage);
+  queue.enqueue(VALID_PAYLOAD, 'event-b', 2);
+
+  storage.setAvailable(true);
+  const expected = [
+    { payload: VALID_PAYLOAD, eventId: 'event-a', queuedAt: 1 },
+    { payload: VALID_PAYLOAD, eventId: 'event-b', queuedAt: 2 },
+  ];
+  assert.deepEqual(queue.list(), expected);
+  assert.equal(storage.writeCount(), 1);
+  assert.deepEqual(queue.list(), expected);
+  assert.deepEqual(queue.list(), expected);
+  assert.equal(storage.writeCount(), 1);
   assert.deepEqual(createOfflineScanQueue(storage).list(), expected);
 });
 
