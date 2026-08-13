@@ -4,6 +4,8 @@ import { fileURLToPath } from 'node:url';
 import { dirname, resolve } from 'node:path';
 import test from 'node:test';
 
+import { SCREEN_IDS } from '../src/state.js';
+
 const here = dirname(fileURLToPath(import.meta.url));
 const prototypePath = resolve(here, '../design/ddx-connect-hardened.html');
 
@@ -33,6 +35,7 @@ test('implements the complete Event Lens screen inventory', () => {
   const html = readPrototype();
   requiredScreens.forEach((id) => screen(html, id));
   assert.equal(new Set(requiredScreens).size, 20);
+  assert.deepEqual(SCREEN_IDS, requiredScreens);
 });
 
 test('defines the approved Event Lens tokens and modes', () => {
