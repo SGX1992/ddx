@@ -21,10 +21,10 @@ function screen(html, id) {
 }
 
 const requiredScreens = [
-  'qrteaser', 'signin', 'sent', 'notfound', 'onboard',
-  'home', 'event', 'agenda', 'list', 'settings',
-  'camperm', 'scan', 'connecting', 'connected', 'detail', 'sponsor',
-  'camdenied', 'qrerror', 'autherror', 'networkerror',
+  'signin', 'sent', 'notfound', 'qrteaser', 'connecting',
+  'autherror', 'networkerror', 'qrerror', 'camdenied', 'onboard',
+  'camperm', 'home', 'agenda', 'event', 'scan',
+  'connected', 'sponsor', 'list', 'detail', 'settings',
 ];
 
 test('creates a separate hardened prototype', () => {
@@ -33,9 +33,17 @@ test('creates a separate hardened prototype', () => {
 
 test('implements the complete Event Lens screen inventory', () => {
   const html = readPrototype();
-  requiredScreens.forEach((id) => screen(html, id));
-  assert.equal(new Set(requiredScreens).size, 20);
-  assert.deepEqual(SCREEN_IDS, requiredScreens);
+  const actualScreens = [...html.matchAll(/<section\b[^>]*>/g)]
+    .filter(([tag]) => {
+      const classes = tag.match(/\bclass="([^"]*)"/)?.[1].split(/\s+/) ?? [];
+      return classes.includes('screen');
+    })
+    .map(([tag]) => tag.match(/\bid="([^"]+)"/)?.[1]);
+
+  assert.ok(actualScreens.every(Boolean), 'every screen section must have an id');
+  assert.equal(new Set(actualScreens).size, actualScreens.length, 'screen ids must be unique');
+  assert.deepEqual(actualScreens, requiredScreens);
+  assert.deepEqual(SCREEN_IDS, actualScreens);
 });
 
 test('defines the approved Event Lens tokens and modes', () => {

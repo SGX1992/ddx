@@ -8,10 +8,10 @@ import {
 } from '../src/state.js';
 
 const SCREEN_INVENTORY = [
-  'qrteaser', 'signin', 'sent', 'notfound', 'onboard',
-  'home', 'event', 'agenda', 'list', 'settings',
-  'camperm', 'scan', 'connecting', 'connected', 'detail', 'sponsor',
-  'camdenied', 'qrerror', 'autherror', 'networkerror',
+  'signin', 'sent', 'notfound', 'qrteaser', 'connecting',
+  'autherror', 'networkerror', 'qrerror', 'camdenied', 'onboard',
+  'camperm', 'home', 'agenda', 'event', 'scan',
+  'connected', 'sponsor', 'list', 'detail', 'settings',
 ];
 
 const STATE_KEYS = [
@@ -22,7 +22,7 @@ const STATE_KEYS = [
 
 function authenticatedState(initial = {}) {
   return createAppState({
-    session: { authenticated: true },
+    session: { authenticated: true, userId: 'auth-user-current' },
     currentUser: { id: 'attendee-current', displayName: 'Current Attendee' },
     ...initial,
   });
@@ -50,7 +50,7 @@ test('resumes a pending cold scan through sign-in and OTP without exposing its Q
   state.route('qrteaser');
   state.route('signin');
   state.route('sent');
-  state.setState({ session: { authenticated: true } });
+  state.setState({ session: { authenticated: true, userId: 'auth-user-current' } });
   state.route('connecting');
 
   assert.equal(state.getState().screen, 'connecting');
@@ -72,7 +72,10 @@ test('models camera grant and denial transitions', () => {
 });
 
 test('models connected, duplicate, invalid, self, and pending-network scan outcomes', () => {
-  const person = { id: 'attendee-maya', displayName: 'Maya Chen' };
+  const person = {
+    connectionId: 'connection-1', eventId: 'event-1', connectedAt: '2026-09-17T10:31:00Z',
+    attendeeId: 'attendee-maya', displayName: 'Maya Chen',
+  };
   const state = authenticatedState({ pendingScan: { queued: true } });
 
   state.route('connecting');
@@ -95,9 +98,15 @@ test('models connected, duplicate, invalid, self, and pending-network scan outco
 
 test('models sponsor mode and clears authenticated data on sign-out', () => {
   const state = authenticatedState({
-    connections: [{ id: 'connection-1', displayName: 'Maya Chen' }],
+    connections: [{
+      connectionId: 'connection-1', eventId: 'event-1', connectedAt: '2026-09-17T10:31:00Z',
+      attendeeId: 'attendee-maya', displayName: 'Maya Chen',
+    }],
     event: { id: 'event-1', name: 'DDX San Diego' },
-    sponsorContext: { sponsorId: 'sponsor-1', name: 'Synthetic Sponsor', count: 12 },
+    sponsorContext: {
+      sponsorId: 'sponsor-1', eventId: 'event-1', name: 'Synthetic Sponsor',
+      memberRole: 'collector', count: 12,
+    },
   });
 
   state.route('sponsor');
@@ -147,8 +156,191 @@ test('validates screen, camera, sync, patch, and subscription boundaries', () =>
   assert.throws(() => state.setState({ screen: 'admin' }), /screen/i);
   assert.throws(() => state.setState({ cameraDecision: 'recording' }), /camera/i);
   assert.throws(() => state.setState({ syncState: 'secretly-uploading' }), /sync/i);
-  assert.throws(() => state.setState({ unknown: true }), /state field/i);
+  assert.throws(() => state.setState({ unknown: true }), /state.*field/i);
   assert.throws(() => state.subscribe(null), /callback/i);
+});
+
+test('accepts the exact redacted projections needed by live UI integration', () => {
+  const state = createAppState({
+    screen: 'event',
+    session: { authenticated: true, userId: 'auth-user-1' },
+    currentUser: {
+      id: 'attendee-1', displayName: 'Ari Chen', jobTitle: 'Design Lead', company: 'DDX',
+      avatarUrl: 'https://images.example.test/ari.png', conversationPrompt: 'Ask about agents',
+    },
+    event: {
+      id: 'event-1', slug: 'ddx-san-diego', name: 'DDX San Diego',
+      startsAt: '2026-09-17T09:00:00Z', endsAt: '2026-09-17T20:00:00Z',
+      timezone: 'America/Los_Angeles', venue: 'Design Center', city: 'San Diego', status: 'active',
+    },
+    agenda: [{
+      id: 'agenda-1', eventId: 'event-1', title: 'Human-centered agents', description: null,
+      startsAt: '2026-09-17T10:00:00Z', endsAt: '2026-09-17T10:30:00Z',
+      location: 'Main Stage', track: 'Design', speakerNames: ['Maya Chen'],
+    }],
+    connections: [{
+      connectionId: 'connection-1', eventId: 'event-1', connectedAt: '2026-09-17T10:31:00Z',
+      attendeeId: 'attendee-2', displayName: 'Maya Chen', jobTitle: 'Researcher', company: 'DDX',
+      avatarUrl: null, conversationPrompt: 'Ask about field work', noteId: 'note-1',
+      note: 'Follow up', tags: ['Research'], noteUpdatedAt: '2026-09-17T10:32:00Z',
+    }],
+    selectedPerson: {
+      connectionId: 'connection-1', eventId: 'event-1', connectedAt: '2026-09-17T10:31:00Z',
+      attendeeId: 'attendee-2', displayName: 'Maya Chen', jobTitle: 'Researcher', company: 'DDX',
+      avatarUrl: null, conversationPrompt: 'Ask about field work', noteId: 'note-1',
+      note: 'Follow up', tags: ['Research'], noteUpdatedAt: '2026-09-17T10:32:00Z',
+    },
+    cameraDecision: 'granted',
+    pendingScan: { queued: true, eventId: 'event-1', queuedAt: '2026-09-17T10:33:00Z' },
+    syncState: 'pending',
+    sponsorContext: {
+      sponsorId: 'sponsor-1', eventId: 'event-1', name: 'Synthetic Sponsor',
+      memberRole: 'collector', count: 12,
+    },
+    loading: true,
+    error: { code: 'NETWORK', title: 'Connection interrupted', message: 'Try again.', retryable: true },
+  });
+
+  assert.equal(state.getState().session.userId, 'auth-user-1');
+  assert.equal(state.getState().connections[0].displayName, 'Maya Chen');
+  assert.deepEqual(state.getState().pendingScan, {
+    queued: true, eventId: 'event-1', queuedAt: '2026-09-17T10:33:00Z',
+  });
+});
+
+test('positive schemas reject unknown keys, aliases, and raw Task 5 service results', () => {
+  const rawConnection = {
+    connectionId: 'connection-1', eventId: 'event-1', connectedAt: '2026-09-17T10:31:00Z',
+    attendeeId: 'attendee-2', displayName: 'Maya Chen', jobTitle: 'Researcher', company: 'DDX',
+    avatarUrl: null, conversationPrompt: 'Ask about field work', email: 'maya@example.test',
+    phone: '+1 555 0100', linkedinUrl: 'https://linkedin.com/in/maya', noteId: 'note-1',
+    note: 'Follow up', tags: ['Research'], noteUpdatedAt: '2026-09-17T10:32:00Z',
+  };
+  const forbidden = [
+    { session: { authenticated: true, userId: 'auth-user-1', accessTokenValue: 'harmless-looking' } },
+    { currentUser: { id: 'attendee-1', displayName: 'Ari', otpCode: '481902' } },
+    { currentUser: { id: 'attendee-1', displayName: 'Ari', mobile: '5550100' } },
+    { event: { id: 'event-1', name: 'DDX', registration: { id: 'registration-1' } } },
+    { agenda: [{ id: 'agenda-1', eventId: 'event-1', title: 'Talk', private: false }] },
+    { connections: [rawConnection] },
+    { selectedPerson: rawConnection },
+    { pendingScan: { queued: true, payload: 'not-even-a-real-token' } },
+    { sponsorContext: { sponsorId: 'sponsor-1', eventId: 'event-1', name: 'Sponsor', memberRole: 'collector', count: 1, memberId: 'private' } },
+    { error: { code: 'NETWORK', retryable: true, cause: 'private' } },
+    { event: { id: 'event-1', name: 'DDX', supabase: { from() {} } } },
+  ];
+
+  for (const patch of forbidden) {
+    assert.throws(() => createAppState(patch), /schema|field|allowed|state/i);
+    assert.throws(() => createAppState().setState(patch), /schema|field|allowed|state/i);
+  }
+});
+
+test('rejects sensitive strings after trimming and when embedded in otherwise allowed fields', () => {
+  const sensitiveValues = [
+    '  maya@example.test  ',
+    'Contact Maya at maya@example.test tomorrow',
+    '  +1 (555) 010-1234 ',
+    'Portfolio https://linkedin.com/in/maya',
+    ' badge ddx://connect/v1/abcdefghijklmnopqrstuvwxyz123456 ',
+    'key=sb_publishable_abcdefghijklmnopqrstuvwxyz123456',
+    'session eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJ1c2VyLTEifQ.abcdefghijklmnop',
+  ];
+
+  for (const displayName of sensitiveValues) {
+    assert.throws(
+      () => createAppState({ currentUser: { id: 'attendee-1', displayName } }),
+      /sensitive|state/i,
+    );
+  }
+});
+
+test('rejects adversarial arrays and objects without invoking accessors', () => {
+  let reads = 0;
+  const getterArray = [];
+  Object.defineProperty(getterArray, '0', { enumerable: true, get() { reads += 1; return 'private'; } });
+  Object.defineProperty(getterArray, 'length', { value: 1 });
+
+  const extraArray = ['Maya'];
+  extraArray.private = 'hidden';
+  const symbolArray = ['Maya'];
+  symbolArray[Symbol('private')] = 'hidden';
+  const getterObject = { id: 'attendee-1' };
+  Object.defineProperty(getterObject, 'displayName', { enumerable: true, get() { reads += 1; return 'Maya'; } });
+
+  for (const patch of [
+    { agenda: getterArray },
+    { agenda: extraArray },
+    { agenda: symbolArray },
+    { currentUser: getterObject },
+  ]) {
+    assert.throws(() => createAppState(patch), /accessor|array|symbol|schema|state/i);
+  }
+  assert.equal(reads, 0);
+});
+
+test('queues reentrant subscriber transitions in commit order with coherent snapshots', () => {
+  const state = authenticatedState();
+  const seen = [];
+  let unsubscribeSecond;
+  let nested = false;
+
+  state.subscribe((next, previous) => {
+    seen.push(`first:${previous.loading}->${next.loading}:${next.screen}`);
+    if (next.loading === true && !nested) {
+      nested = true;
+      unsubscribeSecond();
+      state.route('event');
+    }
+  });
+  unsubscribeSecond = state.subscribe((next, previous) => {
+    seen.push(`second:${previous.loading}->${next.loading}:${next.screen}`);
+  });
+
+  state.setState({ loading: true });
+
+  assert.deepEqual(seen, [
+    'first:false->true:signin',
+    'second:false->true:signin',
+    'first:true->true:event',
+  ]);
+  assert.equal(state.getState().screen, 'event');
+});
+
+test('contains hash writer failures without disrupting commits or notifications', () => {
+  const seen = [];
+  const state = createAppState({
+    session: { authenticated: true, userId: 'auth-user-1' },
+  }, {
+    writeHash() { throw new Error('hash unavailable'); },
+  });
+  state.subscribe((next, previous) => seen.push([next.screen, previous.screen]));
+
+  assert.doesNotThrow(() => state.route('event'));
+  assert.doesNotThrow(() => state.setState({ session: null }));
+  assert.deepEqual(seen, [['event', 'signin'], ['signin', 'event']]);
+  assert.equal(state.getState().session, null);
+});
+
+test('keeps nested route hash writes in the same order as committed transitions', () => {
+  const hashes = [];
+  const state = createAppState({
+    session: { authenticated: true, userId: 'auth-user-1' },
+  }, {
+    writeHash(hash) { hashes.push(hash); },
+  });
+  let nested = false;
+  state.subscribe((next) => {
+    if (next.screen === 'home' && !nested) {
+      nested = true;
+      state.route('event');
+    }
+  });
+
+  state.route('home');
+
+  assert.deepEqual(hashes, ['#home', '#event']);
+  assert.equal(state.getState().screen, 'event');
 });
 
 test('updates hashes only for stable review-safe destinations and sanitizes signed-out routes', () => {
@@ -209,14 +401,23 @@ test('caller and returned mutations cannot bypass state invariants', () => {
   initial.currentUser.displayName = 'Mutated caller input';
   assert.equal(state.getState().currentUser.displayName, 'Before');
 
-  const patch = { connections: [{ id: 'connection-1', displayName: 'Maya Chen' }] };
+  const patch = { connections: [{
+    connectionId: 'connection-1', eventId: 'event-1', attendeeId: 'attendee-maya',
+    displayName: 'Maya Chen',
+  }] };
   state.setState(patch);
   patch.connections[0].accessToken = 'injected-after-validation';
-  assert.deepEqual(state.getState().connections, [{ id: 'connection-1', displayName: 'Maya Chen' }]);
+  assert.deepEqual(state.getState().connections, [{
+    connectionId: 'connection-1', eventId: 'event-1', attendeeId: 'attendee-maya',
+    displayName: 'Maya Chen',
+  }]);
 
   const returned = state.getState();
   assert.throws(() => { returned.connections.push({ id: 'connection-2' }); }, TypeError);
   assert.throws(() => { returned.screen = 'admin'; }, TypeError);
-  assert.deepEqual(state.getState().connections, [{ id: 'connection-1', displayName: 'Maya Chen' }]);
+  assert.deepEqual(state.getState().connections, [{
+    connectionId: 'connection-1', eventId: 'event-1', attendeeId: 'attendee-maya',
+    displayName: 'Maya Chen',
+  }]);
   assert.equal(state.getState().screen, 'signin');
 });

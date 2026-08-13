@@ -1,8 +1,8 @@
 export const SCREEN_IDS = Object.freeze([
-  'qrteaser', 'signin', 'sent', 'notfound', 'onboard',
-  'home', 'event', 'agenda', 'list', 'settings',
-  'camperm', 'scan', 'connecting', 'connected', 'detail', 'sponsor',
-  'camdenied', 'qrerror', 'autherror', 'networkerror',
+  'signin', 'sent', 'notfound', 'qrteaser', 'connecting',
+  'autherror', 'networkerror', 'qrerror', 'camdenied', 'onboard',
+  'camperm', 'home', 'agenda', 'event', 'scan',
+  'connected', 'sponsor', 'list', 'detail', 'settings',
 ]);
 
 const SCREEN_SET = new Set(SCREEN_IDS);
@@ -18,99 +18,238 @@ const HASH_SAFE_SCREENS = new Set([
 ]);
 const CAMERA_DECISIONS = new Set(['prompt', 'granted', 'denied']);
 const SYNC_STATES = new Set(['idle', 'loading', 'synced', 'pending', 'error']);
-const STATE_KEYS = new Set([
-  'screen', 'session', 'currentUser', 'event', 'agenda', 'connections',
-  'selectedPerson', 'cameraDecision', 'pendingScan', 'syncState',
-  'sponsorContext', 'loading', 'error',
-]);
 
-const FORBIDDEN_KEYS = new Set([
-  'accesstoken', 'refreshtoken', 'providertoken', 'providerrefreshtoken',
-  'token', 'webtoken', 'jwt', 'otp', 'onetimepassword', 'verificationcode',
-  'qrtoken', 'qrpayload', 'payload',
-  'email', 'emailaddress', 'phone', 'phonenumber', 'linkedin', 'linkedinurl',
-  'contact', 'contacts', 'contactdetail', 'contactdetails', 'address',
-  'client', 'supabase', 'supabaseclient',
-  'element', 'htmlelement', 'node', 'nodetype', 'document', 'window',
-  'stream', 'camerastream', 'mediastream', 'srcobject', 'tracks',
-  'prototype', 'constructor', 'proto',
-]);
+const SENSITIVE_STRING_PATTERNS = [
+  /[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}/i,
+  /(?:\+\s*\d|\(\s*\d{2,4}\s*\))[\d\s().-]{6,}\d/,
+  /\b\d{3}[-.\s]\d{3}[-.\s]\d{4}\b/,
+  /https?:\/\/(?:[^/\s]+\.)?linkedin\.com(?:\/|\b)/i,
+  /ddx:\/\/connect\/v1\/\S+/i,
+  /\bsb_(?:secret|publishable)_[a-z0-9_-]+/i,
+  /[a-z0-9_-]{8,}\.[a-z0-9_-]{8,}\.[a-z0-9_-]{8,}/i,
+];
 
-function normalizedKey(key) {
-  return key.replace(/[^a-z0-9]/gi, '').toLowerCase();
+function fail(label, detail) {
+  throw new TypeError(`${label} violates the application state schema: ${detail}`);
 }
 
-function assertSafeKey(key) {
-  const normalized = normalizedKey(key);
-  if (FORBIDDEN_KEYS.has(normalized)
-    || normalized.endsWith('accesstoken')
-    || normalized.endsWith('refreshtoken')
-    || normalized.endsWith('qrtoken')) {
-    throw new TypeError(`Sensitive state field is not allowed: ${key}`);
+function inspectString(value, label, { allowHttp = false } = {}) {
+  if (typeof value !== 'string') fail(label, 'expected a string');
+  const inspected = value.trim();
+  if (SENSITIVE_STRING_PATTERNS.some((pattern) => pattern.test(inspected))) {
+    fail(label, 'sensitive string values are not allowed');
   }
-}
-
-function assertSafeString(value) {
-  if (/^ddx:\/\/connect\/v1\//i.test(value)
-    || /^sb_(?:secret|publishable)_/i.test(value)
-    || /^https?:\/\/[^\s/]*linkedin\.com\//i.test(value)
-    || /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value)
-    || /^[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}$/.test(value)) {
-    throw new TypeError('Sensitive string values are not allowed in application state');
+  if (!allowHttp && /https?:\/\/\S+/i.test(inspected)) {
+    fail(label, 'HTTP contact URLs are not allowed');
   }
+  return value;
 }
 
-function cloneSerializable(value, ancestors = new Set()) {
-  if (value === null) return null;
+function stringValue(options) {
+  return (value, label) => inspectString(value, label, options);
+}
 
-  const type = typeof value;
-  if (type === 'string') {
-    assertSafeString(value);
+function nullable(validator) {
+  return (value, label, ancestors) => (
+    value === null ? null : validator(value, label, ancestors)
+  );
+}
+
+function booleanValue(value, label) {
+  if (typeof value !== 'boolean') fail(label, 'expected a boolean');
+  return value;
+}
+
+function trueValue(value, label) {
+  if (value !== true) fail(label, 'expected true');
+  return true;
+}
+
+function countValue(value, label) {
+  if (!Number.isSafeInteger(value) || value < 0) fail(label, 'expected a non-negative integer');
+  return value;
+}
+
+function enumValue(values, name) {
+  return (value, label) => {
+    if (!values.has(value)) fail(label, `expected a known ${name}`);
     return value;
-  }
-  if (type === 'boolean') return value;
-  if (type === 'number') {
-    if (!Number.isFinite(value)) throw new TypeError('State values must be JSON-serializable');
-    return value;
-  }
-  if (type !== 'object') throw new TypeError('State values must be JSON-serializable');
-  if (ancestors.has(value)) throw new TypeError('State values must be acyclic and JSON-serializable');
+  };
+}
 
+const safeString = stringValue();
+const safeImageUrl = nullable((value, label) => {
+  inspectString(value, label, { allowHttp: true });
+  let parsed;
+  try {
+    parsed = new URL(value);
+  } catch {
+    fail(label, 'expected an HTTP(S) image URL or null');
+  }
+  if (!['http:', 'https:'].includes(parsed.protocol) || parsed.username || parsed.password) {
+    fail(label, 'expected a credential-free HTTP(S) image URL');
+  }
+  return value;
+});
+const nullableString = nullable(safeString);
+
+function ownDataDescriptors(value, label, expectedPrototype) {
+  if (!value || typeof value !== 'object' || Object.getPrototypeOf(value) !== expectedPrototype) {
+    fail(label, expectedPrototype === Array.prototype ? 'expected an array' : 'expected a plain object');
+  }
+  if (Object.getOwnPropertySymbols(value).length > 0) fail(label, 'symbol properties are not allowed');
+  const descriptors = Object.getOwnPropertyDescriptors(value);
+  for (const [key, descriptor] of Object.entries(descriptors)) {
+    if (!Object.hasOwn(descriptor, 'value')) fail(`${label}.${key}`, 'accessors are not allowed');
+  }
+  return descriptors;
+}
+
+function withAncestor(value, label, ancestors, read) {
+  if (ancestors.has(value)) fail(label, 'cyclic values are not allowed');
   ancestors.add(value);
   try {
-    if (Array.isArray(value)) {
-      const copy = [];
-      for (let index = 0; index < value.length; index += 1) {
-        if (!Object.hasOwn(value, index)) {
-          throw new TypeError('Sparse arrays are not allowed in application state');
-        }
-        copy.push(cloneSerializable(value[index], ancestors));
-      }
-      return copy;
-    }
-
-    const prototype = Object.getPrototypeOf(value);
-    if (prototype !== Object.prototype && prototype !== null) {
-      throw new TypeError('State values must contain only plain serializable objects');
-    }
-    if (Object.getOwnPropertySymbols(value).length > 0) {
-      throw new TypeError('Symbol state fields are not JSON-serializable');
-    }
-
-    const copy = {};
-    for (const key of Object.getOwnPropertyNames(value)) {
-      assertSafeKey(key);
-      const descriptor = Object.getOwnPropertyDescriptor(value, key);
-      if (!descriptor || !Object.hasOwn(descriptor, 'value')) {
-        throw new TypeError('State accessors are not serializable');
-      }
-      copy[key] = cloneSerializable(descriptor.value, ancestors);
-    }
-    return copy;
+    return read();
   } finally {
     ancestors.delete(value);
   }
 }
+
+function recordSchema(fields, required = []) {
+  const allowed = new Set(Object.keys(fields));
+  return (value, label, ancestors = new Set()) => {
+    const descriptors = ownDataDescriptors(value, label, Object.prototype);
+    for (const key of Object.keys(descriptors)) {
+      if (!allowed.has(key)) fail(`${label}.${key}`, 'field is not allowed');
+      if (!descriptors[key].enumerable) fail(`${label}.${key}`, 'non-enumerable fields are not allowed');
+    }
+    for (const key of required) {
+      if (!Object.hasOwn(descriptors, key)) fail(label, `missing required field ${key}`);
+    }
+    return withAncestor(value, label, ancestors, () => {
+      const copy = {};
+      for (const [key, descriptor] of Object.entries(descriptors)) {
+        copy[key] = fields[key](descriptor.value, `${label}.${key}`, ancestors);
+      }
+      return copy;
+    });
+  };
+}
+
+function arrayOf(itemSchema) {
+  return (value, label, ancestors = new Set()) => {
+    const descriptors = ownDataDescriptors(value, label, Array.prototype);
+    const length = descriptors.length?.value;
+    if (!Number.isSafeInteger(length) || length < 0) fail(label, 'invalid array length');
+    const expectedKeys = new Set(['length']);
+    for (let index = 0; index < length; index += 1) expectedKeys.add(String(index));
+    for (const [key, descriptor] of Object.entries(descriptors)) {
+      if (!expectedKeys.has(key)) fail(`${label}.${key}`, 'extra array properties are not allowed');
+      if (key !== 'length' && !descriptor.enumerable) fail(`${label}.${key}`, 'array items must be enumerable');
+    }
+    if (Object.keys(descriptors).length !== length + 1) fail(label, 'array must be dense');
+    return withAncestor(value, label, ancestors, () => {
+      const copy = [];
+      for (let index = 0; index < length; index += 1) {
+        const descriptor = descriptors[String(index)];
+        if (!descriptor) fail(label, 'array must be dense');
+        copy.push(itemSchema(descriptor.value, `${label}[${index}]`, ancestors));
+      }
+      return copy;
+    });
+  };
+}
+
+const sessionSchema = nullable(recordSchema({
+  authenticated: trueValue,
+  userId: safeString,
+}, ['authenticated', 'userId']));
+
+const attendeeSchema = recordSchema({
+  id: safeString,
+  displayName: safeString,
+  jobTitle: nullableString,
+  company: nullableString,
+  avatarUrl: safeImageUrl,
+  conversationPrompt: nullableString,
+}, ['id', 'displayName']);
+
+const eventSchema = recordSchema({
+  id: safeString,
+  slug: safeString,
+  name: safeString,
+  startsAt: safeString,
+  endsAt: safeString,
+  timezone: safeString,
+  venue: nullableString,
+  city: nullableString,
+  status: safeString,
+}, ['id', 'name']);
+
+const agendaItemSchema = recordSchema({
+  id: safeString,
+  eventId: safeString,
+  title: safeString,
+  description: nullableString,
+  startsAt: safeString,
+  endsAt: safeString,
+  location: nullableString,
+  track: nullableString,
+  speakerNames: arrayOf(safeString),
+}, ['id', 'eventId', 'title']);
+
+const connectionSchema = recordSchema({
+  connectionId: safeString,
+  eventId: safeString,
+  connectedAt: safeString,
+  attendeeId: safeString,
+  displayName: safeString,
+  jobTitle: nullableString,
+  company: nullableString,
+  avatarUrl: safeImageUrl,
+  conversationPrompt: nullableString,
+  noteId: nullableString,
+  note: safeString,
+  tags: arrayOf(safeString),
+  noteUpdatedAt: nullableString,
+}, ['connectionId', 'eventId', 'attendeeId', 'displayName']);
+
+const pendingScanSchema = nullable(recordSchema({
+  queued: booleanValue,
+  eventId: safeString,
+  queuedAt: safeString,
+}, ['queued']));
+
+const sponsorContextSchema = nullable(recordSchema({
+  sponsorId: safeString,
+  eventId: safeString,
+  name: safeString,
+  memberRole: safeString,
+  count: countValue,
+}, ['sponsorId', 'eventId', 'name', 'memberRole', 'count']));
+
+const errorSchema = nullable(recordSchema({
+  code: safeString,
+  title: safeString,
+  message: safeString,
+  retryable: booleanValue,
+}, ['code']));
+
+const STATE_SCHEMA = Object.freeze({
+  screen: enumValue(SCREEN_SET, 'screen'),
+  session: sessionSchema,
+  currentUser: nullable(attendeeSchema),
+  event: nullable(eventSchema),
+  agenda: arrayOf(agendaItemSchema),
+  connections: arrayOf(connectionSchema),
+  selectedPerson: nullable(connectionSchema),
+  cameraDecision: enumValue(CAMERA_DECISIONS, 'camera decision'),
+  pendingScan: pendingScanSchema,
+  syncState: enumValue(SYNC_STATES, 'sync state'),
+  sponsorContext: sponsorContextSchema,
+  loading: booleanValue,
+  error: errorSchema,
+});
 
 function deepFreeze(value) {
   if (!value || typeof value !== 'object' || Object.isFrozen(value)) return value;
@@ -119,28 +258,8 @@ function deepFreeze(value) {
   return value;
 }
 
-function assertNullableObject(value, field) {
-  if (value !== null && (typeof value !== 'object' || Array.isArray(value))) {
-    throw new TypeError(`${field} must be a serializable object or null`);
-  }
-}
-
-function validateState(state) {
-  if (!SCREEN_SET.has(state.screen)) throw new TypeError(`Unknown screen: ${state.screen}`);
-  if (!CAMERA_DECISIONS.has(state.cameraDecision)) {
-    throw new TypeError(`Unknown camera decision: ${state.cameraDecision}`);
-  }
-  if (!SYNC_STATES.has(state.syncState)) throw new TypeError(`Unknown sync state: ${state.syncState}`);
-  if (typeof state.loading !== 'boolean') throw new TypeError('loading must be a boolean');
-  if (!Array.isArray(state.agenda)) throw new TypeError('agenda must be an array');
-  if (!Array.isArray(state.connections)) throw new TypeError('connections must be an array');
-  for (const field of ['session', 'currentUser', 'event', 'selectedPerson', 'pendingScan', 'sponsorContext', 'error']) {
-    assertNullableObject(state[field], field);
-  }
-}
-
 function sanitizeScreen(screen, { session, pendingScan }) {
-  if (!SCREEN_SET.has(screen)) throw new TypeError(`Unknown screen: ${screen}`);
+  if (!SCREEN_SET.has(screen)) fail('state.screen', 'expected a known screen');
   if (!session && (!PUBLIC_ROUTE_SCREENS.has(screen) || (screen === 'qrteaser' && !pendingScan))) {
     return 'signin';
   }
@@ -148,14 +267,14 @@ function sanitizeScreen(screen, { session, pendingScan }) {
 }
 
 function copyPatch(patch) {
-  if (!patch || typeof patch !== 'object' || Array.isArray(patch)
-    || (Object.getPrototypeOf(patch) !== Object.prototype && Object.getPrototypeOf(patch) !== null)) {
-    throw new TypeError('State patch must be a plain object');
+  const descriptors = ownDataDescriptors(patch, 'state patch', Object.prototype);
+  const copy = {};
+  for (const [key, descriptor] of Object.entries(descriptors)) {
+    if (!Object.hasOwn(STATE_SCHEMA, key)) fail(`state.${key}`, 'field is not allowed');
+    if (!descriptor.enumerable) fail(`state.${key}`, 'non-enumerable fields are not allowed');
+    copy[key] = STATE_SCHEMA[key](descriptor.value, `state.${key}`, new Set());
   }
-  for (const key of Object.getOwnPropertyNames(patch)) {
-    if (!STATE_KEYS.has(key)) throw new TypeError(`Unknown state field: ${key}`);
-  }
-  return cloneSerializable(patch);
+  return copy;
 }
 
 function signedOutState() {
@@ -176,10 +295,18 @@ function signedOutState() {
   };
 }
 
-function updateHash(screen) {
-  if (!HASH_SAFE_SCREENS.has(screen) || !globalThis.location) return;
-  const nextHash = `#${screen}`;
-  if (globalThis.location.hash !== nextHash) globalThis.location.hash = nextHash;
+function defaultWriteHash(hash) {
+  const location = globalThis.location;
+  if (location && location.hash !== hash) location.hash = hash;
+}
+
+function updateHash(screen, writeHash) {
+  if (!HASH_SAFE_SCREENS.has(screen)) return;
+  try {
+    writeHash(`#${screen}`);
+  } catch {
+    // Routing state remains authoritative when browser history is unavailable.
+  }
 }
 
 function screenFromHash(hash) {
@@ -199,17 +326,41 @@ export function resolveInitialScreen({ hash, session, profileComplete, pendingSc
   return requested && AUTHENTICATED_HASH_SCREENS.has(requested) ? requested : 'home';
 }
 
-export function createAppState(initial = {}) {
+export function createAppState(initial = {}, { writeHash = defaultWriteHash } = {}) {
+  if (typeof writeHash !== 'function') throw new TypeError('writeHash must be a function');
   const initialPatch = copyPatch(initial);
   const initialState = { ...signedOutState(), ...initialPatch };
   initialState.screen = sanitizeScreen(initialState.screen, initialState);
-  validateState(initialState);
 
   let state = deepFreeze(initialState);
   const subscribers = new Set();
+  const transitions = [];
+  let notifying = false;
 
   function getState() {
     return state;
+  }
+
+  function notifyCommitted(next, previous) {
+    transitions.push({ next, previous, subscribers: [...subscribers] });
+    if (notifying) return;
+    notifying = true;
+    let firstError = null;
+    try {
+      while (transitions.length > 0) {
+        const transition = transitions.shift();
+        for (const subscriber of transition.subscribers) {
+          try {
+            subscriber(transition.next, transition.previous);
+          } catch (error) {
+            firstError ??= error;
+          }
+        }
+      }
+    } finally {
+      notifying = false;
+    }
+    if (firstError) throw firstError;
   }
 
   function setState(patch) {
@@ -221,10 +372,11 @@ export function createAppState(initial = {}) {
     const next = signingOut ? signedOutState() : { ...previous, ...safePatch };
     const requestedScreen = next.screen;
     next.screen = sanitizeScreen(next.screen, next);
-    validateState(next);
     state = deepFreeze(next);
-    if (signingOut || requestedScreen !== next.screen) updateHash(next.screen);
-    for (const subscriber of [...subscribers]) subscriber(state, previous);
+    if (signingOut || Object.hasOwn(safePatch, 'screen') || requestedScreen !== next.screen) {
+      updateHash(next.screen, writeHash);
+    }
+    notifyCommitted(state, previous);
     return state;
   }
 
@@ -235,10 +387,9 @@ export function createAppState(initial = {}) {
   }
 
   function route(screen) {
-    if (!SCREEN_SET.has(screen)) throw new TypeError(`Unknown screen: ${screen}`);
+    if (!SCREEN_SET.has(screen)) fail('state.screen', 'expected a known screen');
     const destination = sanitizeScreen(screen, state);
     setState({ screen: destination });
-    updateHash(destination);
     return destination;
   }
 
