@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, resolve } from 'node:path';
@@ -11,6 +12,173 @@ const prototypePath = resolve(here, '../design/ddx-connect-hardened.html');
 const appPath = resolve(here, '../src/app.js');
 const viewsPath = resolve(here, '../src/views.js');
 const statePath = resolve(here, '../src/state.js');
+const liveVerifierPath = resolve(here, '../scripts/verify-live.mjs');
+const packagePath = resolve(here, '../package.json');
+const readmePath = resolve(here, '../design/README.md');
+
+function liveVerifierFixture({ failContext = false } = {}) {
+  const ids = {
+    event: 'd0d00000-0000-4000-8000-000000000001',
+    owner: 'a7700000-0000-4000-8000-000000000099',
+    maya: 'a7700000-0000-4000-8000-000000000001',
+    connection: 'c7700000-0000-4000-8000-000000000001',
+    note: 'n7700000-0000-4000-8000-000000000001',
+  };
+  const calls = {
+    auth: [],
+    functions: [],
+    upserts: [],
+    deletes: [],
+    signOut: 0,
+  };
+  let note = null;
+
+  const eventRow = {
+    event_id: ids.event,
+    event_slug: 'ddx-san-diego-2026',
+    event_name: 'DDX San Diego',
+    starts_at: '2026-09-17T16:00:00Z',
+    ends_at: '2026-09-18T03:00:00Z',
+    timezone: 'America/Los_Angeles',
+    venue: 'Park & Market',
+    city: 'San Diego, CA',
+    event_status: 'active',
+    registration_id: 'e7700000-0000-4000-8000-000000000099',
+    attendee_id: ids.owner,
+    badge_number: 'DDX26-0999',
+    qr_token: 'temporary-owner-qr-token-0000000000001',
+    attendee_type: 'attendee',
+    checked_in_at: null,
+    display_name: 'Temporary Tester',
+    job_title: null,
+    company: null,
+    avatar_url: null,
+    conversation_prompt: null,
+  };
+  const person = {
+    attendeeId: ids.maya,
+    avatarUrl: null,
+    company: 'Dscout',
+    connectedAt: '2026-08-14T12:00:00Z',
+    connectionId: ids.connection,
+    conversationPrompt: 'Ask about durable research systems.',
+    displayName: 'Maya Chen',
+    email: 'maya.chen@example.com',
+    jobTitle: 'Head of Design',
+    linkedinUrl: 'https://www.linkedin.com/in/ddx-demo-maya',
+    note: null,
+    phone: '+1 619-555-0101',
+    tags: [],
+  };
+
+  function connectionRow() {
+    return {
+      connection_id: ids.connection,
+      event_id: ids.event,
+      connected_at: person.connectedAt,
+      attendee_id: ids.maya,
+      display_name: person.displayName,
+      job_title: person.jobTitle,
+      company: person.company,
+      avatar_url: null,
+      conversation_prompt: person.conversationPrompt,
+      email: person.email,
+      phone: person.phone,
+      linkedin_url: person.linkedinUrl,
+      note_id: note ? ids.note : null,
+      note: note?.note ?? null,
+      tags: note?.tags ?? null,
+      note_updated_at: note ? '2026-08-14T12:01:00Z' : null,
+    };
+  }
+
+  function query(table) {
+    let action = 'select';
+    let payload;
+    const filters = new Map();
+
+    function execute() {
+      if (table === 'my_event_context') {
+        return failContext
+          ? { data: null, error: Object.assign(new Error('private context detail'), { code: '42501' }) }
+          : { data: eventRow, error: null };
+      }
+      if (table === 'attendee_contacts') {
+        return { data: { linkedin_url: null }, error: null };
+      }
+      if (table === 'my_connections') {
+        return { data: [connectionRow()], error: null };
+      }
+      if (table === 'connection_notes' && action === 'upsert') {
+        calls.upserts.push({ ...payload, tags: [...payload.tags] });
+        note = { note: payload.note, tags: [...payload.tags] };
+        return { data: null, error: null };
+      }
+      if (table === 'connection_notes' && action === 'delete') {
+        const deletion = Object.fromEntries(filters);
+        calls.deletes.push(deletion);
+        if (note
+          && deletion.connection_id === ids.connection
+          && deletion.owner_attendee_id === ids.owner
+          && deletion.note === note.note) {
+          note = null;
+          return { data: { connection_id: ids.connection }, error: null };
+        }
+        return { data: null, error: null };
+      }
+      return { data: null, error: new Error(`Unexpected table: ${table}`) };
+    }
+
+    const builder = {
+      select() { return this; },
+      eq(column, value) { filters.set(column, value); return this; },
+      in() { return this; },
+      gte() { return this; },
+      order() { return this; },
+      limit() { return this; },
+      upsert(value) { action = 'upsert'; payload = value; return this; },
+      delete() { action = 'delete'; return this; },
+      async maybeSingle() { return execute(); },
+      then(resolvePromise, rejectPromise) {
+        return Promise.resolve(execute()).then(resolvePromise, rejectPromise);
+      },
+    };
+    return builder;
+  }
+
+  const client = {
+    auth: {
+      async verifyOtp(options) {
+        calls.auth.push({ ...options });
+        return { data: { session: { access_token: 'private-jwt-value' } }, error: null };
+      },
+      async signOut() {
+        calls.signOut += 1;
+        return { data: {}, error: null };
+      },
+    },
+    functions: {
+      async invoke(name, options) {
+        calls.functions.push({ name, body: { ...options.body } });
+        return {
+          data: {
+            status: calls.functions.length === 1 ? 'connected' : 'duplicate',
+            person,
+          },
+          error: null,
+        };
+      },
+    },
+    from: query,
+  };
+
+  return {
+    calls,
+    ids,
+    get note() { return note; },
+    createClientImpl() { return client; },
+  };
+}
 
 function readPrototype() {
   assert.ok(existsSync(prototypePath), 'hardened prototype file should exist');
@@ -664,4 +832,150 @@ test('exposes stable live bindings and delegated actions without production fixt
   assert.match(html, /data-action="simulate-maya"/);
   assert.doesNotMatch(html, /\son(?:click|input|change|submit|keydown|paste)=/i);
   assert.doesNotMatch(html, /const PEOPLE\s*=|const SESSIONS\s*=|PROTOTYPE_CODE/);
+});
+
+test('ships the live verifier command and complete tester handoff', () => {
+  assert.ok(existsSync(liveVerifierPath), 'live verifier should exist');
+  const packageJson = JSON.parse(readFileSync(packagePath, 'utf8'));
+  assert.equal(packageJson.scripts?.['verify:live'], 'node scripts/verify-live.mjs');
+
+  const readme = readFileSync(readmePath, 'utf8');
+  for (const heading of [
+    'Local setup',
+    'Email OTP',
+    'Review mode',
+    'Synthetic QR test',
+    'Security notes',
+  ]) {
+    assert.match(readme, new RegExp(`^## ${heading}$`, 'm'));
+  }
+});
+
+test('live verifier fails closed before network access when any temporary value is absent', () => {
+  const required = {
+    DDX_TEST_EMAIL: 'temporary.tester@example.test',
+    DDX_TEST_OTP: '846201',
+    VITE_SUPABASE_URL: 'https://temporary-project.supabase.co',
+    VITE_SUPABASE_PUBLISHABLE_KEY: 'sb_publishable_abcdefghijklmnopqrstuvwxyz012345',
+  };
+
+  for (const missing of Object.keys(required)) {
+    const env = { ...required };
+    delete env[missing];
+    const result = spawnSync(process.execPath, [liveVerifierPath], {
+      cwd: resolve(here, '..'),
+      env,
+      encoding: 'utf8',
+      timeout: 2_000,
+    });
+    assert.notEqual(result.status, 0, `${missing} should be required`);
+    assert.equal(result.signal, null, `${missing} check should terminate without timing out`);
+    assert.equal(result.stdout, 'config: fail\nverify: fail\n');
+    assert.equal(result.stderr, '');
+    for (const value of Object.values(env)) {
+      assert.doesNotMatch(`${result.stdout}${result.stderr}`, new RegExp(escapeRegExp(value)));
+    }
+  }
+});
+
+test('live verifier proves one durable Maya connection and removes only its temporary note', async () => {
+  const { runLiveVerification } = await import(liveVerifierPath);
+  const fixture = liveVerifierFixture();
+  const output = [];
+  const env = {
+    DDX_TEST_EMAIL: 'temporary.tester@example.test',
+    DDX_TEST_OTP: '846201',
+    VITE_SUPABASE_URL: 'https://temporary-project.supabase.co',
+    VITE_SUPABASE_PUBLISHABLE_KEY: 'sb_publishable_abcdefghijklmnopqrstuvwxyz012345',
+  };
+
+  assert.equal(await runLiveVerification({
+    env,
+    createClientImpl: fixture.createClientImpl,
+    writeLine: (line) => output.push(line),
+  }), true);
+
+  assert.deepEqual(fixture.calls.auth, [{
+    email: env.DDX_TEST_EMAIL,
+    token: env.DDX_TEST_OTP,
+    type: 'email',
+  }]);
+  assert.deepEqual(fixture.calls.functions, [
+    {
+      name: 'connect-qr',
+      body: {
+        payload: 'ddx://connect/v1/Y4n8Kp2vQ7mR5xT9cL3dW6sF1hJ8zB4uN0aE7gC2',
+        eventId: fixture.ids.event,
+      },
+    },
+    {
+      name: 'connect-qr',
+      body: {
+        payload: 'ddx://connect/v1/Y4n8Kp2vQ7mR5xT9cL3dW6sF1hJ8zB4uN0aE7gC2',
+        eventId: fixture.ids.event,
+      },
+    },
+  ]);
+  assert.equal(fixture.calls.upserts.length, 1);
+  assert.equal(fixture.calls.upserts[0].connection_id, fixture.ids.connection);
+  assert.equal(fixture.calls.upserts[0].owner_attendee_id, fixture.ids.owner);
+  assert.match(fixture.calls.upserts[0].note, /^DDX live verifier temporary note /);
+  assert.deepEqual(fixture.calls.upserts[0].tags, ['ddx-live-verifier']);
+  assert.deepEqual(fixture.calls.deletes, [{
+    connection_id: fixture.ids.connection,
+    owner_attendee_id: fixture.ids.owner,
+    note: fixture.calls.upserts[0].note,
+  }]);
+  assert.equal(fixture.note, null);
+  assert.equal(fixture.calls.signOut, 1);
+  assert.deepEqual(output, [
+    'config: pass',
+    'auth: pass',
+    'context: pass',
+    'qr:first: pass',
+    'qr:repeat: pass',
+    'connection: pass',
+    'note:write: pass',
+    'note:read: pass',
+    'note:delete: pass',
+    'signout: pass',
+    'verify: pass',
+  ]);
+  for (const privateValue of [
+    ...Object.values(env),
+    'private-jwt-value',
+    'maya.chen@example.com',
+    '+1 619-555-0101',
+    'https://www.linkedin.com/in/ddx-demo-maya',
+    'ddx://connect/v1/Y4n8Kp2vQ7mR5xT9cL3dW6sF1hJ8zB4uN0aE7gC2',
+  ]) {
+    assert.doesNotMatch(output.join('\n'), new RegExp(escapeRegExp(privateValue)));
+  }
+});
+
+test('live verifier signs out and reports only statuses when a protected read fails', async () => {
+  const { runLiveVerification } = await import(liveVerifierPath);
+  const fixture = liveVerifierFixture({ failContext: true });
+  const output = [];
+
+  assert.equal(await runLiveVerification({
+    env: {
+      DDX_TEST_EMAIL: 'temporary.tester@example.test',
+      DDX_TEST_OTP: '846201',
+      VITE_SUPABASE_URL: 'https://temporary-project.supabase.co',
+      VITE_SUPABASE_PUBLISHABLE_KEY: 'sb_publishable_abcdefghijklmnopqrstuvwxyz012345',
+    },
+    createClientImpl: fixture.createClientImpl,
+    writeLine: (line) => output.push(line),
+  }), false);
+
+  assert.equal(fixture.calls.signOut, 1);
+  assert.deepEqual(output, [
+    'config: pass',
+    'auth: pass',
+    'context: fail',
+    'signout: pass',
+    'verify: fail',
+  ]);
+  assert.doesNotMatch(output.join('\n'), /private context detail|42501|temporary\.tester|846201/i);
 });
