@@ -678,6 +678,7 @@ export function createAppController(options = {}) {
   }
 
   async function requestOtp(email) {
+    if (store.getState().session) return null;
     const normalizedEmail = requiredText(email);
     if (!normalizedEmail) {
       views.showToast?.('Enter your registration email');
