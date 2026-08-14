@@ -75,11 +75,12 @@ function scannerHarness(options = {}) {
     maxInFlight: 0,
     pause: 0,
     play: 0,
+    packageScan: 0,
     scan: 0,
-    scanOptions: [],
     staticWrites: [],
     trackStops: 0,
     worker: 0,
+    workerMessages: [],
     workerStops: 0,
   };
   const events = [];
@@ -108,9 +109,47 @@ function scannerHarness(options = {}) {
   };
   const worker = options.worker ?? {
     terminated: false,
-    addEventListener() {},
-    removeEventListener() {},
-    postMessage() {},
+    listeners: {
+      error: new Set(),
+      message: new Set(),
+    },
+    addEventListener(type, listener) { this.listeners[type]?.add(listener); },
+    removeEventListener(type, listener) { this.listeners[type]?.delete(listener); },
+    postMessage(message, transfer = []) {
+      calls.workerMessages.push({ message, transfer });
+      if (message.type !== 'decode') return;
+      calls.scan += 1;
+      activeScans += 1;
+      calls.maxInFlight = Math.max(calls.maxInFlight, activeScans);
+      events.push('scan');
+      let decode;
+      try {
+        const next = scans.length ? scans.shift() : () => { throw QrScanner.NO_QR_CODE_FOUND; };
+        decode = typeof next === 'function' ? next(message.data) : next;
+      } catch (error) {
+        decode = Promise.reject(error);
+      }
+      void Promise.resolve(decode).then(
+        (result) => {
+          const data = typeof result === 'string' ? result : result?.data;
+          const cornerPoints = typeof result === 'object' ? result?.cornerPoints ?? [] : [];
+          for (const listener of this.listeners.message) {
+            listener({ data: { id: message.id, type: 'qrResult', data, cornerPoints } });
+          }
+        },
+        (error) => {
+          if (error === QrScanner.NO_QR_CODE_FOUND) {
+            for (const listener of this.listeners.message) {
+              listener({ data: { id: message.id, type: 'qrResult', data: null } });
+            }
+            return;
+          }
+          for (const listener of this.listeners.error) listener(error);
+        },
+      ).finally(() => {
+        activeScans -= 1;
+      });
+    },
     terminate() {
       calls.workerStops += 1;
       events.push('worker-terminate');
@@ -128,6 +167,15 @@ function scannerHarness(options = {}) {
           clearCalls.push(args);
           events.push('canvas-clear');
         },
+        drawImage() { events.push('canvas-draw'); },
+        getImageData() {
+          events.push('image-data');
+          return {
+            data: new Uint8ClampedArray(16),
+            width: 2,
+            height: 2,
+          };
+        },
       };
     },
   };
@@ -139,8 +187,8 @@ function scannerHarness(options = {}) {
     paused: true,
     ended: false,
     readyState: 4,
-    videoWidth: 640,
-    videoHeight: 480,
+    videoWidth: 2,
+    videoHeight: 2,
     async play() {
       calls.play += 1;
       events.push('play');
@@ -169,19 +217,9 @@ function scannerHarness(options = {}) {
   class Scanner {
     static NO_QR_CODE_FOUND = QrScanner.NO_QR_CODE_FOUND;
 
-    static async scanImage(source, scanOptions) {
-      calls.scan += 1;
-      calls.scanOptions.push(scanOptions);
-      activeScans += 1;
-      calls.maxInFlight = Math.max(calls.maxInFlight, activeScans);
-      events.push('scan');
-      try {
-        assert.equal(source, video);
-        const next = scans.length ? scans.shift() : () => { throw Scanner.NO_QR_CODE_FOUND; };
-        return await (typeof next === 'function' ? next(source, scanOptions) : next);
-      } finally {
-        activeScans -= 1;
-      }
+    static async scanImage() {
+      calls.packageScan += 1;
+      assert.fail('adapter must not enter the pinned scanImage pre-draw await');
     }
 
     constructor() {
@@ -320,9 +358,14 @@ test('scanner requests one environment camera, one worker, one canvas, and keeps
   await flushScannerTasks();
   assert.equal(harness.calls.scan, 1);
   assert.equal(harness.calls.maxInFlight, 1);
-  assert.equal(harness.calls.scanOptions[0].qrEngine, harness.worker);
-  assert.equal(harness.calls.scanOptions[0].canvas, harness.canvas);
-  assert.equal(harness.calls.scanOptions[0].returnDetailedScanResult, true);
+  assert.equal(harness.calls.packageScan, 0);
+  assert.equal(harness.calls.workerMessages[0].message.type, 'decode');
+  assert.equal(harness.calls.workerMessages[0].message.data.width, 2);
+  assert.equal(harness.calls.workerMessages[0].message.data.height, 2);
+  assert.equal(
+    harness.calls.workerMessages[0].transfer[0],
+    harness.calls.workerMessages[0].message.data.data.buffer,
+  );
 
   firstScan.reject(QrScanner.NO_QR_CODE_FOUND);
   await flushScannerTasks();
@@ -341,6 +384,29 @@ test('scanner requests one environment camera, one worker, one canvas, and keeps
   assert.equal(harness.calls.workerStops, 1);
   assert.equal(harness.canvas.width, 0);
   assert.equal(harness.canvas.height, 0);
+});
+
+test('snapshot canvas backing store is erased immediately after direct worker handoff', async () => {
+  const decode = deferred();
+  const harness = scannerHarness({ scans: [decode.promise] });
+  const adapter = createQrScanner(
+    harness.video,
+    () => assert.fail('pending decode must not emit'),
+    () => assert.fail('pending decode must not error'),
+    harness.Scanner,
+    harness.dependencies,
+  );
+
+  await adapter.start();
+  harness.fireNextFrame();
+
+  assert.equal(harness.calls.workerMessages.length, 1);
+  assert.equal(harness.canvas.width, 0);
+  assert.equal(harness.canvas.height, 0);
+
+  adapter.destroy();
+  decode.resolve(null);
+  await flushScannerTasks();
 });
 
 test('destroy before camera resolution prevents later worker, canvas, play, and scan allocation', async () => {
@@ -571,19 +637,12 @@ test('throwing success and error consumers are contained without unhandled rejec
 });
 
 test('different videos scan concurrently without shared scanner static mutation', async () => {
-  const first = scannerHarness();
-  const second = scannerHarness();
-  const payloadByVideo = new Map([
-    [first.video, VALID_PAYLOAD],
-    [second.video, VALID_PAYLOAD.replace('123456', '654321')],
-  ]);
+  const secondPayload = VALID_PAYLOAD.replace('123456', '654321');
+  const first = scannerHarness({ scans: [{ data: VALID_PAYLOAD, cornerPoints: [] }] });
+  const second = scannerHarness({ scans: [{ data: secondPayload, cornerPoints: [] }] });
   class SharedScanner {
     static NO_QR_CODE_FOUND = QrScanner.NO_QR_CODE_FOUND;
-    static async scanImage(video, options) {
-      assert.ok(options.qrEngine);
-      assert.ok(options.canvas);
-      return { data: payloadByVideo.get(video), cornerPoints: [] };
-    }
+    static async scanImage() { assert.fail('adapter must not call package scanImage'); }
     constructor() { assert.fail('continuous scanner must not be constructed'); }
   }
   Object.defineProperty(SharedScanner, '_disableBarcodeDetector', {
@@ -613,7 +672,7 @@ test('different videos scan concurrently without shared scanner static mutation'
   second.fireNextFrame();
   await flushScannerTasks();
 
-  assert.deepEqual(payloads.sort(), [...payloadByVideo.values()].sort());
+  assert.deepEqual(payloads.sort(), [VALID_PAYLOAD, secondPayload].sort());
   assert.equal(SharedScanner.scanImage, originalScanImage);
   assert.equal(SharedScanner._disableBarcodeDetector, 'unchanged');
   assert.equal(first.calls.workerStops, 1);
@@ -645,6 +704,378 @@ test('same video remains exclusively owned through late cleanup and is reusable 
   );
   replacement.destroy();
   await flushScannerTasks();
+});
+
+test('actual pinned scanImage cannot redraw, allocate, or post after destroy wins its initial await gap', async () => {
+  const globalNames = ['Worker', 'Image', 'HTMLVideoElement', 'HTMLCanvasElement', 'SVGImageElement'];
+  const descriptors = new Map(globalNames.map(
+    (name) => [name, Object.getOwnPropertyDescriptor(globalThis, name)],
+  ));
+  const events = [];
+
+  class WorkerDouble {
+    constructor() {
+      this.listeners = new Map();
+      this.terminated = false;
+    }
+    addEventListener(type, listener) { this.listeners.set(type, listener); }
+    removeEventListener(type, listener) {
+      if (this.listeners.get(type) === listener) this.listeners.delete(type);
+    }
+    postMessage(message) {
+      if (message.type !== 'decode') return;
+      events.push(this.terminated ? 'post-after-terminate' : 'post-before-terminate');
+      queueMicrotask(() => this.listeners.get('message')?.({
+        data: {
+          id: message.id,
+          type: 'qrResult',
+          data: VALID_PAYLOAD,
+          cornerPoints: [{ x: 0, y: 0 }, { x: 1, y: 0 }, { x: 1, y: 1 }, { x: 0, y: 1 }],
+        },
+      }));
+    }
+    terminate() {
+      this.terminated = true;
+      events.push('worker-terminate');
+    }
+  }
+  class ImageDouble {}
+  class VideoDouble {
+    constructor() {
+      this.srcObject = null;
+      this.playsInline = false;
+      this.muted = false;
+      this.paused = true;
+      this.videoWidth = 2;
+      this.videoHeight = 2;
+      this.frames = new Map();
+      this.nextFrameId = 1;
+    }
+    async play() { this.paused = false; }
+    pause() { this.paused = true; }
+    requestVideoFrameCallback(callback) {
+      const id = this.nextFrameId++;
+      this.frames.set(id, callback);
+      return id;
+    }
+    cancelVideoFrameCallback(id) { this.frames.delete(id); }
+    fireFrame() {
+      const [id, callback] = this.frames.entries().next().value;
+      this.frames.delete(id);
+      callback();
+    }
+  }
+  class CanvasDouble {
+    constructor() {
+      this.width = 2;
+      this.height = 2;
+      this.context = {
+        imageSmoothingEnabled: true,
+        clearRect() { events.push('canvas-clear'); },
+        drawImage() { events.push('draw'); },
+        getImageData() {
+          events.push('image-data');
+          return { data: new Uint8ClampedArray(16), width: 2, height: 2 };
+        },
+      };
+    }
+    getContext() { return this.context; }
+  }
+  class SvgDouble {}
+
+  Object.defineProperties(globalThis, {
+    Worker: { configurable: true, writable: true, value: WorkerDouble },
+    Image: { configurable: true, writable: true, value: ImageDouble },
+    HTMLVideoElement: { configurable: true, writable: true, value: VideoDouble },
+    HTMLCanvasElement: { configurable: true, writable: true, value: CanvasDouble },
+    SVGImageElement: { configurable: true, writable: true, value: SvgDouble },
+  });
+
+  try {
+    const track = {
+      readyState: 'live',
+      stop() { this.readyState = 'ended'; },
+    };
+    const stream = { getTracks: () => [track] };
+    const canvas = new CanvasDouble();
+    const video = new VideoDouble();
+    const adapter = createQrScanner(
+      video,
+      () => assert.fail('destroyed scan must not emit'),
+      () => assert.fail('destroyed scan must not error'),
+      QrScanner,
+      {
+        getUserMedia: () => stream,
+        createCanvas: () => canvas,
+      },
+    );
+
+    await adapter.start();
+    video.fireFrame();
+    adapter.destroy();
+    await flushScannerTasks();
+
+    const terminateIndex = events.indexOf('worker-terminate');
+    assert.ok(terminateIndex >= 0);
+    assert.equal(events.slice(terminateIndex + 1).includes('draw'), false);
+    assert.equal(events.slice(terminateIndex + 1).includes('image-data'), false);
+    assert.equal(events.includes('post-after-terminate'), false);
+    assert.equal(canvas.width, 0);
+    assert.equal(canvas.height, 0);
+  } finally {
+    for (const [name, descriptor] of descriptors) {
+      if (descriptor) Object.defineProperty(globalThis, name, descriptor);
+      else delete globalThis[name];
+    }
+  }
+});
+
+test('synchronous getUserMedia re-entry sees the installed start latch and creates one resource set', async () => {
+  let adapter;
+  let nestedStart;
+  let reentered = false;
+  const harness = scannerHarness({
+    camera() {
+      if (!reentered) {
+        reentered = true;
+        nestedStart = adapter.start();
+      }
+      return harness.stream;
+    },
+  });
+  adapter = createQrScanner(harness.video, () => {}, () => {}, harness.Scanner, harness.dependencies);
+
+  const outerStart = adapter.start();
+  await Promise.all([outerStart, nestedStart]);
+  assert.equal(harness.calls.camera, 1);
+  assert.equal(harness.calls.worker, 1);
+  assert.equal(harness.calls.canvas, 1);
+  assert.equal(harness.calls.play, 1);
+  adapter.destroy();
+});
+
+test('throwing track stop defers notification and ownership release until retry makes camera inert', async () => {
+  let attempts = 0;
+  const track = {
+    readyState: 'live',
+    stop() {
+      attempts += 1;
+      if (attempts === 1) throw new Error('transient stop failure');
+      this.readyState = 'ended';
+    },
+  };
+  const retries = [];
+  const harness = scannerHarness({
+    track,
+    scans: [{ data: 'not-ddx', cornerPoints: [] }],
+  });
+  harness.dependencies.scheduleTeardownRetry = (callback) => {
+    retries.push(callback);
+    return retries.length;
+  };
+  harness.dependencies.cancelTeardownRetry = () => {};
+  const errors = [];
+  const adapter = createQrScanner(
+    harness.video,
+    () => assert.fail('must not emit'),
+    (error) => errors.push(error),
+    harness.Scanner,
+    harness.dependencies,
+  );
+
+  await adapter.start();
+  harness.fireNextFrame();
+  await flushScannerTasks();
+  assert.deepEqual(errors, []);
+  assert.equal(harness.video.srcObject, harness.stream);
+  assert.throws(
+    () => createQrScanner(harness.video, () => {}, () => {}, harness.Scanner, harness.dependencies),
+    /Camera view already has a scanner/,
+  );
+  assert.equal(retries.length, 1);
+
+  retries.shift()();
+  await flushScannerTasks();
+  assert.deepEqual(errors, [{ code: 'INVALID_QR' }]);
+  assert.equal(harness.video.srcObject, null);
+  const replacement = createQrScanner(
+    harness.video,
+    () => {},
+    () => {},
+    harness.Scanner,
+    harness.dependencies,
+  );
+  replacement.destroy();
+  adapter.destroy();
+});
+
+test('non-throwing stop with live readyState retries before detach and notification', async () => {
+  let attempts = 0;
+  const track = {
+    readyState: 'live',
+    stop() {
+      attempts += 1;
+      if (attempts === 2) this.readyState = 'ended';
+    },
+  };
+  const retries = [];
+  const harness = scannerHarness({
+    track,
+    scans: [{ data: 'not-ddx', cornerPoints: [] }],
+  });
+  harness.dependencies.scheduleTeardownRetry = (callback) => {
+    retries.push(callback);
+    return retries.length;
+  };
+  harness.dependencies.cancelTeardownRetry = () => {};
+  const errors = [];
+  const adapter = createQrScanner(
+    harness.video,
+    () => assert.fail('must not emit'),
+    (error) => errors.push(error),
+    harness.Scanner,
+    harness.dependencies,
+  );
+
+  await adapter.start();
+  harness.fireNextFrame();
+  await flushScannerTasks();
+  assert.deepEqual(errors, []);
+  assert.equal(harness.video.srcObject, harness.stream);
+  assert.equal(retries.length, 1);
+
+  retries.shift()();
+  await flushScannerTasks();
+  assert.deepEqual(errors, [{ code: 'INVALID_QR' }]);
+  assert.equal(harness.video.srcObject, null);
+  adapter.destroy();
+});
+
+test('reentrant destroy from track.stop cannot release video ownership before outer cleanup is inert', async () => {
+  let adapter;
+  let harness;
+  let replacement = null;
+  let replacementError = null;
+  let reentered = false;
+  const track = {
+    readyState: 'live',
+    stop() {
+      if (!reentered) {
+        reentered = true;
+        adapter.destroy();
+        try {
+          replacement = createQrScanner(
+            harness.video,
+            () => {},
+            () => {},
+            harness.Scanner,
+            harness.dependencies,
+          );
+        } catch (error) {
+          replacementError = error;
+        }
+      }
+      this.readyState = 'ended';
+    },
+  };
+  harness = scannerHarness({ track });
+  adapter = createQrScanner(harness.video, () => {}, () => {}, harness.Scanner, harness.dependencies);
+  await adapter.start();
+  await flushScannerTasks();
+
+  adapter.destroy();
+  assert.match(replacementError?.message ?? '', /Camera view already has a scanner/);
+  assert.equal(replacement, null);
+  assert.equal(harness.worker.terminated, true);
+  assert.equal(harness.canvas.width, 0);
+});
+
+test('async payload and error consumer rejections are contained', async () => {
+  const unhandled = await captureUnhandledRejections(async () => {
+    const validHarness = scannerHarness({
+      scans: [{ data: VALID_PAYLOAD, cornerPoints: [] }],
+    });
+    const valid = createQrScanner(
+      validHarness.video,
+      async () => { throw new Error('async payload consumer failed'); },
+      () => assert.fail('must not error'),
+      validHarness.Scanner,
+      validHarness.dependencies,
+    );
+    await valid.start();
+    validHarness.fireNextFrame();
+
+    const errorHarness = scannerHarness({
+      scans: [{ data: 'not-ddx', cornerPoints: [] }],
+    });
+    const invalid = createQrScanner(
+      errorHarness.video,
+      () => assert.fail('must not emit'),
+      async () => { throw new Error('async error consumer failed'); },
+      errorHarness.Scanner,
+      errorHarness.dependencies,
+    );
+    await invalid.start();
+    errorHarness.fireNextFrame();
+  });
+  assert.deepEqual(unhandled, []);
+});
+
+test('worker, canvas, and play SecurityError values are not remapped as camera denial', async () => {
+  for (const phase of ['worker', 'canvas', 'play']) {
+    const original = Object.assign(new Error(phase + ' security failure'), { name: 'SecurityError' });
+    const harness = scannerHarness({
+      ...(phase === 'worker' ? { workerResult: () => Promise.reject(original) } : {}),
+      ...(phase === 'play' ? { play: () => Promise.reject(original) } : {}),
+    });
+    if (phase === 'canvas') {
+      harness.dependencies.createCanvas = () => { throw original; };
+    }
+    const errors = [];
+    const adapter = createQrScanner(
+      harness.video,
+      () => assert.fail('must not emit'),
+      (error) => errors.push(error),
+      harness.Scanner,
+      harness.dependencies,
+    );
+    await adapter.start();
+    await flushScannerTasks();
+    assert.equal(errors[0], original, phase + ' error identity should be preserved');
+  }
+});
+
+test('late play settlement re-pauses terminal video before ownership release', async () => {
+  const play = deferred();
+  let harness;
+  harness = scannerHarness({
+    play: () => play.promise.then(() => {
+      harness.video.paused = false;
+    }),
+  });
+  const adapter = createQrScanner(harness.video, () => {}, () => {}, harness.Scanner, harness.dependencies);
+  const start = adapter.start();
+  await flushScannerTasks();
+  adapter.destroy();
+  assert.equal(harness.video.paused, true);
+  assert.throws(
+    () => createQrScanner(harness.video, () => {}, () => {}, harness.Scanner, harness.dependencies),
+    /Camera view already has a scanner/,
+  );
+
+  play.resolve();
+  await start;
+  await flushScannerTasks();
+  assert.equal(harness.video.paused, true);
+  assert.equal(harness.calls.pause, 2);
+  const replacement = createQrScanner(
+    harness.video,
+    () => {},
+    () => {},
+    harness.Scanner,
+    harness.dependencies,
+  );
+  replacement.destroy();
 });
 
 test('real pinned scanImage uses the explicitly supplied worker and canvas without creating another engine', async () => {

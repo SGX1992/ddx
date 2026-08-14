@@ -34,11 +34,16 @@ function stopStreamTracks(stream) {
 
   let allStopped = true;
   for (const track of tracks) {
+    if (track?.readyState === 'ended') continue;
+    let stopReturned = false;
     try {
       track.stop();
+      stopReturned = true;
     } catch {
       allStopped = false;
     }
+    if (track?.readyState === 'live') allStopped = false;
+    if (track?.readyState == null && !stopReturned) allStopped = false;
   }
   return allStopped;
 }
@@ -108,11 +113,18 @@ export function createQrScanner(
     : hasGlobalFramePair
       ? globalThis.cancelAnimationFrame.bind(globalThis)
       : clearTimeout;
+  const scheduleTeardownRetry = runtime.scheduleTeardownRetry
+    ?? ((callback) => setTimeout(callback, 50));
+  const cancelTeardownRetry = runtime.cancelTeardownRetry ?? clearTimeout;
 
   scannerVideoOwners.set(video, ownershipToken);
 
   const pendingOperations = new Set();
   let cleanupInitiated = false;
+  let teardownComplete = false;
+  let teardownInProgress = false;
+  let teardownRetry = null;
+  let pendingNotification = null;
   let terminal = false;
   let startPromise = null;
   let ownedStream = null;
@@ -120,9 +132,16 @@ export function createQrScanner(
   let ownedCanvas = null;
   let scheduledFrame = null;
   let scanPromise = null;
+  let activeWorkerDecode = null;
+  let workerMessageId = 0;
 
   function releaseOwnershipIfComplete() {
-    if (!cleanupInitiated || pendingOperations.size > 0) return;
+    if (
+      !cleanupInitiated
+      || !teardownComplete
+      || teardownInProgress
+      || pendingOperations.size > 0
+    ) return;
     if (scannerVideoOwners.get(video) === ownershipToken) scannerVideoOwners.delete(video);
   }
 
@@ -152,25 +171,50 @@ export function createQrScanner(
     }
   }
 
-  function detachStoppedStream(stream) {
-    const allStopped = stopStreamTracks(stream);
-    if (allStopped && video.srcObject === stream) {
-      try { video.srcObject = null; } catch {}
+  function cancelTeardownRetryIfScheduled() {
+    const retry = teardownRetry;
+    teardownRetry = null;
+    if (!retry || retry.id == null) return;
+    try { cancelTeardownRetry(retry.id); } catch {}
+  }
+
+  function deliverPendingNotification() {
+    const notification = pendingNotification;
+    pendingNotification = null;
+    if (!notification) return;
+    try {
+      const result = notification.callback(notification.value);
+      void Promise.resolve(result).catch(() => {});
+    } catch {}
+  }
+
+  function finishTeardown() {
+    cancelTeardownRetryIfScheduled();
+    teardownComplete = true;
+    deliverPendingNotification();
+    releaseOwnershipIfComplete();
+  }
+
+  function scheduleTeardownAttempt() {
+    if (teardownComplete || teardownRetry) return;
+    const retry = { id: null };
+    teardownRetry = retry;
+    try {
+      retry.id = scheduleTeardownRetry(() => {
+        if (teardownRetry !== retry) return;
+        teardownRetry = null;
+        runTeardownAttempt();
+      });
+    } catch {
+      teardownRetry = null;
     }
   }
 
-  function beginTeardown() {
-    terminal = true;
-    if (cleanupInitiated) {
-      releaseOwnershipIfComplete();
-      return;
-    }
-    cleanupInitiated = true;
+  function runTeardownAttempt() {
+    if (teardownComplete || teardownInProgress) return;
+    teardownInProgress = true;
     cancelScheduledFrame();
-
-    const stream = ownedStream;
-    ownedStream = null;
-    detachStoppedStream(stream);
+    activeWorkerDecode?.cancel();
 
     try { video.pause?.(); } catch {}
 
@@ -182,23 +226,36 @@ export function createQrScanner(
     ownedCanvas = null;
     eraseCanvas(canvas);
 
-    releaseOwnershipIfComplete();
+    const stream = ownedStream;
+    const streamIsInert = stopStreamTracks(stream);
+    if (streamIsInert) {
+      ownedStream = null;
+      if (video.srcObject === stream) {
+        try { video.srcObject = null; } catch {}
+      }
+    }
+
+    teardownInProgress = false;
+    if (streamIsInert) finishTeardown();
+    else scheduleTeardownAttempt();
+  }
+
+  function beginTeardown(notification = null) {
+    terminal = true;
+    if (notification && !pendingNotification) pendingNotification = notification;
+    if (!cleanupInitiated) cleanupInitiated = true;
+    if (teardownInProgress || teardownRetry) return;
+    runTeardownAttempt();
   }
 
   function notifyError(error) {
     if (terminal) return;
-    beginTeardown();
-    try { onError(error); } catch {}
+    beginTeardown({ callback: onError, value: error });
   }
 
   function notifyPayload(payload) {
     if (terminal) return;
-    beginTeardown();
-    try { onPayload(payload); } catch {}
-  }
-
-  function isNoCodeError(error) {
-    return error === Scanner.NO_QR_CODE_FOUND || error === QrScanner.NO_QR_CODE_FOUND;
+    beginTeardown({ callback: onPayload, value: payload });
   }
 
   function isCameraDenied(error) {
@@ -207,17 +264,92 @@ export function createQrScanner(
       || error?.name === 'SecurityError';
   }
 
-  async function decodeFrame() {
-    try {
-      let result = await Scanner.scanImage(video, {
-        qrEngine: ownedWorker,
-        canvas: ownedCanvas,
-        returnDetailedScanResult: true,
+  function requestWorkerDecode(imageData) {
+    const worker = ownedWorker;
+    const id = workerMessageId++;
+    let resolveDecode;
+    let rejectDecode;
+    const promise = new Promise((resolve, reject) => {
+      resolveDecode = resolve;
+      rejectDecode = reject;
+    });
+    const decode = {
+      settled: false,
+      cancel() { settle(null); },
+    };
+    activeWorkerDecode = decode;
+
+    const removeListeners = () => {
+      try { worker.removeEventListener('message', onMessage); } catch {}
+      try { worker.removeEventListener('error', onError); } catch {}
+    };
+    const settle = (result, error) => {
+      if (decode.settled) return;
+      decode.settled = true;
+      removeListeners();
+      if (activeWorkerDecode === decode) activeWorkerDecode = null;
+      if (error !== undefined) rejectDecode(error);
+      else resolveDecode(result);
+    };
+    const onMessage = (event) => {
+      if (event?.data?.id !== id) return;
+      settle(event.data.data === null ? null : {
+        data: event.data.data,
+        cornerPoints: event.data.cornerPoints ?? [],
       });
+    };
+    const onError = (error) => {
+      settle(null, error);
+    };
+
+    try {
+      worker.addEventListener('message', onMessage);
+      worker.addEventListener('error', onError);
+      if (terminal) {
+        settle(null);
+      } else {
+        worker.postMessage(
+          { id, type: 'decode', data: imageData },
+          [imageData.data.buffer],
+        );
+      }
+    } catch (error) {
+      settle(null, error);
+    }
+    return promise;
+  }
+
+  async function decodeFrame() {
+    const canvas = ownedCanvas;
+    let imageData = null;
+    try {
+      const width = video.videoWidth || video.width || 0;
+      const height = video.videoHeight || video.height || 0;
+      if (!(width > 0 && height > 0)) throw new Error('Camera frame is not available.');
+
+      canvas.width = width;
+      canvas.height = height;
+      if (terminal) return false;
+
+      const context = canvas.getContext('2d', { alpha: false });
+      if (!context) throw new Error('Scanner canvas context is not available.');
+      context.imageSmoothingEnabled = false;
+      context.drawImage(video, 0, 0, width, height);
+      if (terminal) return false;
+
+      imageData = context.getImageData(0, 0, width, height);
+      if (terminal) return false;
+
+      const decode = requestWorkerDecode(imageData);
+      imageData = null;
+      eraseCanvas(canvas);
+
+      let result = await decode;
       if (terminal) {
         result = null;
         return false;
       }
+      if (result === null) return true;
 
       const payload = typeof result === 'string' ? result : result?.data;
       result = null;
@@ -229,9 +361,11 @@ export function createQrScanner(
       return false;
     } catch (error) {
       if (terminal) return false;
-      if (isNoCodeError(error)) return true;
       notifyError(error);
       return false;
+    } finally {
+      imageData = null;
+      eraseCanvas(canvas);
     }
   }
 
@@ -278,13 +412,22 @@ export function createQrScanner(
   }
 
   async function initialize() {
+    let stream;
     try {
-      const stream = await getUserMedia({
+      stream = await getUserMedia({
         audio: false,
         video: { facingMode: { ideal: 'environment' } },
       });
+    } catch (error) {
+      if (!terminal) notifyError(isCameraDenied(error) ? { code: 'CAMERA_DENIED' } : error);
+      return;
+    }
+
+    try {
       if (terminal) {
-        detachStoppedStream(stream);
+        ownedStream = stream;
+        teardownComplete = false;
+        runTeardownAttempt();
         return;
       }
 
@@ -309,11 +452,17 @@ export function createQrScanner(
       if (!canvas) throw new Error('Scanner canvas is not available.');
       ownedCanvas = canvas;
 
-      await video.play();
+      try {
+        await video.play();
+      } finally {
+        if (terminal) {
+          try { video.pause?.(); } catch {}
+        }
+      }
       if (!terminal) scheduleNextFrame();
     } catch (error) {
       if (terminal) return;
-      notifyError(isCameraDenied(error) ? { code: 'CAMERA_DENIED' } : error);
+      notifyError(error);
     }
   }
 
@@ -321,8 +470,24 @@ export function createQrScanner(
     async start() {
       if (terminal) return;
       if (!startPromise) {
-        startPromise = initialize();
+        let resolveStart;
+        startPromise = new Promise((resolve) => { resolveStart = resolve; });
         trackOperation(startPromise);
+        let initialization;
+        try {
+          initialization = initialize();
+        } catch (error) {
+          if (!terminal) notifyError(error);
+          resolveStart();
+          return;
+        }
+        void Promise.resolve(initialization).then(
+          () => resolveStart(),
+          (error) => {
+            if (!terminal) notifyError(error);
+            resolveStart();
+          },
+        );
       }
       await startPromise;
     },
