@@ -18,6 +18,13 @@ const readmePath = resolve(here, '../design/README.md');
 
 function liveVerifierFixture({
   additionalConnectionIds = [],
+  authFactors,
+  authIdentities,
+  authResultFactory,
+  connectionRowsFactory,
+  connectionTimestamp = '2026-08-14T12:00:00Z',
+  contextTimestamp = '2026-09-17T16:00:00Z',
+  deleteReceiptFactory,
   deleteReturnsNull = false,
   failContext = false,
   scannedAttendeeId = 'a7700000-0000-4000-8000-000000000001',
@@ -46,7 +53,7 @@ function liveVerifierFixture({
     event_id: ids.event,
     event_slug: 'ddx-san-diego-2026',
     event_name: 'DDX San Diego',
-    starts_at: '2026-09-17T16:00:00Z',
+    starts_at: contextTimestamp,
     ends_at: '2026-09-18T03:00:00Z',
     timezone: 'America/Los_Angeles',
     venue: 'Park & Market',
@@ -71,7 +78,7 @@ function liveVerifierFixture({
     attendeeId: scannedAttendeeId,
     avatarUrl: null,
     company: 'Dscout',
-    connectedAt: '2026-08-14T12:00:00Z',
+    connectedAt: connectionTimestamp,
     connectionId: ids.connection,
     conversationPrompt: 'Ask about durable research systems.',
     displayName: 'Maya Chen',
@@ -95,9 +102,10 @@ function liveVerifierFixture({
     last_sign_in_at: '2026-08-14T12:00:00Z',
     role: 'authenticated',
     updated_at: '2026-08-14T12:00:00Z',
-    identities: [],
+    identities: authIdentities ?? [],
     is_anonymous: false,
   };
+  if (authFactors !== undefined) authUser.factors = authFactors;
   const authSession = {
     access_token: 'private-jwt-value',
     refresh_token: 'private-refresh-value',
@@ -107,12 +115,12 @@ function liveVerifierFixture({
     user: authUser,
   };
 
-  function connectionRow(connectionId = ids.connection) {
+  function connectionRow(connectionId = ids.connection, attendeeId = scannedAttendeeId) {
     if (sparseConnection) {
       return {
         connection_id: connectionId,
         event_id: ids.event,
-        attendee_id: scannedAttendeeId,
+        attendee_id: attendeeId,
         note_id: note ? ids.note : null,
         note: note?.note ?? null,
         tags: note?.tags ?? null,
@@ -122,7 +130,7 @@ function liveVerifierFixture({
       connection_id: connectionId,
       event_id: ids.event,
       connected_at: person.connectedAt,
-      attendee_id: scannedAttendeeId,
+      attendee_id: attendeeId,
       display_name: person.displayName,
       job_title: person.jobTitle,
       company: person.company,
@@ -154,7 +162,9 @@ function liveVerifierFixture({
       }
       if (table === 'my_connections') {
         return {
-          data: [connectionRow(), ...additionalConnectionIds.map((id) => connectionRow(id))],
+          data: connectionRowsFactory
+            ? connectionRowsFactory({ connectionRow, ids })
+            : [connectionRow(), ...additionalConnectionIds.map((id) => connectionRow(id))],
           error: null,
         };
       }
@@ -171,8 +181,11 @@ function liveVerifierFixture({
           && deletion.owner_attendee_id === ids.owner
           && deletion.note === note.note) {
           note = null;
+          const receipt = deleteReceiptFactory
+            ? deleteReceiptFactory(ids.connection)
+            : { connection_id: ids.connection };
           return {
-            data: deleteReturnsNull ? null : { connection_id: ids.connection },
+            data: deleteReturnsNull ? null : receipt,
             error: null,
           };
         }
@@ -202,11 +215,12 @@ function liveVerifierFixture({
     auth: {
       async verifyOtp(options) {
         calls.auth.push({ ...options });
+        const result = {
+          user: authUser,
+          session: stringSession ? 'truthy-session' : authSession,
+        };
         return {
-          data: {
-            user: authUser,
-            session: stringSession ? 'truthy-session' : authSession,
-          },
+          data: authResultFactory ? authResultFactory(result) : result,
           error: null,
         };
       },
@@ -1106,6 +1120,154 @@ test('live verifier rejects malformed authenticated and protected-read shapes', 
   ]);
   assert.deepEqual(results.map(({ fixture }) => fixture.calls.signOut), [1, 1, 1]);
   assert.deepEqual(results.map(({ fixture }) => fixture.calls.upserts.length), [0, 0, 0]);
+});
+
+test('live verifier rejects adversarial boundary records without reading getters', async () => {
+  const { runLiveVerification } = await import(liveVerifierPath);
+  let getterReads = 0;
+  const scenarios = [
+    liveVerifierFixture({
+      authResultFactory: ({ session, user }) => Object.assign(
+        Object.create({ inherited: true }),
+        { session, user },
+      ),
+    }),
+    liveVerifierFixture({
+      authResultFactory: ({ session, user }) => {
+        const result = { session };
+        Object.defineProperty(result, 'user', {
+          enumerable: true,
+          get() {
+            getterReads += 1;
+            return user;
+          },
+        });
+        return result;
+      },
+    }),
+    liveVerifierFixture({
+      deleteReceiptFactory: (connectionId) => Object.assign(
+        Object.create({ inherited: true }),
+        { connection_id: connectionId },
+      ),
+    }),
+    liveVerifierFixture({
+      deleteReceiptFactory: (connectionId) => {
+        const receipt = {};
+        Object.defineProperty(receipt, 'connection_id', {
+          enumerable: true,
+          get() {
+            getterReads += 1;
+            return connectionId;
+          },
+        });
+        return receipt;
+      },
+    }),
+  ];
+
+  const results = await Promise.all(scenarios.map(async (fixture) => {
+    const output = [];
+    const passed = await runLiveVerification({
+      env: {
+        DDX_TEST_EMAIL: 'temporary.tester@example.test',
+        DDX_TEST_OTP: '846201',
+        VITE_SUPABASE_URL: 'https://temporary-project.supabase.co',
+        VITE_SUPABASE_PUBLISHABLE_KEY: 'sb_publishable_abcdefghijklmnopqrstuvwxyz012345',
+      },
+      createClientImpl: fixture.createClientImpl,
+      writeLine: (line) => output.push(line),
+    });
+    return { fixture, output, passed };
+  }));
+
+  assert.deepEqual(results.map(({ passed }) => passed), [false, false, false, false]);
+  assert.equal(getterReads, 0, 'boundary validation must not invoke accessors');
+  assert.deepEqual(results.map(({ fixture }) => fixture.calls.signOut), [1, 1, 1, 1]);
+});
+
+test('live verifier rejects adversarial oversized or sparse auth and connection arrays', async () => {
+  const { runLiveVerification } = await import(liveVerifierPath);
+  const identity = {
+    id: '17700000-0000-4000-8000-000000000001',
+    user_id: 'b7700000-0000-4000-8000-000000000099',
+    identity_id: '27700000-0000-4000-8000-000000000001',
+    provider: 'email',
+    identity_data: { email: 'temporary.tester@example.test' },
+    created_at: '2026-08-14T11:59:00Z',
+    last_sign_in_at: '2026-08-14T12:00:00Z',
+    updated_at: '2026-08-14T12:00:00Z',
+  };
+  const scenarios = [
+    liveVerifierFixture({ authIdentities: new Array(100_001).fill(identity) }),
+    liveVerifierFixture({ authIdentities: [{ arbitrary: { nested: 'projection' } }] }),
+    liveVerifierFixture({ authFactors: [{ arbitrary: { nested: 'projection' } }] }),
+    liveVerifierFixture({
+      connectionRowsFactory: ({ connectionRow }) => {
+        const rows = new Array(100_001);
+        rows[0] = connectionRow();
+        return rows;
+      },
+    }),
+    liveVerifierFixture({
+      connectionRowsFactory: ({ connectionRow }) => [
+        connectionRow(),
+        ...Array.from({ length: 2_000 }, () => connectionRow(
+          'c7700000-0000-4000-8000-000000000002',
+          'a7700000-0000-4000-8000-000000000002',
+        )),
+      ],
+    }),
+  ];
+
+  const results = await Promise.all(scenarios.map(async (fixture) => {
+    const output = [];
+    const passed = await runLiveVerification({
+      env: {
+        DDX_TEST_EMAIL: 'temporary.tester@example.test',
+        DDX_TEST_OTP: '846201',
+        VITE_SUPABASE_URL: 'https://temporary-project.supabase.co',
+        VITE_SUPABASE_PUBLISHABLE_KEY: 'sb_publishable_abcdefghijklmnopqrstuvwxyz012345',
+      },
+      createClientImpl: fixture.createClientImpl,
+      writeLine: (line) => output.push(line),
+    });
+    return { fixture, output, passed };
+  }));
+
+  assert.deepEqual(results.map(({ passed }) => passed), [false, false, false, false, false]);
+  assert.deepEqual(results.map(({ fixture }) => fixture.calls.signOut), [1, 1, 1, 1, 1]);
+  assert.deepEqual(results.map(({ fixture }) => fixture.calls.upserts.length), [0, 0, 0, 0, 0]);
+});
+
+test('live verifier rejects adversarial non-RFC3339 context and connection timestamps', async () => {
+  const { runLiveVerification } = await import(liveVerifierPath);
+  const scenarios = [
+    { fixture: liveVerifierFixture({ contextTimestamp: '0' }), failedStep: 'context' },
+    { fixture: liveVerifierFixture({ connectionTimestamp: '0' }), failedStep: 'connection' },
+  ];
+
+  const results = await Promise.all(scenarios.map(async ({ fixture, failedStep }) => {
+    const output = [];
+    const passed = await runLiveVerification({
+      env: {
+        DDX_TEST_EMAIL: 'temporary.tester@example.test',
+        DDX_TEST_OTP: '846201',
+        VITE_SUPABASE_URL: 'https://temporary-project.supabase.co',
+        VITE_SUPABASE_PUBLISHABLE_KEY: 'sb_publishable_abcdefghijklmnopqrstuvwxyz012345',
+      },
+      createClientImpl: fixture.createClientImpl,
+      writeLine: (line) => output.push(line),
+    });
+    return { failedStep, fixture, output, passed };
+  }));
+
+  assert.deepEqual(results.map(({ passed }) => passed), [false, false]);
+  assert.deepEqual(results.map(({ failedStep, output }) => output.includes(`${failedStep}: fail`)), [
+    true, true,
+  ]);
+  assert.deepEqual(results.map(({ fixture }) => fixture.calls.signOut), [1, 1]);
+  assert.deepEqual(results.map(({ fixture }) => fixture.calls.upserts.length), [0, 0]);
 });
 
 test('live verifier rejects an unproven temporary-note deletion', async () => {

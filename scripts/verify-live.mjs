@@ -13,6 +13,11 @@ const MAYA_SYNTHETIC_QR = 'ddx://connect/v1/Y4n8Kp2vQ7mR5xT9cL3dW6sF1hJ8zB4uN0aE
 const MAYA_ATTENDEE_ID = 'a7700000-0000-4000-8000-000000000001';
 const NOTE_TAG = 'ddx-live-verifier';
 const REQUEST_TIMEOUT_MS = 10_000;
+const MAX_CONNECTIONS = 2_000;
+const MAX_NESTED_ITEMS = 100;
+const MAX_RECORD_KEYS = 100;
+const MAX_JSON_DEPTH = 8;
+const RFC3339 = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.(\d{1,9}))?(Z|([+-])(\d{2}):(\d{2}))$/;
 const REQUIRED_ENV = [
   'DDX_TEST_EMAIL',
   'DDX_TEST_OTP',
@@ -31,10 +36,25 @@ const AUTH_USER_ALLOWED_KEYS = [
   'role', 'updated_at',
 ];
 const AUTH_USER_OPTIONAL_STRING_KEYS = [
-  'action_link', 'banned_until', 'confirmation_sent_at', 'confirmed_at',
-  'deleted_at', 'email_change_sent_at', 'email_confirmed_at', 'invited_at',
-  'last_sign_in_at', 'new_email', 'new_phone', 'phone', 'phone_confirmed_at',
-  'recovery_sent_at', 'role', 'updated_at',
+  'action_link', 'new_email', 'new_phone', 'phone', 'role',
+];
+const AUTH_USER_OPTIONAL_TIMESTAMP_KEYS = [
+  'banned_until', 'confirmation_sent_at', 'confirmed_at', 'deleted_at',
+  'email_change_sent_at', 'email_confirmed_at', 'invited_at', 'last_sign_in_at',
+  'phone_confirmed_at', 'recovery_sent_at', 'updated_at',
+];
+const AUTH_IDENTITY_REQUIRED_KEYS = [
+  'id', 'identity_id', 'provider', 'user_id',
+];
+const AUTH_IDENTITY_ALLOWED_KEYS = [
+  ...AUTH_IDENTITY_REQUIRED_KEYS,
+  'created_at', 'identity_data', 'last_sign_in_at', 'updated_at',
+];
+const AUTH_FACTOR_REQUIRED_KEYS = [
+  'created_at', 'factor_type', 'id', 'status', 'updated_at',
+];
+const AUTH_FACTOR_ALLOWED_KEYS = [
+  ...AUTH_FACTOR_REQUIRED_KEYS, 'friendly_name', 'last_challenged_at',
 ];
 const EVENT_KEYS = [
   'city', 'endsAt', 'id', 'name', 'slug', 'startsAt', 'status', 'timezone', 'venue',
@@ -56,22 +76,98 @@ const CONNECTION_NULLABLE_STRING_KEYS = [
   'linkedinUrl', 'noteUpdatedAt', 'phone',
 ];
 
-function isRecord(value) {
-  return value !== null && typeof value === 'object' && !Array.isArray(value);
+function dataRecord(value, {
+  allowed = null,
+  maximum = MAX_RECORD_KEYS,
+  required = [],
+} = {}) {
+  if (value === null || typeof value !== 'object'
+    || Object.getPrototypeOf(value) !== Object.prototype) {
+    return null;
+  }
+
+  const keys = Reflect.ownKeys(value);
+  if (keys.length > maximum || keys.some((key) => typeof key !== 'string')) return null;
+  if (allowed && keys.some((key) => !allowed.includes(key))) return null;
+  if (required.some((key) => !keys.includes(key))) return null;
+
+  const snapshot = Object.create(null);
+  for (const key of keys) {
+    const descriptor = Object.getOwnPropertyDescriptor(value, key);
+    if (!descriptor || !Object.hasOwn(descriptor, 'value') || !descriptor.enumerable) return null;
+    Object.defineProperty(snapshot, key, {
+      configurable: false,
+      enumerable: true,
+      value: descriptor.value,
+      writable: false,
+    });
+  }
+  return snapshot;
 }
 
-function hasExactKeys(value, keys) {
-  if (!isRecord(value)) return false;
-  const actual = Reflect.ownKeys(value);
-  return actual.length === keys.length
-    && actual.every((key) => typeof key === 'string' && keys.includes(key));
+function exactDataRecord(value, keys) {
+  return dataRecord(value, { allowed: keys, maximum: keys.length, required: keys });
 }
 
-function hasAllowedKeys(value, required, allowed) {
-  if (!isRecord(value)) return false;
-  const actual = Reflect.ownKeys(value);
-  return actual.every((key) => typeof key === 'string' && allowed.includes(key))
-    && required.every((key) => actual.includes(key));
+function allowedDataRecord(value, required, allowed) {
+  return dataRecord(value, { allowed, maximum: allowed.length, required });
+}
+
+function dataArray(value, maximum = MAX_NESTED_ITEMS) {
+  if (value === null || typeof value !== 'object'
+    || Object.getPrototypeOf(value) !== Array.prototype) {
+    return null;
+  }
+
+  const lengthDescriptor = Object.getOwnPropertyDescriptor(value, 'length');
+  if (!lengthDescriptor || !Object.hasOwn(lengthDescriptor, 'value')
+    || !Number.isSafeInteger(lengthDescriptor.value)
+    || lengthDescriptor.value < 0
+    || lengthDescriptor.value > maximum) {
+    return null;
+  }
+
+  const length = lengthDescriptor.value;
+  const keys = Reflect.ownKeys(value);
+  if (keys.length !== length + 1 || keys.some((key) => (
+    typeof key !== 'string'
+    || (key !== 'length' && (!/^(?:0|[1-9]\d*)$/.test(key) || Number(key) >= length))
+  ))) return null;
+
+  const snapshot = [];
+  for (let index = 0; index < length; index += 1) {
+    const descriptor = Object.getOwnPropertyDescriptor(value, String(index));
+    if (!descriptor || !Object.hasOwn(descriptor, 'value') || !descriptor.enumerable) return null;
+    snapshot.push(descriptor.value);
+  }
+  return snapshot;
+}
+
+function isBoundedJsonValue(value, depth = 0, ancestors = new Set()) {
+  if (value === null || typeof value === 'string' || typeof value === 'boolean') return true;
+  if (typeof value === 'number') return Number.isFinite(value);
+  if (typeof value !== 'object' || depth >= MAX_JSON_DEPTH || ancestors.has(value)) return false;
+
+  ancestors.add(value);
+  try {
+    if (Array.isArray(value)) {
+      const items = dataArray(value);
+      return items !== null
+        && items.every((item) => isBoundedJsonValue(item, depth + 1, ancestors));
+    }
+    const record = dataRecord(value);
+    return record !== null
+      && Object.values(record).every((item) => (
+        isBoundedJsonValue(item, depth + 1, ancestors)
+      ));
+  } finally {
+    ancestors.delete(value);
+  }
+}
+
+function isBoundedJsonRecord(value) {
+  return value !== null && typeof value === 'object' && !Array.isArray(value)
+    && isBoundedJsonValue(value);
 }
 
 function isUuid(value) {
@@ -88,29 +184,91 @@ function isNullableText(value) {
 }
 
 function isTimestamp(value) {
-  return isText(value) && Number.isFinite(Date.parse(value));
+  if (typeof value !== 'string') return false;
+  const match = value.match(RFC3339);
+  if (!match || !Number.isFinite(Date.parse(value))) return false;
+
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  const hour = Number(match[4]);
+  const minute = Number(match[5]);
+  const second = Number(match[6]);
+  const offsetHour = match[10] === undefined ? 0 : Number(match[10]);
+  const offsetMinute = match[11] === undefined ? 0 : Number(match[11]);
+  const leapYear = year % 4 === 0 && (year % 100 !== 0 || year % 400 === 0);
+  const daysInMonth = [31, leapYear ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+
+  return month >= 1 && month <= 12
+    && day >= 1 && day <= daysInMonth[month - 1]
+    && hour <= 23 && minute <= 59 && second <= 59
+    && offsetHour <= 23 && offsetMinute <= 59;
 }
 
-function isAuthUser(value) {
-  if (!hasAllowedKeys(value, AUTH_USER_REQUIRED_KEYS, AUTH_USER_ALLOWED_KEYS)
-    || !isUuid(value.id)
-    || !isRecord(value.app_metadata)
-    || !isRecord(value.user_metadata)
-    || !isText(value.aud)
-    || !isText(value.email)
-    || !isTimestamp(value.created_at)
-    || AUTH_USER_OPTIONAL_STRING_KEYS.some((key) => (
-      Object.hasOwn(value, key) && typeof value[key] !== 'string'
-    ))
-    || ['is_anonymous', 'is_sso_user'].some((key) => (
-      Object.hasOwn(value, key) && typeof value[key] !== 'boolean'
-    ))
-    || ['factors', 'identities'].some((key) => (
-      Object.hasOwn(value, key) && !Array.isArray(value[key])
-    ))) {
+function isAuthIdentity(value, expectedUserId) {
+  const identity = allowedDataRecord(
+    value,
+    AUTH_IDENTITY_REQUIRED_KEYS,
+    AUTH_IDENTITY_ALLOWED_KEYS,
+  );
+  if (!identity
+    || !isText(identity.id)
+    || identity.user_id !== expectedUserId
+    || !isText(identity.identity_id)
+    || !isText(identity.provider)
+    || (Object.hasOwn(identity, 'identity_data')
+      && !isBoundedJsonRecord(identity.identity_data))) {
     return false;
   }
-  return true;
+  return ['created_at', 'last_sign_in_at', 'updated_at'].every((key) => (
+    !Object.hasOwn(identity, key) || isTimestamp(identity[key])
+  ));
+}
+
+function isAuthFactor(value) {
+  const factor = allowedDataRecord(value, AUTH_FACTOR_REQUIRED_KEYS, AUTH_FACTOR_ALLOWED_KEYS);
+  return factor !== null
+    && isText(factor.id)
+    && ['totp', 'phone', 'webauthn'].includes(factor.factor_type)
+    && ['verified', 'unverified'].includes(factor.status)
+    && isTimestamp(factor.created_at)
+    && isTimestamp(factor.updated_at)
+    && (!Object.hasOwn(factor, 'friendly_name') || typeof factor.friendly_name === 'string')
+    && (!Object.hasOwn(factor, 'last_challenged_at')
+      || isTimestamp(factor.last_challenged_at));
+}
+
+function validatedAuthUser(value) {
+  const user = allowedDataRecord(value, AUTH_USER_REQUIRED_KEYS, AUTH_USER_ALLOWED_KEYS);
+  if (!user
+    || !isUuid(user.id)
+    || !isBoundedJsonRecord(user.app_metadata)
+    || !isBoundedJsonRecord(user.user_metadata)
+    || !isText(user.aud)
+    || !isText(user.email)
+    || !isTimestamp(user.created_at)
+    || AUTH_USER_OPTIONAL_STRING_KEYS.some((key) => (
+      Object.hasOwn(user, key) && typeof user[key] !== 'string'
+    ))
+    || AUTH_USER_OPTIONAL_TIMESTAMP_KEYS.some((key) => (
+      Object.hasOwn(user, key) && !isTimestamp(user[key])
+    ))
+    || ['is_anonymous', 'is_sso_user'].some((key) => (
+      Object.hasOwn(user, key) && typeof user[key] !== 'boolean'
+    ))) {
+    return null;
+  }
+
+  if (Object.hasOwn(user, 'identities')) {
+    const identities = dataArray(user.identities);
+    if (identities === null
+      || identities.some((identity) => !isAuthIdentity(identity, user.id))) return null;
+  }
+  if (Object.hasOwn(user, 'factors')) {
+    const factors = dataArray(user.factors);
+    if (factors === null || factors.some((factor) => !isAuthFactor(factor))) return null;
+  }
+  return user;
 }
 
 function isAuthSession(value, expectedUser) {
@@ -120,66 +278,75 @@ function isAuthSession(value, expectedUser) {
   const allowed = [
     ...required, 'expires_at', 'provider_refresh_token', 'provider_token',
   ];
-  return hasAllowedKeys(value, required, allowed)
-    && isText(value.access_token)
-    && isText(value.refresh_token)
-    && Number.isFinite(value.expires_in)
-    && value.expires_in > 0
-    && (!Object.hasOwn(value, 'expires_at') || Number.isFinite(value.expires_at))
-    && value.token_type === 'bearer'
+  const session = allowedDataRecord(value, required, allowed);
+  if (!session) return false;
+  const sessionUser = validatedAuthUser(session.user);
+  return isText(session.access_token)
+    && isText(session.refresh_token)
+    && Number.isFinite(session.expires_in)
+    && session.expires_in > 0
+    && (!Object.hasOwn(session, 'expires_at') || Number.isFinite(session.expires_at))
+    && session.token_type === 'bearer'
     && ['provider_refresh_token', 'provider_token'].every((key) => (
-      !Object.hasOwn(value, key) || isNullableText(value[key])
+      !Object.hasOwn(session, key) || isNullableText(session[key])
     ))
-    && isAuthUser(value.user)
-    && value.user.id === expectedUser.id;
+    && sessionUser !== null
+    && sessionUser.id === expectedUser.id;
 }
 
 function assertAuthenticatedResult(value) {
-  if (!hasExactKeys(value, ['session', 'user'])
-    || !isAuthUser(value.user)
-    || !isAuthSession(value.session, value.user)) {
+  const result = exactDataRecord(value, ['session', 'user']);
+  const user = result && validatedAuthUser(result.user);
+  if (!result || !user || !isAuthSession(result.session, user)) {
     throw new Error('Authenticated session is unavailable');
   }
 }
 
 function assertEventContext(value) {
-  if (!hasExactKeys(value, ['attendee', 'event', 'registration'])
-    || !hasExactKeys(value.event, EVENT_KEYS)
-    || !isUuid(value.event.id)
-    || !['slug', 'name', 'timezone', 'venue', 'city'].every((key) => isText(value.event[key]))
-    || !isTimestamp(value.event.startsAt)
-    || !isTimestamp(value.event.endsAt)
-    || !['active', 'cancelled', 'completed', 'draft'].includes(value.event.status)
-    || !hasExactKeys(value.attendee, ATTENDEE_KEYS)
-    || !isUuid(value.attendee.id)
-    || !isText(value.attendee.displayName)
+  const context = exactDataRecord(value, ['attendee', 'event', 'registration']);
+  const event = context && exactDataRecord(context.event, EVENT_KEYS);
+  const attendee = context && exactDataRecord(context.attendee, ATTENDEE_KEYS);
+  const registration = context && exactDataRecord(context.registration, REGISTRATION_KEYS);
+  if (!context
+    || !event
+    || !isUuid(event.id)
+    || !['slug', 'name', 'timezone', 'venue', 'city'].every((key) => isText(event[key]))
+    || !isTimestamp(event.startsAt)
+    || !isTimestamp(event.endsAt)
+    || !['active', 'cancelled', 'completed', 'draft'].includes(event.status)
+    || !attendee
+    || !isUuid(attendee.id)
+    || !isText(attendee.displayName)
     || ['avatarUrl', 'company', 'conversationPrompt', 'jobTitle', 'linkedinUrl']
-      .some((key) => !isNullableText(value.attendee[key]))
-    || !hasExactKeys(value.registration, REGISTRATION_KEYS)
-    || !isUuid(value.registration.id)
-    || !isText(value.registration.badgeNumber)
-    || !isText(value.registration.qrToken)
-    || !['attendee', 'speaker', 'sponsor', 'staff'].includes(value.registration.attendeeType)
-    || (value.registration.checkedInAt !== null
-      && !isTimestamp(value.registration.checkedInAt))) {
+      .some((key) => !isNullableText(attendee[key]))
+    || !registration
+    || !isUuid(registration.id)
+    || !isText(registration.badgeNumber)
+    || !isText(registration.qrToken)
+    || !['attendee', 'speaker', 'sponsor', 'staff'].includes(registration.attendeeType)
+    || (registration.checkedInAt !== null && !isTimestamp(registration.checkedInAt))) {
     throw new Error('Event context is unavailable');
   }
+  return { attendee, event, registration };
 }
 
-function assertConnection(value) {
-  if (!hasExactKeys(value, CONNECTION_KEYS)
-    || !isUuid(value.connectionId)
-    || !isUuid(value.eventId)
-    || !isUuid(value.attendeeId)
-    || !isTimestamp(value.connectedAt)
-    || !isText(value.displayName)
-    || CONNECTION_NULLABLE_STRING_KEYS.some((key) => !isNullableText(value[key]))
-    || (value.noteId !== null && !isUuid(value.noteId))
-    || typeof value.note !== 'string'
-    || !Array.isArray(value.tags)
-    || value.tags.some((tag) => typeof tag !== 'string')) {
+function validatedConnection(value) {
+  const connection = exactDataRecord(value, CONNECTION_KEYS);
+  const tags = connection && dataArray(connection.tags);
+  if (!connection
+    || !isUuid(connection.connectionId)
+    || !isUuid(connection.eventId)
+    || !isUuid(connection.attendeeId)
+    || !isTimestamp(connection.connectedAt)
+    || !isText(connection.displayName)
+    || CONNECTION_NULLABLE_STRING_KEYS.some((key) => !isNullableText(connection[key]))
+    || (connection.noteId !== null && !isUuid(connection.noteId))
+    || typeof connection.note !== 'string'
+    || tags === null
+    || tags.some((tag) => typeof tag !== 'string')) {
     throw new Error('Invalid durable connection');
   }
+  return { ...connection, tags };
 }
 
 function requiredEnvironment(env) {
@@ -225,9 +392,10 @@ function createBoundedClient(url, key, options) {
 }
 
 function matchingConnection(rows, identity) {
-  if (!Array.isArray(rows)) throw new Error('Expected durable connections');
-  rows.forEach(assertConnection);
-  const matches = rows.filter((row) => row.eventId === identity.eventId
+  const boundedRows = dataArray(rows, MAX_CONNECTIONS);
+  if (boundedRows === null) throw new Error('Expected durable connections');
+  const connections = boundedRows.map(validatedConnection);
+  const matches = connections.filter((row) => row.eventId === identity.eventId
     && row.attendeeId === MAYA_ATTENDEE_ID);
   if (matches.length !== 1
     || matches[0].connectionId !== identity.connectionId
@@ -253,8 +421,8 @@ async function deleteTemporaryNote(client, data, identity, temporaryNote) {
     .select('connection_id')
     .maybeSingle();
   if (error) throw error;
-  if (!hasExactKeys(deleted, ['connection_id'])
-    || deleted.connection_id !== identity.connectionId) {
+  const receipt = exactDataRecord(deleted, ['connection_id']);
+  if (!receipt || receipt.connection_id !== identity.connectionId) {
     throw new Error('Unexpected temporary note deletion');
   }
 
@@ -304,8 +472,7 @@ export async function runLiveVerification({
 
     const context = await step('context', async () => {
       const result = await data.loadEventContext();
-      assertEventContext(result);
-      return result;
+      return assertEventContext(result);
     });
 
     const first = await step('qr:first', async () => {
