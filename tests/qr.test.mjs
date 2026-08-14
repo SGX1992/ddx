@@ -71,6 +71,8 @@ function scannerHarness(options = {}) {
     canvas: 0,
     canceledFrames: 0,
     construct: 0,
+    decodeTimeoutClears: 0,
+    decodeTimeouts: [],
     frameRequests: 0,
     maxInFlight: 0,
     pause: 0,
@@ -86,7 +88,9 @@ function scannerHarness(options = {}) {
   const events = [];
   let activeScans = 0;
   let nextFrameId = 1;
+  let nextDecodeTimerId = 1;
   const frames = new Map();
+  const decodeTimers = new Map();
   const canceledCallbacks = [];
   const scans = [...(options.scans ?? [])];
 
@@ -112,6 +116,7 @@ function scannerHarness(options = {}) {
     listeners: {
       error: new Set(),
       message: new Set(),
+      messageerror: new Set(),
     },
     addEventListener(type, listener) { this.listeners[type]?.add(listener); },
     removeEventListener(type, listener) { this.listeners[type]?.delete(listener); },
@@ -261,6 +266,16 @@ function scannerHarness(options = {}) {
       if (callback) canceledCallbacks.push(callback);
       if (frames.delete(id)) calls.canceledFrames += 1;
     },
+    setDecodeTimeout(callback, delay) {
+      const id = nextDecodeTimerId++;
+      calls.decodeTimeouts.push(delay);
+      decodeTimers.set(id, callback);
+      return id;
+    },
+    clearDecodeTimeout(id) {
+      calls.decodeTimeoutClears += 1;
+      decodeTimers.delete(id);
+    },
   };
 
   return {
@@ -270,6 +285,7 @@ function scannerHarness(options = {}) {
     canvas,
     clearCalls,
     dependencies,
+    decodeTimers,
     events,
     frameCallbacks: frames,
     stream,
@@ -1076,6 +1092,250 @@ test('late play settlement re-pauses terminal video before ownership release', a
     harness.dependencies,
   );
   replacement.destroy();
+});
+
+test('throwing worker terminate retains notification and ownership until a later terminate proves inertness', async () => {
+  const retries = [];
+  const pendingDecode = deferred();
+  const original = new Error('worker failed with transferred frame pending');
+  let terminateAttempts = 0;
+  let closeAttempts = 0;
+  const harness = scannerHarness({ scans: [pendingDecode.promise] });
+  harness.worker.terminate = function terminate() {
+    terminateAttempts += 1;
+    if (terminateAttempts === 1) throw new Error('transient terminate failure');
+    this.terminated = true;
+  };
+  harness.worker.close = () => { closeAttempts += 1; };
+  harness.dependencies.scheduleTeardownRetry = (callback) => {
+    retries.push(callback);
+    return retries.length;
+  };
+  harness.dependencies.cancelTeardownRetry = () => {};
+  const errors = [];
+  const adapter = createQrScanner(
+    harness.video,
+    () => assert.fail('must not emit'),
+    (error) => errors.push(error),
+    harness.Scanner,
+    harness.dependencies,
+  );
+
+  await adapter.start();
+  harness.fireNextFrame();
+  for (const listener of harness.worker.listeners.error) listener(original);
+  await flushScannerTasks();
+
+  assert.equal(harness.calls.workerMessages.length, 1);
+  assert.equal(terminateAttempts, 1);
+  assert.equal(closeAttempts, 1, 'close may be attempted but cannot prove a Worker inert');
+  assert.equal(harness.worker.terminated, false);
+  assert.deepEqual(errors, []);
+  assert.throws(
+    () => createQrScanner(harness.video, () => {}, () => {}, harness.Scanner, harness.dependencies),
+    /Camera view already has a scanner/,
+  );
+  assert.equal(retries.length, 1);
+
+  retries.shift()();
+  await flushScannerTasks();
+  assert.equal(terminateAttempts, 2);
+  assert.equal(harness.worker.terminated, true);
+  assert.deepEqual(errors, [original]);
+  const replacement = createQrScanner(
+    harness.video,
+    () => {},
+    () => {},
+    harness.Scanner,
+    harness.dependencies,
+  );
+  replacement.destroy();
+  pendingDecode.resolve(null);
+  await flushScannerTasks();
+});
+
+test('worker close fallback is bounded and never treated as proof of inertness', async () => {
+  const retries = [];
+  let closeAttempts = 0;
+  const harness = scannerHarness();
+  delete harness.worker.terminate;
+  harness.worker.close = () => { closeAttempts += 1; };
+  harness.dependencies.scheduleTeardownRetry = (callback) => {
+    retries.push(callback);
+    return retries.length;
+  };
+  harness.dependencies.cancelTeardownRetry = () => {};
+  const adapter = createQrScanner(harness.video, () => {}, () => {}, harness.Scanner, harness.dependencies);
+
+  await adapter.start();
+  adapter.destroy();
+  assert.equal(closeAttempts, 1);
+  assert.equal(retries.length, 1);
+  retries.shift()();
+  assert.equal(retries.length, 1);
+  retries.shift()();
+
+  assert.equal(closeAttempts, 3);
+  assert.equal(retries.length, 0, 'failed disposal must stop active polling after the bounded policy');
+  adapter.destroy();
+  assert.equal(closeAttempts, 3);
+  assert.throws(
+    () => createQrScanner(harness.video, () => {}, () => {}, harness.Scanner, harness.dependencies),
+    /Camera view already has a scanner/,
+  );
+});
+
+test('worker close message fallback is bounded and never treated as proof of inertness', async () => {
+  const retries = [];
+  const closeMessages = [];
+  const harness = scannerHarness();
+  delete harness.worker.terminate;
+  const originalPostMessage = harness.worker.postMessage.bind(harness.worker);
+  harness.worker.postMessage = (message, transfer) => {
+    if (message?.type === 'close') closeMessages.push(message);
+    else originalPostMessage(message, transfer);
+  };
+  harness.dependencies.scheduleTeardownRetry = (callback) => {
+    retries.push(callback);
+    return retries.length;
+  };
+  harness.dependencies.cancelTeardownRetry = () => {};
+  const adapter = createQrScanner(harness.video, () => {}, () => {}, harness.Scanner, harness.dependencies);
+
+  await adapter.start();
+  adapter.destroy();
+  assert.equal(closeMessages.length, 1);
+  assert.equal(retries.length, 1);
+  retries.shift()();
+  assert.equal(retries.length, 1);
+  retries.shift()();
+
+  assert.deepEqual(closeMessages, [{ type: 'close' }, { type: 'close' }, { type: 'close' }]);
+  assert.equal(retries.length, 0, 'an unacknowledged close message must not poll forever');
+  adapter.destroy();
+  assert.equal(closeMessages.length, 3);
+  assert.throws(
+    () => createQrScanner(harness.video, () => {}, () => {}, harness.Scanner, harness.dependencies),
+    /Camera view already has a scanner/,
+  );
+});
+
+test('silent worker decode times out at ten seconds and clears every listener and timer before error delivery', async () => {
+  const silentDecode = deferred();
+  const harness = scannerHarness({ scans: [silentDecode.promise] });
+  const errors = [];
+  const adapter = createQrScanner(
+    harness.video,
+    () => assert.fail('silent worker must not emit'),
+    (error) => errors.push(error),
+    harness.Scanner,
+    harness.dependencies,
+  );
+
+  try {
+    await adapter.start();
+    harness.fireNextFrame();
+    assert.deepEqual(harness.calls.decodeTimeouts, [10_000]);
+    assert.equal(harness.decodeTimers.size, 1);
+
+    const timeout = harness.decodeTimers.values().next().value;
+    timeout();
+    await flushScannerTasks();
+
+    assert.equal(errors.length, 1);
+    assert.equal(errors[0]?.message, 'Scanner error: timeout');
+    assert.equal(harness.worker.terminated, true);
+    assert.equal(harness.video.srcObject, null);
+    assert.equal(harness.decodeTimers.size, 0);
+    assert.equal(harness.calls.decodeTimeoutClears, 1);
+    assert.equal(harness.worker.listeners.message.size, 0);
+    assert.equal(harness.worker.listeners.error.size, 0);
+    assert.equal(harness.worker.listeners.messageerror.size, 0);
+  } finally {
+    adapter.destroy();
+    silentDecode.resolve(null);
+    await flushScannerTasks();
+  }
+});
+
+test('worker messageerror clears the decode timeout and listeners before preserving the original error', async () => {
+  const silentDecode = deferred();
+  const harness = scannerHarness({ scans: [silentDecode.promise] });
+  const original = Object.assign(new Error('worker could not deserialize result'), { type: 'messageerror' });
+  const errors = [];
+  const adapter = createQrScanner(
+    harness.video,
+    () => assert.fail('messageerror worker must not emit'),
+    (error) => errors.push(error),
+    harness.Scanner,
+    harness.dependencies,
+  );
+
+  try {
+    await adapter.start();
+    harness.fireNextFrame();
+    for (const listener of harness.worker.listeners.messageerror) listener(original);
+    await flushScannerTasks();
+
+    assert.equal(errors[0], original);
+    assert.equal(harness.decodeTimers.size, 0);
+    assert.equal(harness.calls.decodeTimeoutClears, 1);
+    assert.equal(harness.worker.listeners.message.size, 0);
+    assert.equal(harness.worker.listeners.error.size, 0);
+    assert.equal(harness.worker.listeners.messageerror.size, 0);
+  } finally {
+    adapter.destroy();
+    silentDecode.resolve(null);
+    await flushScannerTasks();
+  }
+});
+
+test('permanently live track stops after bounded attempts without notification, detachment, or ownership release', async () => {
+  const retries = [];
+  let stopAttempts = 0;
+  const track = {
+    readyState: 'live',
+    stop() { stopAttempts += 1; },
+  };
+  const harness = scannerHarness({
+    track,
+    scans: [{ data: 'not-ddx', cornerPoints: [] }],
+  });
+  harness.dependencies.scheduleTeardownRetry = (callback) => {
+    retries.push(callback);
+    return retries.length;
+  };
+  harness.dependencies.cancelTeardownRetry = () => {};
+  const errors = [];
+  const adapter = createQrScanner(
+    harness.video,
+    () => assert.fail('must not emit'),
+    (error) => errors.push(error),
+    harness.Scanner,
+    harness.dependencies,
+  );
+
+  await adapter.start();
+  harness.fireNextFrame();
+  await flushScannerTasks();
+  assert.equal(stopAttempts, 1);
+  assert.equal(retries.length, 1);
+  retries.shift()();
+  assert.equal(stopAttempts, 2);
+  assert.equal(retries.length, 1);
+  retries.shift()();
+
+  assert.equal(stopAttempts, 3);
+  assert.equal(retries.length, 0, 'permanent live tracks must not maintain an active polling loop');
+  assert.deepEqual(errors, []);
+  assert.equal(harness.video.srcObject, harness.stream);
+  adapter.destroy();
+  assert.equal(stopAttempts, 3);
+  assert.equal(retries.length, 0);
+  assert.throws(
+    () => createQrScanner(harness.video, () => {}, () => {}, harness.Scanner, harness.dependencies),
+    /Camera view already has a scanner/,
+  );
 });
 
 test('real pinned scanImage uses the explicitly supplied worker and canvas without creating another engine', async () => {

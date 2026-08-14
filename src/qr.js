@@ -5,6 +5,9 @@ import QRCode from 'qrcode';
 const DDX_QR_PATTERN = /^ddx:\/\/connect\/v1\/([A-Za-z0-9_-]{32,128})$/;
 const STORAGE_KEY = 'ddx.pendingScans.v1';
 const TERMINAL_STATUSES = new Set(['connected', 'duplicate', 'self', 'invalid']);
+const MAX_TRACK_STOP_ATTEMPTS = 3;
+const MAX_WORKER_DISPOSAL_ATTEMPTS = 3;
+const WORKER_DECODE_TIMEOUT_MS = 10_000;
 const scannerVideoOwners = new WeakMap();
 
 function eraseCanvas(canvas) {
@@ -48,15 +51,22 @@ function stopStreamTracks(stream) {
   return allStopped;
 }
 
-function terminateWorker(worker) {
-  if (!worker) return;
+function attemptWorkerDisposal(worker) {
+  if (!worker) return true;
   try {
-    if (typeof worker.terminate === 'function') worker.terminate();
-    else if (typeof worker.close === 'function') worker.close();
+    if (typeof worker.terminate === 'function') {
+      worker.terminate();
+      return true;
+    }
+  } catch {}
+
+  // Neither fallback acknowledges that the dedicated worker is inert. They
+  // are disposal requests only; ownership remains held until terminate works.
+  try {
+    if (typeof worker.close === 'function') worker.close();
     else worker.postMessage?.({ type: 'close' });
-  } catch {
-    // The adapter is already terminal; disposal remains best effort.
-  }
+  } catch {}
+  return false;
 }
 
 export function parseDdxQr(payload) {
@@ -116,6 +126,8 @@ export function createQrScanner(
   const scheduleTeardownRetry = runtime.scheduleTeardownRetry
     ?? ((callback) => setTimeout(callback, 50));
   const cancelTeardownRetry = runtime.cancelTeardownRetry ?? clearTimeout;
+  const setDecodeTimeout = runtime.setDecodeTimeout ?? setTimeout;
+  const clearDecodeTimeout = runtime.clearDecodeTimeout ?? clearTimeout;
 
   scannerVideoOwners.set(video, ownershipToken);
 
@@ -128,7 +140,11 @@ export function createQrScanner(
   let terminal = false;
   let startPromise = null;
   let ownedStream = null;
+  let trackStopAttempts = 0;
+  let trackStopExhausted = false;
   let ownedWorker = null;
+  let workerDisposalAttempts = 0;
+  let workerDisposalExhausted = false;
   let ownedCanvas = null;
   let scheduledFrame = null;
   let scanPromise = null;
@@ -210,6 +226,48 @@ export function createQrScanner(
     }
   }
 
+  function disposeOwnedWorker() {
+    const worker = ownedWorker;
+    if (!worker) return { inert: true, retry: false };
+    if (workerDisposalExhausted) return { inert: false, retry: false };
+
+    workerDisposalAttempts += 1;
+    if (attemptWorkerDisposal(worker)) {
+      ownedWorker = null;
+      return { inert: true, retry: false };
+    }
+
+    workerDisposalExhausted = workerDisposalAttempts >= MAX_WORKER_DISPOSAL_ATTEMPTS;
+    return { inert: false, retry: !workerDisposalExhausted };
+  }
+
+  function adoptWorkerForTeardown(worker) {
+    if (!worker) return;
+    ownedWorker = worker;
+    workerDisposalAttempts = 0;
+    workerDisposalExhausted = false;
+    teardownComplete = false;
+    if (!teardownInProgress && !teardownRetry) runTeardownAttempt();
+  }
+
+  function disposeOwnedStream() {
+    const stream = ownedStream;
+    if (!stream) return { inert: true, retry: false };
+    if (trackStopExhausted) return { inert: false, retry: false };
+
+    trackStopAttempts += 1;
+    if (stopStreamTracks(stream)) {
+      ownedStream = null;
+      if (video.srcObject === stream) {
+        try { video.srcObject = null; } catch {}
+      }
+      return { inert: true, retry: false };
+    }
+
+    trackStopExhausted = trackStopAttempts >= MAX_TRACK_STOP_ATTEMPTS;
+    return { inert: false, retry: !trackStopExhausted };
+  }
+
   function runTeardownAttempt() {
     if (teardownComplete || teardownInProgress) return;
     teardownInProgress = true;
@@ -218,26 +276,17 @@ export function createQrScanner(
 
     try { video.pause?.(); } catch {}
 
-    const worker = ownedWorker;
-    ownedWorker = null;
-    terminateWorker(worker);
+    const workerDisposal = disposeOwnedWorker();
 
     const canvas = ownedCanvas;
     ownedCanvas = null;
     eraseCanvas(canvas);
 
-    const stream = ownedStream;
-    const streamIsInert = stopStreamTracks(stream);
-    if (streamIsInert) {
-      ownedStream = null;
-      if (video.srcObject === stream) {
-        try { video.srcObject = null; } catch {}
-      }
-    }
+    const streamDisposal = disposeOwnedStream();
 
     teardownInProgress = false;
-    if (streamIsInert) finishTeardown();
-    else scheduleTeardownAttempt();
+    if (streamDisposal.inert && workerDisposal.inert) finishTeardown();
+    else if (streamDisposal.retry || workerDisposal.retry) scheduleTeardownAttempt();
   }
 
   function beginTeardown(notification = null) {
@@ -278,14 +327,25 @@ export function createQrScanner(
       cancel() { settle(null); },
     };
     activeWorkerDecode = decode;
+    let timeoutId = null;
+    let timeoutScheduled = false;
 
     const removeListeners = () => {
       try { worker.removeEventListener('message', onMessage); } catch {}
       try { worker.removeEventListener('error', onError); } catch {}
+      try { worker.removeEventListener('messageerror', onMessageError); } catch {}
+    };
+    const clearTimeoutIfScheduled = () => {
+      if (!timeoutScheduled) return;
+      const id = timeoutId;
+      timeoutId = null;
+      timeoutScheduled = false;
+      try { clearDecodeTimeout(id); } catch {}
     };
     const settle = (result, error) => {
       if (decode.settled) return;
       decode.settled = true;
+      clearTimeoutIfScheduled();
       removeListeners();
       if (activeWorkerDecode === decode) activeWorkerDecode = null;
       if (error !== undefined) rejectDecode(error);
@@ -301,13 +361,27 @@ export function createQrScanner(
     const onError = (error) => {
       settle(null, error);
     };
+    const onMessageError = (error) => {
+      settle(null, error);
+    };
 
     try {
       worker.addEventListener('message', onMessage);
       worker.addEventListener('error', onError);
+      worker.addEventListener('messageerror', onMessageError);
+      const scheduledId = setDecodeTimeout(
+        () => settle(null, new Error('Scanner error: timeout')),
+        WORKER_DECODE_TIMEOUT_MS,
+      );
+      if (decode.settled) {
+        try { clearDecodeTimeout(scheduledId); } catch {}
+      } else {
+        timeoutId = scheduledId;
+        timeoutScheduled = true;
+      }
       if (terminal) {
         settle(null);
-      } else {
+      } else if (!decode.settled) {
         worker.postMessage(
           { id, type: 'decode', data: imageData },
           [imageData.data.buffer],
@@ -426,23 +500,29 @@ export function createQrScanner(
     try {
       if (terminal) {
         ownedStream = stream;
+        trackStopAttempts = 0;
+        trackStopExhausted = false;
         teardownComplete = false;
         runTeardownAttempt();
         return;
       }
 
       ownedStream = stream;
+      trackStopAttempts = 0;
+      trackStopExhausted = false;
       video.playsInline = true;
       video.muted = true;
       video.srcObject = stream;
 
       const worker = await makeWorker();
       if (terminal) {
-        terminateWorker(worker);
+        adoptWorkerForTeardown(worker);
         return;
       }
       if (!worker) throw new Error('QR worker is not available.');
       ownedWorker = worker;
+      workerDisposalAttempts = 0;
+      workerDisposalExhausted = false;
 
       const canvas = await makeCanvas();
       if (terminal) {
