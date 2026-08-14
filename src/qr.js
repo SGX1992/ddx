@@ -289,11 +289,21 @@ export function createQrScanner(
     else if (streamDisposal.retry || workerDisposal.retry) scheduleTeardownAttempt();
   }
 
-  function beginTeardown(notification = null) {
+  function beginTeardown(notification = null, allowExplicitReaudit = false) {
     terminal = true;
     if (notification && !pendingNotification) pendingNotification = notification;
     if (!cleanupInitiated) cleanupInitiated = true;
     if (teardownInProgress || teardownRetry) return;
+    if (allowExplicitReaudit && !teardownComplete) {
+      if (trackStopExhausted) {
+        trackStopAttempts = 0;
+        trackStopExhausted = false;
+      }
+      if (workerDisposalExhausted) {
+        workerDisposalAttempts = 0;
+        workerDisposalExhausted = false;
+      }
+    }
     runTeardownAttempt();
   }
 
@@ -573,7 +583,7 @@ export function createQrScanner(
     },
 
     destroy() {
-      beginTeardown();
+      beginTeardown(null, true);
     },
   };
 }
