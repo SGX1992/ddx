@@ -1754,3 +1754,190 @@ for (const outcome of ['saved', 'error']) {
     assert.equal(noteStatus.dataset.status, outcome);
   });
 }
+
+async function createOtpAttemptHarness(onRequest) {
+  const document = new FakeDocument();
+  const signin = new FakeElement('section', document);
+  const sent = new FakeElement('section', document);
+  signin.classList.add('screen', 'on');
+  sent.classList.add('screen');
+  document.registerId('signin', signin);
+  document.registerId('sent', sent);
+  document.register('.screen', signin, sent);
+  document.register('.screen.on', signin);
+  const email = new FakeElement('input', document);
+  const sentEmail = new FakeElement('b', document);
+  document.register('[data-value="auth-email"]', email);
+  document.register('[data-bind="sent-email"]', sentEmail);
+  const otp = Array.from({ length: 6 }, () => {
+    const input = new FakeElement('input', document);
+    input.dataset.otpDigit = '';
+    return input;
+  });
+  document.register('[data-otp-digit]', ...otp);
+  const errorPanel = new FakeElement('div', document);
+  const errorTitle = new FakeElement('b', document);
+  const errorMessage = new FakeElement('p', document);
+  document.register('[data-error-panel]', errorPanel);
+  document.register('[data-bind="error-title"]', errorTitle);
+  document.register('[data-bind="error-message"]', errorMessage);
+  const requests = [];
+  const verifies = [];
+  const controller = appModule.createAppController({
+    document,
+    location: { hash: '', search: '' },
+    window: { addEventListener() {}, removeEventListener() {} },
+    config: { isDevelopment: false }, client: {},
+    auth: {
+      async getSession() { return null; }, onAuthStateChange() { return () => {}; },
+      async requestOtp(value) {
+        requests.push(value);
+        return onRequest(value);
+      },
+      async verifyEmailOtp(value, token) { verifies.push([value, token]); },
+      async signOut() {},
+    },
+    data: completeServices(), views: viewsModule.createViews(document),
+    offlineQueue: { list: () => [], enqueue() {}, removeTerminal() {}, clear() {} },
+    renderQr: async () => {},
+  });
+  await controller.start();
+  return {
+    controller,
+    document,
+    email,
+    errorMessage,
+    errorPanel,
+    otp,
+    requests,
+    sentEmail,
+    verifies,
+  };
+}
+
+function enterOtp(otp, token) {
+  otp.forEach((input, index) => {
+    input.value = token[index];
+    input.classList.add('filled');
+  });
+}
+
+async function clickOtpAction(document, action) {
+  const button = new FakeElement('button', document);
+  button.dataset.action = action;
+  await document.emit('click', { target: button });
+}
+
+test('a rejected changed-email request preserves the issued email and code for verification', async () => {
+  const issuedEmail = 'issued@example.com';
+  const rejectedEmail = 'rejected@example.com';
+  const token = '123456';
+  const harness = await createOtpAttemptHarness(async (email) => {
+    if (email === rejectedEmail) {
+      throw Object.assign(new Error(`Failed to fetch ${rejectedEmail} ${token}`), {
+        code: 'network_error',
+      });
+    }
+  });
+  await harness.controller.requestOtp(issuedEmail);
+  enterOtp(harness.otp, token);
+  await harness.controller.route('signin');
+  harness.email.value = rejectedEmail;
+
+  await clickOtpAction(harness.document, 'request-otp');
+
+  assert.deepEqual(harness.requests, [issuedEmail, rejectedEmail]);
+  assert.equal(harness.email.value, issuedEmail);
+  assert.equal(harness.sentEmail.textContent, issuedEmail);
+  assert.deepEqual(harness.otp.map((input) => input.value), [...token]);
+  assert.ok(harness.otp.every((input) => input.classList.contains('filled')));
+  assert.equal(harness.errorPanel.hidden, false);
+  assert.ok(harness.errorMessage.textContent);
+  assert.equal(harness.errorMessage.textContent.includes(rejectedEmail), false);
+  assert.equal(harness.errorMessage.textContent.includes(token), false);
+
+  await harness.controller.route('sent');
+  await clickOtpAction(harness.document, 'verify-otp');
+  assert.deepEqual(harness.verifies, [[issuedEmail, token]]);
+});
+
+test('a stale A success cannot replace B or clear B digits after B succeeds', async () => {
+  const requestA = deferred();
+  const requestB = deferred();
+  const emailA = 'a@example.com';
+  const emailB = 'b@example.com';
+  const tokenB = '654321';
+  const harness = await createOtpAttemptHarness((email) => (
+    email === emailA ? requestA.promise : requestB.promise
+  ));
+
+  const pendingA = harness.controller.requestOtp(emailA);
+  const pendingB = harness.controller.requestOtp(emailB);
+  requestB.resolve({ issued: 'B' });
+  assert.deepEqual(await pendingB, { issued: 'B' });
+  enterOtp(harness.otp, tokenB);
+  requestA.resolve({ issued: 'A' });
+
+  assert.equal(await pendingA, null);
+  assert.equal(harness.controller.getState().screen, 'sent');
+  assert.equal(harness.email.value, emailB);
+  assert.equal(harness.sentEmail.textContent, emailB);
+  assert.deepEqual(harness.otp.map((input) => input.value), [...tokenB]);
+  assert.ok(harness.otp.every((input) => input.classList.contains('filled')));
+  await clickOtpAction(harness.document, 'verify-otp');
+  assert.deepEqual(harness.verifies, [[emailB, tokenB]]);
+});
+
+test('a stale A rejection cannot attach an error after B succeeds', async () => {
+  const requestA = deferred();
+  const requestB = deferred();
+  const emailA = 'a@example.com';
+  const emailB = 'b@example.com';
+  const tokenB = '246810';
+  const harness = await createOtpAttemptHarness((email) => (
+    email === emailA ? requestA.promise : requestB.promise
+  ));
+
+  const pendingA = harness.controller.requestOtp(emailA);
+  const pendingB = harness.controller.requestOtp(emailB);
+  requestB.resolve({ issued: 'B' });
+  await pendingB;
+  enterOtp(harness.otp, tokenB);
+  requestA.reject(Object.assign(new Error(`Failed ${emailA} ${tokenB}`), {
+    code: 'network_error',
+  }));
+  await pendingA;
+
+  assert.equal(harness.controller.getState().screen, 'sent');
+  assert.equal(harness.controller.getState().error, null);
+  assert.equal(harness.email.value, emailB);
+  assert.equal(harness.sentEmail.textContent, emailB);
+  assert.deepEqual(harness.otp.map((input) => input.value), [...tokenB]);
+  assert.equal(harness.errorPanel.hidden, true);
+  await clickOtpAction(harness.document, 'verify-otp');
+  assert.deepEqual(harness.verifies, [[emailB, tokenB]]);
+});
+
+test('principal clear invalidates a pending OTP request without repopulating private DOM', async () => {
+  const request = deferred();
+  const email = 'pending@example.com';
+  const token = '135790';
+  const harness = await createOtpAttemptHarness(() => request.promise);
+  harness.email.value = email;
+  enterOtp(harness.otp, token);
+
+  const pending = harness.controller.requestOtp(email);
+  await harness.controller.handleAuthStateChange('SIGNED_OUT', null);
+  request.resolve({ issued: 'stale' });
+
+  assert.equal(await pending, null);
+  assert.equal(harness.controller.getState().screen, 'signin');
+  assert.equal(harness.controller.getState().error, null);
+  assert.equal(harness.email.value, '');
+  assert.equal(harness.sentEmail.textContent, '');
+  assert.deepEqual(harness.otp.map((input) => input.value), ['', '', '', '', '', '']);
+  assert.ok(harness.otp.every((input) => !input.classList.contains('filled')));
+  const serializedState = JSON.stringify(harness.controller.getState());
+  assert.equal(serializedState.includes(email), false);
+  assert.equal(serializedState.includes(token), false);
+});

@@ -232,6 +232,7 @@ export function createAppController(options = {}) {
   let registrationPayload = null;
   let pendingPayload = null;
   let currentEmail = '';
+  let otpRequestAttemptId = 0;
   let cachedError = null;
   let scanner = null;
   let scannerStart = null;
@@ -471,6 +472,7 @@ export function createAppController(options = {}) {
     registrationPayload = null;
     pendingPayload = null;
     currentEmail = '';
+    otpRequestAttemptId += 1;
     cachedError = null;
     sponsorMode = false;
     sponsorConsent = false;
@@ -661,6 +663,7 @@ export function createAppController(options = {}) {
       clearPrivateData();
       return;
     }
+    otpRequestAttemptId += 1;
     if (currentPrincipalId && currentPrincipalId !== nextPrincipalId) {
       clearPrivateData();
       return loadPrincipal(session, { principalChanged: true });
@@ -680,9 +683,11 @@ export function createAppController(options = {}) {
       views.showToast?.('Enter your registration email');
       return null;
     }
-    currentEmail = normalizedEmail;
+    const attemptId = ++otpRequestAttemptId;
     try {
       const result = await auth.requestOtp(normalizedEmail);
+      if (destroyed || attemptId !== otpRequestAttemptId) return null;
+      currentEmail = normalizedEmail;
       views.renderAuth({
         email: normalizedEmail,
         currentUser: null,
@@ -692,6 +697,7 @@ export function createAppController(options = {}) {
       store.route('sent');
       return result;
     } catch (error) {
+      if (destroyed || attemptId !== otpRequestAttemptId) return null;
       showFailure(error);
       return null;
     }
@@ -1324,6 +1330,7 @@ export function createAppController(options = {}) {
     if (destroyed) return;
     destroyed = true;
     generation += 1;
+    otpRequestAttemptId += 1;
     stopCamera();
     clearNoteTimers();
     authUnsubscribe?.();
