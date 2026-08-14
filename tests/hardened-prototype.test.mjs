@@ -8,10 +8,17 @@ import { SCREEN_IDS } from '../src/state.js';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const prototypePath = resolve(here, '../design/ddx-connect-hardened.html');
+const appPath = resolve(here, '../src/app.js');
+const viewsPath = resolve(here, '../src/views.js');
+const statePath = resolve(here, '../src/state.js');
 
 function readPrototype() {
   assert.ok(existsSync(prototypePath), 'hardened prototype file should exist');
   return readFileSync(prototypePath, 'utf8');
+}
+
+function readLiveModules() {
+  return [appPath, viewsPath, statePath].map((path) => readFileSync(path, 'utf8')).join('\n');
 }
 
 function screen(html, id) {
@@ -219,16 +226,18 @@ test('includes the cold-scan handoff and recovery screens', () => {
 
 test('preserves a cold-scanned connection through authentication', () => {
   const html = readPrototype();
-  assert.match(screen(html, 'qrteaser'), /You met[\s\S]*Maya/);
+  assert.match(screen(html, 'qrteaser'), /You met[\s\S]*data-person-bind="name"/);
   assert.match(screen(html, 'qrteaser'), /scan is held safely/i);
   assert.match(screen(html, 'notfound'), /Nothing was lost/i);
   assert.match(screen(html, 'autherror'), /pending scan is safe/i);
-  assert.match(html, /pendingColdScan:\s*false/);
+  assert.match(readLiveModules(), /pendingPayload[\s\S]*pendingScan/);
 });
 
-test('uses the deterministic verification code', () => {
+test('uses real six-digit OTP actions without a deterministic production code', () => {
   const html = readPrototype();
-  assert.match(html, /const PROTOTYPE_CODE = '481902'/);
+  assert.match(screen(html, 'sent'), /data-action="verify-otp"/);
+  assert.doesNotMatch(html, /PROTOTYPE_CODE|481902/);
+  assert.match(readLiveModules(), /auth\.verifyEmailOtp\(normalizedEmail, token\)/);
 });
 
 test('keeps Task 2 supporting text and secondary controls accessible', () => {
@@ -269,12 +278,12 @@ test('keeps the camera primer eyebrow legible on warm paper', () => {
 test('builds the utility hub and four-place navigation', () => {
   const html = readPrototype();
   assert.match(screen(html, 'home'), /One person scans[\s\S]*both/i);
-  assert.match(screen(html, 'event'), /DDX San Diego[\s\S]*September 17/i);
+  assert.match(screen(html, 'event'), /data-bind="event-name"[\s\S]*data-bind="event-date"/i);
   assert.match(screen(html, 'agenda'), /Search sessions/);
   assert.match(screen(html, 'list'), /Search your people/);
   assert.match(screen(html, 'settings'), /What others receive/i);
-  assert.match(html, /id:'scan',\s*label:'Scan'/);
-  assert.doesNotMatch(html, /id:'settings',\s*label:'Profile'/);
+  assert.match(readFileSync(viewsPath, 'utf8'), /id: 'scan', label: 'Scan'/);
+  assert.doesNotMatch(readFileSync(viewsPath, 'utf8'), /id: 'settings', label: 'Profile'/);
   assert.match(html, /aria-label="Open profile"/);
 });
 
@@ -303,18 +312,18 @@ test('implements the natural attendee connection journey', () => {
   assert.match(screen(html, 'scan'), /Fit the QR code inside the frame/i);
   assert.match(screen(html, 'connecting'), /Saving to your people/i);
   assert.match(screen(html, 'connected'), /Scan another code/);
-  assert.match(screen(html, 'detail'), /Met at Table Talks/);
-  assert.match(html, /function completeScan\(result = 'person'\)/);
-  assert.match(html, /function saveConnection\(personId, syncState = 'synced'\)/);
-  assert.match(html, /if\(PROTOTYPE_STATE\.pendingColdScan\)return completeScan\(\)/);
-  assert.match(screen(html, 'networkerror'), /onclick="saveConnection\('maya'\)">Try again/);
+  assert.match(screen(html, 'detail'), /data-person-bind="context"/);
+  assert.match(readFileSync(appPath, 'utf8'), /async function handleScanPayload\(payload/);
+  assert.match(readFileSync(appPath, 'utf8'), /invokeConnect\(client, payload, eventId\)/);
+  assert.match(screen(html, 'networkerror'), /data-action="retry-scan"[^>]*>Try again/);
 });
 
 test('presents scanning as QR recognition rather than face recognition', () => {
   const html = readPrototype();
   assertQrOnlyScanner(html);
-  assert.match(html, /querySelectorAll\('\[data-demo-qr\]'\)/);
-  assert.match(html, /svgs\.forEach\(svg=>svg\.innerHTML=cells\)/);
+  assert.match(screen(html, 'home'), /<canvas[^>]+data-bind="registration-qr"/);
+  assert.match(readFileSync(appPath, 'utf8'), /renderBadgeQr/);
+  assert.doesNotMatch(html, /data-demo-qr/);
 });
 
 test('rejects duplicate scanner video attributes case-insensitively', () => {
@@ -426,22 +435,22 @@ test('uses semantic controls for saved and detail contact actions', () => {
   const html = readPrototype();
   const saved = screen(html, 'connected');
   const detail = screen(html, 'detail');
-  assert.match(saved, /<button type="button" class="minipill li" aria-label="Open Maya Chen on LinkedIn"/);
-  assert.match(saved, /<button type="button" class="minipill" aria-label="Copy Maya Chen's email"/);
-  assert.match(detail, /<button type="button" class="inforow tap" aria-label="Copy Maya Chen's email"/);
-  assert.match(detail, /<button type="button" class="inforow tap" aria-label="Copy Maya Chen's phone number"/);
-  assert.match(detail, /<button type="button" class="inforow tap" aria-label="Open Maya Chen on LinkedIn"/);
+  assert.match(saved, /<a class="minipill li" data-person-link="linkedin"/);
+  assert.match(saved, /<button type="button" class="minipill" data-person-action="copy-email"/);
+  assert.match(detail, /<button type="button" class="inforow tap" data-person-action="copy-email"/);
+  assert.match(detail, /<button type="button" class="inforow tap" data-person-action="copy-phone"/);
+  assert.match(detail, /<a class="inforow tap" data-person-link="linkedin"/);
   assert.doesNotMatch(saved, /<span class="minipill[^>]+onclick=/);
   assert.doesNotMatch(detail, /<div class="inforow tap"[^>]+onclick=/);
 });
 
-test('uses semantic controls for event utilities and the interactive Maya row', () => {
+test('uses semantic controls for event utilities and live connection rows', () => {
   const html = readPrototype();
   const event = screen(html, 'event');
   assert.match(event, /<button[^>]+class="hubcard[^>]*>[\s\S]*?Next session/);
   assert.match(event, /<button[^>]+class="hubcard[^>]*>[\s\S]*?Full agenda/);
   assert.match(event, /<button[^>]+class="hubcard[^>]*>[\s\S]*?Venue Wi-Fi/);
-  assert.match(html, /<button type="button" class="person" aria-label="Open \$\{person\.name\}" onclick="go\('detail'\)">/);
+  assert.match(readFileSync(viewsPath, 'utf8'), /row\.dataset\.action = 'open-person'/);
 });
 
 test('gives agenda and people searches persistent accessible labels', () => {
@@ -492,18 +501,18 @@ test('keeps Event Lens metadata clear of the overlapping content sheet', () => {
 
 test('returns from profile to the hub screen that opened it', () => {
   const html = readPrototype();
-  assert.match(screen(html, 'event'), /onclick="openProfile\('event'\)"/);
-  assert.match(screen(html, 'list'), /onclick="openProfile\('list'\)"/);
-  assert.match(screen(html, 'settings'), /onclick="closeProfile\(\)"/);
-  assert.match(html, /function openProfile\(origin\)[\s\S]*profileReturnScreen=origin[\s\S]*go\('settings'\)/);
-  assert.match(html, /function closeProfile\(\)\{go\(profileReturnScreen\)\}/);
+  assert.match(screen(html, 'event'), /data-action="open-profile" data-origin="event"/);
+  assert.match(screen(html, 'list'), /data-action="open-profile" data-origin="list"/);
+  assert.match(screen(html, 'settings'), /data-action="close-profile"/);
+  assert.match(readFileSync(appPath, 'utf8'), /profileReturnScreen = target\.dataset\.origin/);
+  assert.match(readFileSync(appPath, 'utf8'), /action === 'close-profile'\) await route\(profileReturnScreen\)/);
 });
 
 test('shows the scan-first CTA only when the collection is empty', () => {
   const html = readPrototype();
   assert.match(screen(html, 'list'), /id="scan-first-cta"/);
-  assert.match(html, /const scanFirst=document\.getElementById\('scan-first-cta'\)/);
-  assert.match(html, /scanFirst\.hidden=hasPeople/);
+  assert.match(screen(html, 'list'), /data-bind="scan-first-cta"/);
+  assert.match(readFileSync(viewsPath, 'utf8'), /data-bind=\"scan-first-cta\"[\s\S]*element\.hidden = hasPeople/);
 });
 
 test('makes badge setup optional details editable', () => {
@@ -518,7 +527,8 @@ test('includes a sponsor rapid-capture mode', () => {
   const html = readPrototype();
   const sponsor = screen(html, 'sponsor');
   assert.match(sponsor, /Sponsor capture/);
-  assert.match(sponsor, /12 collected/);
+  assert.match(sponsor, /data-bind="sponsor-count"/);
+  assert.match(sponsor, /data-bind="sponsor-consent"/);
   assert.match(sponsor, /Scan next/);
   assert.match(html, /class="actiondock/);
   assert.match(html, /#sponsor \.statewrap\{[^}]*padding-top:124px/);
@@ -532,30 +542,32 @@ test('keeps sponsor and recovery states actionable', () => {
   assert.match(screen(html, 'qrerror'), /not a DDX badge|isn’t a DDX badge/i);
   assert.match(screen(html, 'autherror'), /Send a new code/);
   assert.match(screen(html, 'networkerror'), /Saved on this device[\s\S]*Pending sync/i);
-  assert.match(html, /function setScenario\(name\)/);
+  assert.match(screen(html, 'settings'), /data-action="open-review-menu"/);
+  assert.match(readFileSync(appPath, 'utf8'), /function setScenario\(name\)/);
 });
 
 test('opens review scenarios from Profile as an accessible dialog', () => {
   const html = readPrototype();
   const profile = screen(html, 'settings');
   assert.match(profile, /Review states/);
-  assert.match(profile, /onclick="openScenarioMenu\(this\)"/);
+  assert.match(profile, /data-action="open-review-menu"/);
   assert.match(html, /id="scenariomenu"[^>]+role="dialog"[^>]+aria-modal="true"[^>]+tabindex="-1"[^>]+hidden/);
-  assert.match(html, /onclick="setScenario\('invalid-qr'\)"[^>]*>Invalid QR/);
-  assert.match(html, /onclick="setScenario\('self-scan'\)"[^>]*>Self scan/);
-  assert.match(html, /onclick="setScenario\('duplicate-scan'\)"[^>]*>Duplicate scan/);
-  assert.match(html, /function openScenarioMenu\(trigger\)[\s\S]*scenarioReturnFocus=trigger[\s\S]*dialog\.focus\(\)/);
-  assert.match(html, /function closeScenarioMenu\(restoreFocus=true\)[\s\S]*scenarioReturnFocus\?\.focus\(\)/);
-  assert.match(html, /if\(event\.key==='Escape'\)closeScenarioMenu\(\)/);
+  assert.match(html, /data-scenario="invalid-qr"[^>]*>Invalid QR/);
+  assert.match(html, /data-scenario="self-scan"[^>]*>Self scan/);
+  assert.match(html, /data-scenario="duplicate-scan"[^>]*>Duplicate scan/);
+  assert.match(readFileSync(viewsPath, 'utf8'), /function openDialog\(trigger\)[\s\S]*dialogReturnFocus = trigger[\s\S]*dialog\.focus/);
+  assert.match(readFileSync(viewsPath, 'utf8'), /function closeDialog\([\s\S]*dialogReturnFocus\?\.focus/);
+  assert.match(readFileSync(appPath, 'utf8'), /event\.key === 'Escape'[\s\S]*views\.closeDialog/);
 });
 
 test('restores focus on dialog dismissal but moves it to the selected destination', () => {
   const html = readPrototype();
-  assert.match(html, /function closeScenarioMenu\(restoreFocus=true\)[\s\S]*if\(restoreFocus\)scenarioReturnFocus\?\.focus\(\)/);
-  assert.match(html, /onclick="closeScenarioMenu\(\)"/);
-  assert.match(html, /if\(event\.key==='Escape'\)closeScenarioMenu\(\)/);
-  assert.match(html, /function setScenario\(name\)[\s\S]*closeScenarioMenu\(false\)[\s\S]*go\(routes\[name\]\)[\s\S]*focusScreenDestination\(routes\[name\]\)/);
-  assert.match(html, /function focusScreenDestination\(id\)[\s\S]*querySelector\('h1,h2,h3'\)[\s\S]*setAttribute\('tabindex','-1'\)[\s\S]*target\.focus\(\)/);
+  const modules = readLiveModules();
+  assert.match(modules, /function closeDialog\([\s\S]*if \(restoreFocus\) dialogReturnFocus\?\.focus/);
+  assert.match(html, /data-action="close-review-menu"/);
+  assert.match(modules, /event\.key === 'Escape'[\s\S]*views\.closeDialog/);
+  assert.match(modules, /function setScenario\(name\)[\s\S]*restoreFocus: false[\s\S]*focusScreenDestination/);
+  assert.match(modules, /function focusScreenDestination\(id\)[\s\S]*querySelector\?\.\('h1,h2,h3'\)[\s\S]*setAttribute\('tabindex', '-1'\)[\s\S]*target\.focus/);
 });
 
 test('renders distinct invalid, self, and duplicate QR recovery copy', () => {
@@ -565,23 +577,24 @@ test('renders distinct invalid, self, and duplicate QR recovery copy', () => {
   assert.match(recovery, /id="qrerror-copy"/);
   assert.match(recovery, /id="qrerror-primary"/);
   assert.match(recovery, /id="qrerror-secondary"/);
-  assert.match(html, /const QR_ERROR_CONTENT=\{[\s\S]*invalid:[\s\S]*isn’t a DDX badge/i);
-  assert.match(html, /self:[\s\S]*cannot connect to your own badge/i);
-  assert.match(html, /duplicate:[\s\S]*already saved/i);
-  assert.match(html, /function renderQrError\(\)/);
-  assert.match(html, /if\(id==='qrerror'\)renderQrError\(\)/);
-  assert.match(html, /invalid:[\s\S]*primaryLabel:'Scan again'[\s\S]*secondaryLabel:'My QR'/);
+  const views = readFileSync(viewsPath, 'utf8');
+  assert.match(views, /const QR_ERROR_COPY[\s\S]*invalid:[\s\S]*isn’t a DDX badge/i);
+  assert.match(views, /self:[\s\S]*cannot connect to your own badge/i);
+  assert.match(views, /duplicate:[\s\S]*already saved/i);
+  assert.match(views, /function showError\(error/);
+  assert.match(views, /invalid:[\s\S]*primaryLabel: 'Scan again'[\s\S]*secondaryLabel: 'My QR'/);
 });
 
-test('increments sponsor captures once and preserves the count for duplicates', () => {
+test('records sponsor captures through the consent-gated live adapter and reloads the count', () => {
   const html = readPrototype();
   const sponsor = screen(html, 'sponsor');
   assert.match(sponsor, /id="sponsor-count"/);
   assert.match(sponsor, /id="sponsor-count-value"/);
-  assert.match(html, /sponsorPeople:\s*\[/);
-  assert.match(html, /function recordSponsorScan\(personId\)[\s\S]*sponsorPeople\.includes\(personId\)[\s\S]*Already captured — count unchanged[\s\S]*sponsorPeople\.push\(personId\)[\s\S]*renderSponsorCount\(\)/);
-  assert.match(html, /function renderSponsorCount\(\)[\s\S]*sponsorPeople\.length/);
-  assert.match(html, /if\(sponsorMode&&result==='person'\)[\s\S]*recordSponsorScan\('maya'\)[\s\S]*go\('sponsor'\)/);
+  assert.match(sponsor, /data-bind="sponsor-consent"/);
+  const app = readFileSync(appPath, 'utf8');
+  assert.match(app, /if \(!sponsorConsent\)[\s\S]*Confirm attendee consent/);
+  assert.match(app, /recordSponsorLead\(person\.attendeeId, 'granted'\)/);
+  assert.match(app, /loadSponsorContext\(\)[\s\S]*sponsorViews\.set/);
 });
 
 test('retains reduced-motion fallbacks', () => {
@@ -591,9 +604,10 @@ test('retains reduced-motion fallbacks', () => {
 });
 
 test('supports direct links to each review screen', () => {
-  const html = readPrototype();
-  assert.match(html, /location\.hash\.slice\(1\)/);
-  assert.match(html, /hashchange/);
+  const modules = readLiveModules();
+  assert.match(modules, /screenFromHash\(hash\)/);
+  assert.match(modules, /resolveInitialScreen/);
+  assert.match(modules, /locationObject\.hash/);
 });
 
 test('hardens mobile layout and accessibility', () => {
@@ -604,15 +618,29 @@ test('hardens mobile layout and accessibility', () => {
   assert.match(html, /prefers-reduced-motion:\s*reduce/);
   assert.match(html, /aria-live="polite"/);
   assert.match(html, /role="dialog"/);
-  assert.match(html, /location\.hash\.slice\(1\)/);
-  assert.match(html, /hashchange/);
+  assert.match(readLiveModules(), /screenFromHash\(hash\)/);
+  assert.match(readLiveModules(), /writeHash/);
 });
 
-test('uses local fixtures with a public module entry', () => {
+test('uses live module rendering without embedded attendee fixtures', () => {
   const html = readPrototype();
-  for (const name of ['Gauravi Linjara', 'Maya Chen', 'Jordan Reyes', 'Amara Okafor']) {
-    assert.match(html, new RegExp(name));
-  }
   assert.match(html, /\/src\/app\.js/);
+  assert.match(html, /data-person-bind="name"/);
+  assert.doesNotMatch(html, /Gauravi Linjara|Maya Chen|Jordan Reyes|Amara Okafor/);
+  assert.doesNotMatch(html, /maya@|linkedin\.com\/in\/maya|\+1\s*619/i);
   assert.doesNotMatch(html, /service_role|sb_secret_/i);
+});
+
+test('exposes stable live bindings and delegated actions without production fixtures', () => {
+  const html = readPrototype();
+  assert.match(html, /data-bind="event-name"/);
+  assert.match(html, /data-bind="current-user-name"/);
+  assert.match(html, /data-list="agenda"/);
+  assert.match(html, /data-list="connections"/);
+  assert.match(html, /data-action="request-otp"/);
+  assert.match(html, /data-action="verify-otp"/);
+  assert.match(html, /data-action="start-camera"/);
+  assert.match(html, /data-action="simulate-maya"/);
+  assert.doesNotMatch(html, /\son(?:click|input|change|submit|keydown|paste)=/i);
+  assert.doesNotMatch(html, /const PEOPLE\s*=|const SESSIONS\s*=|PROTOTYPE_CODE/);
 });

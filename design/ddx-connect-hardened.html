@@ -659,7 +659,7 @@ button.inforow{width:100%;border:0;background:transparent;color:inherit;font:inh
 .hub-photo-header .eyebrow{font-size:12px;letter-spacing:.14em;text-transform:uppercase}.hub-photo-header h2{font-size:34px;letter-spacing:-.04em;margin-top:5px}.hub-photo-header p{font-size:13px;color:rgba(255,255,255,.78);margin-top:5px}
 .hub-sheet{position:relative;margin-top:-26px;min-height:calc(100dvh - 210px);padding:24px 20px 132px;border-radius:30px 30px 0 0;background:var(--warm-paper);color:var(--ink)}
 .qr-identity-card{background:var(--surface-white);border-radius:22px;padding:18px;box-shadow:0 12px 34px rgba(17,17,15,.08)}
-.qr-identity-card .qrbox{width:min(58vw,210px);aspect-ratio:1;margin:auto;padding:14px;border-radius:18px}.qr-identity-card .qrbox svg{width:100%;height:100%}
+.qr-identity-card .qrbox{width:min(58vw,210px);aspect-ratio:1;margin:auto;padding:14px;border-radius:18px}.qr-identity-card .qrbox svg,.qr-identity-card .qrbox canvas{width:100%;height:100%}
 .qr-identity-card .identity-line{justify-content:center;margin-top:14px}.qr-identity-card .identity-line .avatar{width:44px;height:44px}
 .scan-explainer{font-size:13.5px;line-height:1.5;color:var(--muted);text-align:center;margin:16px auto 0;max-width:300px}.scan-explainer b{color:var(--ink)}
 .hub-sheet .walletbtn{display:flex;margin:16px auto 0}
@@ -675,6 +675,10 @@ button.inforow{width:100%;border:0;background:transparent;color:inherit;font:inh
 .profile-groups{padding:6px 20px 148px}.profile-group{margin-top:14px;border-radius:18px;overflow:hidden;background:var(--surface-white);box-shadow:0 6px 20px rgba(17,17,15,.05)}.profile-group-title{padding:16px 4px 7px;color:#686862;font-size:12px;font-weight:800;letter-spacing:.11em;text-transform:uppercase}
 .profile-row{min-height:66px;padding:13px 15px;border-bottom:1px solid rgba(17,17,15,.08);display:flex;align-items:center;gap:13px}.profile-row:last-child{border-bottom:0}.profile-row .optional-icon{width:36px;height:36px}.profile-row label{display:block;font-size:12px;font-weight:700;color:var(--muted);margin-bottom:4px}.profile-row input{width:100%;min-height:44px;border:0;outline:0;background:transparent;color:var(--ink);font:600 14px var(--sans)}.profile-row .copy{font-size:13px;line-height:1.45}.profile-row .copy b{display:block;font-size:14px}.profile-row .copy span{display:block;color:var(--muted);margin-top:3px}
 .agenda-date{font-size:12px;color:var(--mut)}
+.config-error-panel{margin:18px 0 0;padding:14px 16px;border:1px solid rgba(17,17,15,.16);border-radius:var(--r2);background:var(--surface-white);color:var(--ink);text-align:left}.config-error-panel b{display:block;font-size:14px}.config-error-panel p{margin-top:4px;color:var(--muted);font-size:13px;line-height:1.45}
+.loading-hook{display:flex;align-items:center;justify-content:center;gap:9px;min-height:44px;color:var(--muted);font-size:13px;font-weight:650}.loading-hook .spin{width:16px;height:16px}
+.consent-row{display:flex;align-items:flex-start;gap:11px;margin:14px 0;padding:13px 14px;border:1px solid var(--line2);border-radius:var(--r2);font-size:13px;line-height:1.4;color:var(--mut)}.consent-row input{width:22px;height:22px;accent-color:var(--yellow);flex:0 0 auto}
+.profile-row input[readonly]{color:#74746e;cursor:not-allowed}
 </style>
 </head>
 <body>
@@ -690,12 +694,14 @@ button.inforow{width:100%;border:0;background:transparent;color:inherit;font:inh
       <p class="entry-copy rv">Enter the email on your DDX registration to make your badge and keep every conversation in one place.</p>
       <div class="entry-field rv">
         <label for="email">Registration email</label>
-        <input class="input" type="email" id="email" placeholder="you@studio.com" value="">
+        <input class="input" type="email" id="email" data-value="auth-email" placeholder="you@studio.com" value="" autocomplete="email">
       </div>
-      <button class="primary-action rv" onclick="sendCode()">Continue</button>
-      <button class="secondary-action rv" onclick="go('notfound')">Ticket booked under someone else’s name?</button>
+      <button class="primary-action rv" data-action="request-otp" data-disable-while-loading>Continue</button>
+      <button class="secondary-action rv" data-action="route" data-route="notfound">Ticket booked under someone else’s name?</button>
       <p class="finehint rv">Email me a code — we’ll send a 6-digit code and a sign-in link. No password needed.</p>
-      <button class="reviewlink rv" onclick="beginColdFlow()">Review hardened states <span aria-hidden="true">→</span></button>
+      <button class="reviewlink rv" data-review-only data-action="set-scenario" data-scenario="cold-scan" hidden>Review hardened states <span aria-hidden="true">→</span></button>
+      <div class="loading-hook rv" data-loading hidden><span class="spin"></span>Loading your event lens…</div>
+      <div class="config-error-panel rv" data-error-panel role="alert" tabindex="-1" hidden><b data-bind="error-title"></b><p data-bind="error-message"></p><button class="secondary-action" data-error-retry data-action="route" data-route="signin" hidden>Try again</button></div>
       <div class="entry-event-badge rv"><b>DDX San Diego · Sept 17</b><span>The Inflection Point</span></div>
     </div></div>
   </section>
@@ -703,7 +709,7 @@ button.inforow{width:100%;border:0;background:transparent;color:inherit;font:inh
   <!-- ================= MAGIC LINK SENT ================= -->
   <section class="screen entry-utility" id="sent">
     <div class="topbar">
-      <button class="iconbtn" aria-label="Back" onclick="go('signin')"><svg class="ic" viewBox="0 0 24 24"><path d="M19 12H5M12 19l-7-7 7-7"/></svg></button>
+      <button class="iconbtn" aria-label="Back" data-action="route" data-route="signin"><svg class="ic" viewBox="0 0 24 24"><path d="M19 12H5M12 19l-7-7 7-7"/></svg></button>
       <span></span><span style="width:44px"></span>
     </div>
     <div class="scroll"><div class="entry-stage center">
@@ -712,25 +718,25 @@ button.inforow{width:100%;border:0;background:transparent;color:inherit;font:inh
       <h2 class="entry-title rv">Enter your<em>code</em></h2>
       <p class="entry-copy rv">We sent a six-digit code to</p>
       <div class="rv" style="margin:14px 0 24px">
-        <span class="mailrow"><b id="sentmail">you@studio.com</b><button onclick="go('signin')">Change</button></span>
+        <span class="mailrow"><b id="sentmail" data-bind="sent-email">your email</b><button data-action="route" data-route="signin">Change</button></span>
       </div>
       <div class="codeboxes rv" id="codeboxes">
-        <input type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="1" aria-label="Digit 1">
-        <input type="text" inputmode="numeric" maxlength="1" aria-label="Digit 2">
-        <input type="text" inputmode="numeric" maxlength="1" aria-label="Digit 3">
-        <input type="text" inputmode="numeric" maxlength="1" aria-label="Digit 4">
-        <input type="text" inputmode="numeric" maxlength="1" aria-label="Digit 5">
-        <input type="text" inputmode="numeric" maxlength="1" aria-label="Digit 6">
+        <input type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="1" aria-label="Digit 1" data-otp-digit>
+        <input type="text" inputmode="numeric" maxlength="1" aria-label="Digit 2" data-otp-digit>
+        <input type="text" inputmode="numeric" maxlength="1" aria-label="Digit 3" data-otp-digit>
+        <input type="text" inputmode="numeric" maxlength="1" aria-label="Digit 4" data-otp-digit>
+        <input type="text" inputmode="numeric" maxlength="1" aria-label="Digit 5" data-otp-digit>
+        <input type="text" inputmode="numeric" maxlength="1" aria-label="Digit 6" data-otp-digit>
       </div>
-      <button class="primary-action rv" onclick="verifyCode()">Verify code</button>
-      <p class="resend rv">Didn't get it? <button onclick="sendCode()">Resend</button></p>
+      <button class="primary-action rv" data-action="verify-otp" data-disable-while-loading>Verify code</button>
+      <p class="resend rv">Didn't get it? <button data-action="request-otp">Resend</button></p>
     </div></div>
   </section>
 
   <!-- ============ NOT ON GUEST LIST (multi-ticket safety net) ============ -->
   <section class="screen entry-utility" id="notfound">
     <div class="topbar">
-      <button class="iconbtn" aria-label="Back" onclick="go('signin')"><svg class="ic" viewBox="0 0 24 24"><path d="M19 12H5M12 19l-7-7 7-7"/></svg></button>
+      <button class="iconbtn" aria-label="Back" data-action="route" data-route="signin"><svg class="ic" viewBox="0 0 24 24"><path d="M19 12H5M12 19l-7-7 7-7"/></svg></button>
       <span></span><span style="width:44px"></span>
     </div>
     <div class="scroll"><div class="entry-stage center">
@@ -739,7 +745,7 @@ button.inforow{width:100%;border:0;background:transparent;color:inherit;font:inh
       <h2 class="entry-title rv">Not on the<br><em>guest list yet</em></h2>
       <p class="entry-copy rv">Try the email used for your DDX ticket, or ask the welcome desk for help.</p>
       <div class="retention-note rv"><b>Nothing was lost</b>Your pending connection will still be here when you return.</div>
-      <button class="primary-action rv" onclick="go('signin')">Try another email</button>
+      <button class="primary-action rv" data-action="route" data-route="signin">Try another email</button>
       <p class="finehint rv">At the event? The welcome desk can add you to the list.</p>
     </div></div>
   </section>
@@ -747,17 +753,17 @@ button.inforow{width:100%;border:0;background:transparent;color:inherit;font:inh
   <!-- ============ COLD QR HANDOFF ============ -->
   <section class="screen entry-event" id="qrteaser">
     <div class="entry-photo"></div>
-    <div class="topbar"><button class="iconbtn" aria-label="Back" onclick="go('signin')"><svg class="ic" viewBox="0 0 24 24"><path d="M19 12H5M12 19l-7-7 7-7"/></svg></button><span class="tag">You just scanned</span><span style="width:44px"></span></div>
+    <div class="topbar"><button class="iconbtn" aria-label="Back" data-action="route" data-route="signin"><svg class="ic" viewBox="0 0 24 24"><path d="M19 12H5M12 19l-7-7 7-7"/></svg></button><span class="tag">You just scanned</span><span style="width:44px"></span></div>
     <div class="entry-photo-copy">
       <span class="eyebrow rv">DDX San Diego · Table Talks</span>
-      <h2 class="entry-title rv">You met<br><em>Maya.</em></h2>
+      <h2 class="entry-title rv">You met<br><em data-person-bind="name">a DDX attendee.</em></h2>
       <p class="entry-copy rv">Save this connection in under a minute.</p>
     </div>
     <div class="warm-sheet">
-      <div class="identity-line rv"><div class="avatar">MC</div><div><b>Maya Chen</b><span>Head of Design · Dscout</span></div></div>
-      <div class="retention-note rv"><b>Your scan is held safely</b>Continue and we’ll finish saving Maya after verification.</div>
-      <button class="primary-action rv" onclick="continueColdFlow()">Continue to save</button>
-      <button class="secondary-action rv" onclick="go('signin')">Sign in to save this connection</button>
+      <div class="identity-line rv"><div class="avatar" data-person-bind="initials">•</div><div><b data-person-bind="name">DDX attendee</b><span data-person-bind="role">Badge recognized</span></div></div>
+      <div class="retention-note rv"><b>Your scan is held safely</b>Continue and we’ll finish saving this person after verification.</div>
+      <button class="primary-action rv" data-action="route" data-route="signin">Continue to save</button>
+      <button class="secondary-action rv" data-action="route" data-route="signin">Sign in to save this connection</button>
     </div>
   </section>
 
@@ -767,68 +773,68 @@ button.inforow{width:100%;border:0;background:transparent;color:inherit;font:inh
     <div class="statewrap">
       <div class="stateicon rv"><svg viewBox="0 0 24 24"><path d="M12 3v3M12 18v3M3 12h3M18 12h3"/><circle cx="12" cy="12" r="4"/></svg></div>
       <h2 class="display rv">Saving your<br><span class="h-serif" style="text-transform:none;color:var(--yellow)">connection</span></h2>
-      <p class="statecopy rv">Maya’s badge is recognized. We’re attaching the DDX moment and checking that this connection is not already in your list.</p>
-      <div class="personpeek rv"><div class="avatar">MC</div><div class="ptext"><b>Maya Chen</b><span>Saving to your people…</span></div></div>
-      <div class="statusline rv"><span class="spin"></span>Adding Table Talks · 11:42 am</div>
-      <button class="btn btn-w btn-block rv" onclick="saveConnection('maya')">Finish connection now</button>
-      <button class="reviewlink rv" onclick="saveConnection('maya','pending')">Simulate network drop</button>
+      <p class="statecopy rv">The badge is recognized. We’re attaching the DDX moment and checking that this connection is not already in your list.</p>
+      <div class="personpeek rv"><div class="avatar" data-person-bind="initials">•</div><div class="ptext"><b data-person-bind="name">DDX attendee</b><span>Saving to your people…</span></div></div>
+      <div class="statusline rv"><span class="spin"></span>Adding the DDX moment</div>
+      <button class="btn btn-w btn-block rv" data-action="retry-scan">Finish connection now</button>
+      <button class="reviewlink rv" data-review-only data-action="simulate-offline" hidden>Simulate network drop</button>
     </div>
   </section>
 
   <!-- ============ AUTH FAILURE ============ -->
   <section class="screen" id="autherror">
-    <div class="topbar"><button class="iconbtn" aria-label="Back" onclick="go('qrteaser')"><svg class="ic" viewBox="0 0 24 24"><path d="M19 12H5M12 19l-7-7 7-7"/></svg></button><span></span><span style="width:44px"></span></div>
+    <div class="topbar"><button class="iconbtn" aria-label="Back" data-action="route" data-route="qrteaser"><svg class="ic" viewBox="0 0 24 24"><path d="M19 12H5M12 19l-7-7 7-7"/></svg></button><span></span><span style="width:44px"></span></div>
     <div class="statewrap">
       <div class="stateicon rv"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v6M12 17v.01"/></svg></div>
       <h2 class="display rv">That code<br><span class="h-serif" style="text-transform:none;color:var(--yellow)">expired</span></h2>
-      <p class="statecopy rv">Codes are short-lived for your security. Maya’s badge is still waiting, so you won’t need to scan again.</p>
+      <p class="statecopy rv">Codes are short-lived for your security. The pending badge is still waiting, so you won’t need to scan again.</p>
       <div class="retention-note rv"><b>Your pending scan is safe</b>We’ll finish saving it after verification.</div>
       <div class="stateactions rv">
-        <button class="btn btn-y btn-block" onclick="resendColdCode()">Send a new code →</button>
-        <button class="btn btn-w btn-block" onclick="go('qrteaser')">Back to badge</button>
+        <button class="btn btn-y btn-block" data-action="request-otp">Send a new code →</button>
+        <button class="btn btn-w btn-block" data-action="route" data-route="qrteaser">Back to badge</button>
       </div>
     </div>
   </section>
 
   <!-- ============ NETWORK / OFFLINE RECOVERY ============ -->
   <section class="screen" id="networkerror">
-    <div class="topbar"><button class="iconbtn" aria-label="Back" onclick="go('qrteaser')"><svg class="ic" viewBox="0 0 24 24"><path d="M19 12H5M12 19l-7-7 7-7"/></svg></button><span class="tag">Saved on this device</span><span style="width:44px"></span></div>
+    <div class="topbar"><button class="iconbtn" aria-label="Back" data-action="route" data-route="qrteaser"><svg class="ic" viewBox="0 0 24 24"><path d="M19 12H5M12 19l-7-7 7-7"/></svg></button><span class="tag">Saved on this device</span><span style="width:44px"></span></div>
     <div class="statewrap">
       <div class="stateicon rv"><svg viewBox="0 0 24 24"><path d="M5 12.5a10 10 0 0 1 14 0M8.5 16a5 5 0 0 1 7 0M3 3l18 18"/></svg></div>
       <h2 class="display rv">Couldn’t save<br><span class="h-serif" style="text-transform:none;color:var(--yellow)">yet</span></h2>
-      <p class="statecopy rv">The venue connection dropped. We kept Maya’s badge on this device and will retry when you’re back online.</p>
-      <div class="personpeek rv"><div class="avatar">MC</div><div class="ptext"><b>Maya Chen</b><span>Pending sync · scanned at 11:42 am</span></div></div>
+      <p class="statecopy rv">The venue connection dropped. We kept this badge on this device and will retry when you’re back online.</p>
+      <div class="personpeek rv"><div class="avatar" data-person-bind="initials">•</div><div class="ptext"><b data-person-bind="name">DDX attendee</b><span>Pending sync</span></div></div>
       <div class="stateactions rv">
-        <button class="btn btn-y btn-block" onclick="saveConnection('maya')">Try again →</button>
-        <button class="btn btn-w btn-block" onclick="go('home')">Keep going</button>
+        <button class="btn btn-y btn-block" data-action="retry-scan">Try again →</button>
+        <button class="btn btn-w btn-block" data-action="route" data-route="home">Keep going</button>
       </div>
     </div>
   </section>
 
   <!-- ============ QR EXCEPTIONS ============ -->
   <section class="screen" id="qrerror">
-    <div class="topbar"><button class="iconbtn" aria-label="Back" onclick="go('qrteaser')"><svg class="ic" viewBox="0 0 24 24"><path d="M19 12H5M12 19l-7-7 7-7"/></svg></button><span></span><span style="width:44px"></span></div>
+    <div class="topbar"><button class="iconbtn" aria-label="Back" data-action="route" data-route="qrteaser"><svg class="ic" viewBox="0 0 24 24"><path d="M19 12H5M12 19l-7-7 7-7"/></svg></button><span></span><span style="width:44px"></span></div>
     <div class="statewrap">
       <span class="eyebrow rv">Scanner recovery</span>
-      <h2 class="display rv" id="qrerror-title" style="margin-top:8px;font-size:31px">That isn’t a DDX badge</h2>
-      <p class="statecopy rv" id="qrerror-copy">This code does not belong to an attendee. Keep the scanner open and point it at the QR on a DDX badge.</p>
+      <h2 class="display rv" id="qrerror-title" data-bind="qr-error-title" style="margin-top:8px;font-size:31px">That isn’t a DDX badge</h2>
+      <p class="statecopy rv" id="qrerror-copy" data-bind="qr-error-message">This code does not belong to an attendee. Keep the scanner open and point it at the QR on a DDX badge.</p>
       <div class="stateactions rv">
-        <button class="btn btn-y btn-block" id="qrerror-primary" onclick="go('scan')">Scan again</button>
-        <button class="btn btn-w btn-block" id="qrerror-secondary" onclick="go('home')">My QR</button>
+        <button class="btn btn-y btn-block" id="qrerror-primary" data-bind="qr-error-primary" data-action="route" data-route="scan">Scan again</button>
+        <button class="btn btn-w btn-block" id="qrerror-secondary" data-bind="qr-error-secondary" data-action="route" data-route="home">My QR</button>
       </div>
     </div>
   </section>
 
   <!-- ============ CAMERA DENIED ============ -->
   <section class="screen" id="camdenied">
-    <div class="topbar"><button class="iconbtn" aria-label="Back" onclick="go('camperm')"><svg class="ic" viewBox="0 0 24 24"><path d="M19 12H5M12 19l-7-7 7-7"/></svg></button><span></span><span style="width:44px"></span></div>
+    <div class="topbar"><button class="iconbtn" aria-label="Back" data-action="route" data-route="camperm"><svg class="ic" viewBox="0 0 24 24"><path d="M19 12H5M12 19l-7-7 7-7"/></svg></button><span></span><span style="width:44px"></span></div>
     <div class="statewrap">
       <div class="stateicon rv"><svg viewBox="0 0 24 24"><path d="M3 8.5A2.5 2.5 0 0 1 5.5 6h13A2.5 2.5 0 0 1 21 8.5v9a2.5 2.5 0 0 1-2.5 2.5h-13A2.5 2.5 0 0 1 3 17.5z"/><path d="M4 4l16 16"/></svg></div>
       <h2 class="display rv">Camera access<br><span class="h-serif" style="text-transform:none;color:var(--yellow)">is off</span></h2>
       <p class="statecopy rv">Turn on camera access in your browser’s site settings, then come back and retry. No images are stored.</p>
       <div class="stateactions rv">
-        <button class="btn btn-y btn-block" onclick="toast('Open this site’s camera permissions in Settings')">Open Settings</button>
-        <button class="btn btn-w btn-block" onclick="go('home')">My QR</button>
+        <button class="btn btn-y btn-block" data-action="toast" data-message="Open this site’s camera permissions in Settings">Open Settings</button>
+        <button class="btn btn-w btn-block" data-action="route" data-route="home">My QR</button>
       </div>
     </div>
   </section>
@@ -838,13 +844,17 @@ button.inforow{width:100%;border:0;background:transparent;color:inherit;font:inh
     <div class="scroll"><div class="entry-stage">
       <span class="eyebrow rv">Found on the guest list</span>
       <h2 class="entry-title rv">This is your<em>badge</em></h2>
-      <div class="identity-card rv"><div class="identity-line"><div class="avatar">GL</div><div><b>Gauravi Linjara</b><span>Product Designer</span></div></div></div>
+      <div class="identity-card rv"><div class="identity-line"><div class="avatar" data-bind="current-user-initials">•</div><div><b data-bind="current-user-name">Your badge</b><span data-bind="current-user-role">Complete your profile</span></div></div></div>
       <p class="entry-copy rv">What do you do? These details are optional and help new connections find a useful place to begin.</p>
       <div class="optional-group rv">
-        <label class="optional-row" for="linkedin"><span class="optional-icon">in</span><span class="optional-copy"><b>Add LinkedIn</b><span>Optional · helps people find you</span><input class="optional-input" id="linkedin" type="url" value="https://linkedin.com/in/gauravi" autocomplete="url" aria-label="LinkedIn profile URL"></span></label>
-        <label class="optional-row" for="conversation-prompt"><span class="optional-icon">✦</span><span class="optional-copy"><b>Conversation prompt</b><span>Optional · a useful place to begin</span><input class="optional-input" id="conversation-prompt" type="text" value="Designing for AI agents" aria-label="Conversation prompt"></span></label>
+        <label class="optional-row" for="onboard-name"><span class="optional-icon">Aa</span><span class="optional-copy"><b>Display name</b><span>The name printed on your badge</span><input class="optional-input" id="onboard-name" type="text" data-profile-field="displayName" data-value="profile-display-name" autocomplete="name" aria-label="Display name"></span></label>
+        <label class="optional-row" for="onboard-role"><span class="optional-icon">✦</span><span class="optional-copy"><b>Title</b><span>Optional · what you do</span><input class="optional-input" id="onboard-role" type="text" data-profile-field="jobTitle" data-value="profile-job-title" autocomplete="organization-title" aria-label="Title"></span></label>
+        <label class="optional-row" for="onboard-company"><span class="optional-icon">⌂</span><span class="optional-copy"><b>Company</b><span>Optional · where you work</span><input class="optional-input" id="onboard-company" type="text" data-profile-field="company" data-value="profile-company" autocomplete="organization" aria-label="Company"></span></label>
+        <label class="optional-row" for="onboard-avatar"><span class="optional-icon">◎</span><span class="optional-copy"><b>Avatar URL</b><span>Optional · a secure profile image URL</span><input class="optional-input" id="onboard-avatar" type="url" data-profile-field="avatarUrl" data-value="profile-avatar-url" autocomplete="url" aria-label="Avatar URL"></span></label>
+        <label class="optional-row" for="linkedin"><span class="optional-icon">in</span><span class="optional-copy"><b>LinkedIn</b><span>Read-only · managed with your registration</span><input class="optional-input" id="linkedin" type="url" data-value="profile-linkedin-url" value="" autocomplete="url" aria-label="LinkedIn profile URL" readonly></span></label>
+        <label class="optional-row" for="conversation-prompt"><span class="optional-icon">?</span><span class="optional-copy"><b>Conversation prompt</b><span>Optional · a useful place to begin</span><input class="optional-input" id="conversation-prompt" type="text" data-profile-field="conversationPrompt" data-value="profile-conversation-prompt" value="" aria-label="Conversation prompt"></span></label>
       </div>
-      <button class="primary-action rv" onclick="finishOnboarding()">Create my badge</button>
+      <button class="primary-action rv" data-action="finish-onboarding" data-disable-while-loading>Create my badge</button>
       <p class="finehint rv">You can change these details later.</p>
     </div></div>
   </section>
@@ -852,7 +862,7 @@ button.inforow{width:100%;border:0;background:transparent;color:inherit;font:inh
   <!-- ============ CAMERA PRIMING (A4) ============ -->
   <section class="screen utility-surface" id="camperm">
     <div class="topbar">
-      <button class="iconbtn" aria-label="Back" onclick="go('home')"><svg class="ic" viewBox="0 0 24 24"><path d="M19 12H5M12 19l-7-7 7-7"/></svg></button>
+      <button class="iconbtn" aria-label="Back" data-action="route" data-route="home"><svg class="ic" viewBox="0 0 24 24"><path d="M19 12H5M12 19l-7-7 7-7"/></svg></button>
       <span></span><span style="width:44px"></span>
     </div>
     <div class="wrap">
@@ -864,9 +874,9 @@ button.inforow{width:100%;border:0;background:transparent;color:inherit;font:inh
         <li><svg viewBox="0 0 24 24"><path d="m5 13 4 4L19 7"/></svg><span><b>No images are saved.</b> Nothing is stored or uploaded.</span></li>
         <li><svg viewBox="0 0 24 24"><path d="m5 13 4 4L19 7"/></svg><span>You can turn it off any time in your browser</span></li>
       </ul>
-      <button class="btn btn-y btn-block rv" onclick="grantCamera()">Simulate allow camera →</button>
-      <p class="finehint rv">Prototype only · this button does not request camera permission.</p>
-      <button class="reviewlink rv" onclick="completeScan('denied')">Simulate permission denied</button>
+      <button class="btn btn-y btn-block rv" data-action="start-camera">Open camera →</button>
+      <p class="finehint rv">Your browser will ask for camera permission before scanning.</p>
+      <button class="reviewlink rv" data-review-only data-action="simulate-denied" hidden>Simulate permission denied</button>
     </div>
   </section>
 
@@ -875,19 +885,19 @@ button.inforow{width:100%;border:0;background:transparent;color:inherit;font:inh
     <div class="scroll">
       <header class="hub-photo-header">
         <span class="eyebrow rv">Your Event Lens</span>
-        <h2 class="rv">DDX San Diego</h2>
-        <p class="rv">September 17 · Park &amp; Market</p>
+        <h2 class="rv" data-bind="event-name">Your DDX event</h2>
+        <p class="rv"><span data-bind="event-date">Date to come</span> · <span data-bind="event-venue">Venue to come</span></p>
       </header>
       <div class="hub-sheet">
         <div class="qr-identity-card rv">
-          <div class="qrbox"><svg id="myqr" data-demo-qr viewBox="0 0 29 29" shape-rendering="crispEdges" aria-label="Gauravi Linjara's connection QR code"></svg></div>
+          <div class="qrbox"><canvas id="myqr" data-bind="registration-qr" aria-label="Your connection QR code"></canvas></div>
           <div class="identity-line">
-            <div class="avatar">GL</div>
-            <div><b>Gauravi Linjara</b><span>Product Designer</span></div>
+            <div class="avatar" data-bind="current-user-initials">•</div>
+            <div><b data-bind="current-user-name">Your badge</b><span data-bind="current-user-role">DDX attendee</span></div>
           </div>
         </div>
         <p class="scan-explainer rv"><b>One person scans.</b> The connection is saved for both of you, with the moment and session attached.</p>
-        <button class="walletbtn rv" onclick="toast('Added to Apple Wallet ✓')">
+        <button class="walletbtn rv" data-action="toast" data-message="Added to Apple Wallet ✓">
           <svg viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="M3 10h18M3 13h18"/></svg>
           Add to Apple Wallet
         </button>
@@ -899,8 +909,8 @@ button.inforow{width:100%;border:0;background:transparent;color:inherit;font:inh
   <!-- ================= AGENDA ================= -->
   <section class="screen" id="agenda">
     <div class="topbar" style="background:#000;padding-bottom:16px">
-      <button class="iconbtn" aria-label="Back" onclick="go('event')"><svg class="ic" viewBox="0 0 24 24"><path d="M19 12H5M12 19l-7-7 7-7"/></svg></button>
-      <div style="text-align:center"><div style="font-size:15px;font-weight:700">Agenda</div><div class="agenda-date">Thursday, Sept 17</div></div>
+      <button class="iconbtn" aria-label="Back" data-action="route" data-route="event"><svg class="ic" viewBox="0 0 24 24"><path d="M19 12H5M12 19l-7-7 7-7"/></svg></button>
+      <div style="text-align:center"><div style="font-size:15px;font-weight:700">Agenda</div><div class="agenda-date" data-bind="event-date">Event date</div></div>
       <span style="width:44px"></span>
     </div>
     <div class="scroll">
@@ -908,11 +918,11 @@ button.inforow{width:100%;border:0;background:transparent;color:inherit;font:inh
         <div class="search agenda-search">
           <label class="sr-only" for="agenda-search">Search sessions</label>
           <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
-          <input id="agenda-search" placeholder="Search sessions" oninput="renderAgenda(this.value)">
+          <input id="agenda-search" placeholder="Search sessions" data-action="search-agenda">
         </div>
-        <div class="filterbar" id="filters"></div>
+        <div class="filterbar" id="filters" data-list="agenda-filters"></div>
       </div>
-      <div id="agendalist"></div>
+      <div id="agendalist" data-list="agenda"></div>
     </div>
     <div class="tabbar" data-tab="event"></div>
   </section>
@@ -922,48 +932,48 @@ button.inforow{width:100%;border:0;background:transparent;color:inherit;font:inh
     <div class="scroll">
       <div class="pagehead">
         <div class="rv">
-          <h2>DDX San Diego</h2>
-          <span class="sub">Thursday, September 17 · Park &amp; Market</span>
+          <h2 data-bind="event-name">Your DDX event</h2>
+          <span class="sub"><span data-bind="event-date">Event date</span> · <span data-bind="event-venue">Event venue</span></span>
         </div>
-        <button class="icon-button profile-entry" aria-label="Open profile" onclick="openProfile('event')">GL</button>
+        <button class="icon-button profile-entry" aria-label="Open profile" data-action="open-profile" data-origin="event" data-bind="current-user-initials">•</button>
       </div>
 
       <div class="event-meta rv">
-        <div><small>Venue</small><b>Park &amp; Market</b></div>
-        <div><small>Weather</small><b>72° · Sunny</b></div>
+        <div><small>Venue</small><b data-bind="event-venue">Event venue</b></div>
+        <div><small>Timezone</small><b data-bind="event-timezone">Local time</b></div>
       </div>
 
-      <button type="button" class="hubcard rv" onclick="go('agenda')" aria-label="Open next session in agenda" style="border-color:rgba(255,242,4,.3);background:linear-gradient(160deg,#1A1808,#0F0F0C)">
+      <button type="button" class="hubcard rv" data-action="route" data-route="agenda" aria-label="Open next session in agenda" style="border-color:rgba(255,242,4,.3);background:linear-gradient(160deg,#1A1808,#0F0F0C)">
         <div class="ico"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="17" rx="2"/><path d="M8 2v4M16 2v4M3 10h18"/></svg></div>
-        <div class="tx"><b>Next session · 12:00</b><span>Drive, Play, Eat · Main Stage</span></div>
+        <div class="tx"><b>Next session · <span data-bind="next-session-time">Agenda</span></b><span><span data-bind="next-session-title">Open the full agenda</span> · <span data-bind="next-session-location"></span></span></div>
         <svg class="chev" viewBox="0 0 24 24"><path d="m9 18 6-6-6-6"/></svg>
       </button>
-      <button type="button" class="hubcard rv" onclick="go('agenda')" aria-label="Open full agenda">
+      <button type="button" class="hubcard rv" data-action="route" data-route="agenda" aria-label="Open full agenda">
         <div class="ico"><svg viewBox="0 0 24 24"><path d="M8 6h13M8 12h13M8 18h13M3 6v.01M3 12v.01M3 18v.01"/></svg></div>
-        <div class="tx"><b>Full agenda</b><span>25 speakers · 3 panels · 6 workshops</span></div>
+        <div class="tx"><b>Full agenda</b><span><span data-bind="agenda-count">0</span> sessions</span></div>
         <svg class="chev" viewBox="0 0 24 24"><path d="m9 18 6-6-6-6"/></svg>
       </button>
 
       <div class="hubcard rv">
         <div class="ico"><svg viewBox="0 0 24 24"><path d="m9 3 6 3 6-3v15l-6 3-6-3-6 3V6z"/><path d="M9 3v15M15 6v15"/></svg></div>
-        <div class="tx"><b>Venue map</b><span>Park &amp; Market · stages, workshops, food</span></div>
+        <div class="tx"><b>Venue map</b><span><span data-bind="event-venue">Event venue</span> · stages, workshops, food</span></div>
         <svg class="chev" viewBox="0 0 24 24"><path d="m9 18 6-6-6-6"/></svg>
       </div>
 
-      <button type="button" class="hubcard rv" onclick="copyText('DDX2026guest','Wi-Fi password copied ✓')" aria-label="Copy venue Wi-Fi password">
+      <button type="button" class="hubcard rv" data-action="toast" data-message="Ask the welcome desk for the venue Wi-Fi" aria-label="Venue Wi-Fi help">
         <div class="ico"><svg viewBox="0 0 24 24"><path d="M5 12.5a10 10 0 0 1 14 0M2 9a15 15 0 0 1 20 0M8.5 16a5 5 0 0 1 7 0"/><path d="M12 20v.01"/></svg></div>
-        <div class="tx"><b>Venue Wi-Fi</b><span>UCSD-Guest · tap to copy password</span></div>
+        <div class="tx"><b>Venue Wi-Fi</b><span>Tap for connection help</span></div>
         <svg class="chev" viewBox="0 0 24 24"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg>
       </button>
 
       <div class="sponsorblock rv">
         <div class="shead"><b>Partners</b><span>Tap to visit</span></div>
         <div class="sgrid">
-          <div class="stile lead" onclick="toast('Opening freshform.com…')"><span class="tag2">Presenting partner</span><b>FreshForm</b></div>
-          <div class="stile" onclick="toast('Opening dscout.com…')"><b>dscout</b></div>
-          <div class="stile" onclick="toast('Opening gainconversion.com…')"><b>GAIN Conversion</b></div>
-          <div class="stile" onclick="toast('Opening sdweek.org…')"><b>SD Design Week</b></div>
-          <div class="stile" onclick="toast('Opening burnhamfoundation.org…')"><b>Burnham Center</b></div>
+          <button class="stile lead" data-action="toast" data-message="Partner details are available at the event"><span class="tag2">Presenting partner</span><b>FreshForm</b></button>
+          <button class="stile" data-action="toast" data-message="Partner details are available at the event"><b>dscout</b></button>
+          <button class="stile" data-action="toast" data-message="Partner details are available at the event"><b>GAIN Conversion</b></button>
+          <button class="stile" data-action="toast" data-message="Partner details are available at the event"><b>SD Design Week</b></button>
+          <button class="stile" data-action="toast" data-message="Partner details are available at the event"><b>Burnham Center</b></button>
         </div>
       </div>
     </div>
@@ -978,19 +988,19 @@ button.inforow{width:100%;border:0;background:transparent;color:inherit;font:inh
       <div class="scanlabel"><span>Fit the QR code inside the frame</span></div>
     </div>
     <div class="topbar" style="background:linear-gradient(rgba(0,0,0,.75),transparent)">
-      <button class="iconbtn" aria-label="Back" onclick="go(sponsorMode?'sponsor':'home')"><svg class="ic" viewBox="0 0 24 24"><path d="M19 12H5M12 19l-7-7 7-7"/></svg></button>
+      <button class="iconbtn" aria-label="Back" data-action="scanner-back"><svg class="ic" viewBox="0 0 24 24"><path d="M19 12H5M12 19l-7-7 7-7"/></svg></button>
       <span class="tag" style="background:rgba(0,0,0,.5);color:#fff"><span class="dot"></span>QR scanner</span>
-      <button class="iconbtn" aria-label="Toggle flashlight"><svg class="ic" viewBox="0 0 24 24"><path d="M12 2v7M9 5l3-3 3 3"/><circle cx="12" cy="15" r="5"/></svg></button>
+      <button class="iconbtn" aria-label="Flashlight unavailable" data-action="toast" data-message="Use the venue lighting to keep the QR clear"><svg class="ic" viewBox="0 0 24 24"><path d="M12 2v7M9 5l3-3 3 3"/><circle cx="12" cy="15" r="5"/></svg></button>
     </div>
-    <div class="scan-review glass-nav" aria-label="Prototype scan outcomes">
-      <div class="review-title">Review controls <span>No camera or QR decoder</span></div>
+    <div class="scan-review glass-nav" aria-label="Prototype scan outcomes" data-review-only hidden>
+      <div class="review-title">Review controls <span>Development only · live function paths</span></div>
       <div class="scan-review-grid">
-        <button class="primary" onclick="completeScan()">Scan Maya’s QR</button>
-        <button onclick="completeScan('invalid')">Invalid code</button>
-        <button onclick="completeScan('self')">Own badge</button>
-        <button onclick="completeScan('duplicate')">Duplicate</button>
-        <button onclick="completeScan('denied')">Permission off</button>
-        <button onclick="completeScan('sponsor')">Sponsor mode</button>
+        <button class="primary" data-action="simulate-maya">Scan Maya’s QR</button>
+        <button data-action="simulate-invalid">Invalid code</button>
+        <button data-action="simulate-own">Own badge</button>
+        <button data-action="simulate-duplicate">Duplicate</button>
+        <button data-action="simulate-offline">Offline</button>
+        <button data-action="simulate-sponsor">Sponsor mode</button>
       </div>
     </div>
   </section>
@@ -999,7 +1009,7 @@ button.inforow{width:100%;border:0;background:transparent;color:inherit;font:inh
   <section class="screen" id="connected">
     <div class="connection-photo" aria-hidden="true"></div>
     <div class="topbar">
-      <button class="iconbtn" aria-label="Close" onclick="go('home')"><svg class="ic" viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12"/></svg></button>
+      <button class="iconbtn" aria-label="Close" data-action="route" data-route="home"><svg class="ic" viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12"/></svg></button>
       <span class="tag" style="background:rgba(0,0,0,.5)"><span class="dot"></span>Saved</span>
       <span style="width:42px"></span>
     </div>
@@ -1007,33 +1017,33 @@ button.inforow{width:100%;border:0;background:transparent;color:inherit;font:inh
       <div class="burst" id="burst"></div>
       <div class="concard rv">
         <div class="stamp">Connected</div>
-        <div class="avatar">MC</div>
-        <h3>Maya Chen</h3>
-        <p class="role">Head of Design · <b>Dscout</b></p>
+        <div class="avatar" data-person-bind="initials">•</div>
+        <h3 data-person-bind="name">Connection</h3>
+        <p class="role" data-person-bind="role">DDX attendee</p>
         <div class="links">
-          <button type="button" class="minipill li" aria-label="Open Maya Chen on LinkedIn" onclick="window.open('https://www.linkedin.com/in/mayachen','_blank')"><svg viewBox="0 0 24 24" fill="#fff"><path d="M20.45 20.45h-3.55v-5.57c0-1.33-.03-3.04-1.85-3.04-1.86 0-2.14 1.45-2.14 2.94v5.67H9.36V9h3.41v1.56h.05c.47-.9 1.63-1.85 3.36-1.85 3.6 0 4.27 2.37 4.27 5.45v6.29zM5.34 7.43a2.06 2.06 0 1 1 0-4.12 2.06 2.06 0 0 1 0 4.12zM7.12 20.45H3.56V9h3.56v11.45z"/></svg>LinkedIn</button>
-          <button type="button" class="minipill" aria-label="Copy Maya Chen's email" onclick="copyEmail('maya@dscout.com')"><svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h16v12H4z"/><path d="m4 7 8 6 8-6"/></svg>maya@dscout.com</button>
+          <a class="minipill li" data-person-link="linkedin" hidden><svg viewBox="0 0 24 24" fill="#fff"><path d="M20.45 20.45h-3.55v-5.57c0-1.33-.03-3.04-1.85-3.04-1.86 0-2.14 1.45-2.14 2.94v5.67H9.36V9h3.41v1.56h.05c.47-.9 1.63-1.85 3.36-1.85 3.6 0 4.27 2.37 4.27 5.45v6.29zM5.34 7.43a2.06 2.06 0 1 1 0-4.12 2.06 2.06 0 0 1 0 4.12zM7.12 20.45H3.56V9h3.56v11.45z"/></svg>LinkedIn</a>
+          <button type="button" class="minipill" data-person-action="copy-email" data-action="copy-email" hidden><svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h16v12H4z"/><path d="m4 7 8 6 8-6"/></svg><span data-person-bind="email">Email unavailable</span></button>
         </div>
-        <div class="icebreak"><span class="lbl">Ask me about</span><em>“running diary studies with AI agents”</em></div>
-        <div class="record"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg><b>11:42 am</b><span>during Table Talks</span></div>
+        <div class="icebreak"><span class="lbl">Ask me about</span><em data-person-bind="prompt">“what brought them to DDX”</em></div>
+        <div class="record"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg><b data-person-bind="connected-time">Just now</b><span data-person-bind="context">Met at DDX</span></div>
       </div>
       <div class="notebox rv">
         <div class="field" style="margin:0"><label>Private note · only you see this</label>
           <div class="notechips">
-            <button class="nchip on" data-tag-for="maya" data-tag="Follow up" aria-pressed="true" onclick="togglePersonTag('maya','Follow up',this)">Follow up</button>
-            <button class="nchip on" data-tag-for="maya" data-tag="Wants intro" aria-pressed="true" onclick="togglePersonTag('maya','Wants intro',this)">Wants intro</button>
-            <button class="nchip" data-tag-for="maya" data-tag="Hiring" aria-pressed="false" onclick="togglePersonTag('maya','Hiring',this)">Hiring</button>
-            <button class="nchip" data-tag-for="maya" data-tag="Same industry" aria-pressed="false" onclick="togglePersonTag('maya','Same industry',this)">Same industry</button>
+            <button class="nchip" data-person-tag data-tag="Follow up" data-action="toggle-person-tag" aria-pressed="false">Follow up</button>
+            <button class="nchip" data-person-tag data-tag="Wants intro" data-action="toggle-person-tag" aria-pressed="false">Wants intro</button>
+            <button class="nchip" data-person-tag data-tag="Hiring" data-action="toggle-person-tag" aria-pressed="false">Hiring</button>
+            <button class="nchip" data-person-tag data-tag="Same industry" data-action="toggle-person-tag" aria-pressed="false">Same industry</button>
           </div>
-          <textarea id="notefield" data-note-for="maya" placeholder="Anything else worth remembering?" oninput="setPersonNote('maya',this.value)">intro her to Sarah</textarea>
+          <textarea id="notefield" data-person-note data-action="edit-note" placeholder="Anything else worth remembering?"></textarea>
         </div>
-        <div class="savenote"><span class="dot"></span>Saved automatically</div>
+        <div class="savenote"><span class="dot"></span><span data-note-status>Saved automatically</span></div>
       </div>
       <div class="cta">
-        <button class="btn btn-y btn-block rv" onclick="go('scan')">Scan another code</button>
+        <button class="btn btn-y btn-block rv" data-action="start-camera">Scan another code</button>
         <div class="ctarow rv">
-          <button class="btn btn-g" onclick="toast('Saved to iPhone contacts ✓')">Save to contacts</button>
-          <button class="btn btn-w" onclick="go('list')">Done</button>
+          <button class="btn btn-g" data-action="toast" data-message="Use the contact actions below to follow up">Save to contacts</button>
+          <button class="btn btn-w" data-action="route" data-route="list">Done</button>
         </div>
       </div>
     </div>
@@ -1042,31 +1052,32 @@ button.inforow{width:100%;border:0;background:transparent;color:inherit;font:inh
   <!-- ================= SPONSOR RAPID CAPTURE ================= -->
   <section class="screen" id="sponsor">
     <div class="topbar">
-      <button class="iconbtn" aria-label="Exit sponsor capture" onclick="sponsorMode=false;go('home')"><svg class="ic" viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12"/></svg></button>
+      <button class="iconbtn" aria-label="Exit sponsor capture" data-action="exit-sponsor"><svg class="ic" viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12"/></svg></button>
       <span class="tag"><span class="dot"></span>Sponsor mode</span><span style="width:44px"></span>
     </div>
     <div class="statewrap">
       <div class="sponsorhead rv">
-        <div><span class="eyebrow">Rapid loop</span><h2 class="display" style="font-size:30px;margin-top:7px;max-width:190px">Sponsor capture</h2></div>
-        <div class="count" id="sponsor-count" aria-label="12 collected"><b id="sponsor-count-value">12</b> collected</div>
+        <div><span class="eyebrow">Rapid loop</span><h2 class="display" data-bind="sponsor-name" style="font-size:30px;margin-top:7px;max-width:190px">Sponsor capture</h2></div>
+        <div class="count" id="sponsor-count" data-bind="sponsor-count-wrap" aria-label="0 collected"><b id="sponsor-count-value" data-bind="sponsor-count">0</b> collected</div>
       </div>
       <div class="capturecard rv">
         <span class="saved">Saved just now</span>
-        <div class="personpeek"><div class="avatar">MC</div><div class="ptext"><b>Maya Chen</b><span>Head of Design · Dscout</span></div></div>
-        <div class="capturemeta"><span>11:42 am</span><span>Table Talks</span></div>
+        <div class="personpeek"><div class="avatar" data-person-bind="initials">•</div><div class="ptext"><b data-person-bind="name">Ready for the next attendee</b><span data-person-bind="role">Confirm consent before scanning</span></div></div>
+        <div class="capturemeta"><span data-person-bind="connected-time"></span><span data-person-bind="context">DDX</span></div>
       </div>
-      <button class="reviewlink rv" onclick="toggleSponsorNotes()" aria-expanded="false" id="sponsornotesbutton">Add a private note</button>
-      <div class="notebox rv" id="sponsornotes" hidden>
+      <label class="consent-row rv"><input type="checkbox" data-action="sponsor-consent" data-bind="sponsor-consent">The attendee has consented to sponsor follow-up.</label>
+      <button class="reviewlink rv" data-action="toggle-sponsor-notes" aria-expanded="false" id="sponsornotesbutton">Add a private note</button>
+      <div class="notebox rv" id="sponsornotes" data-bind="sponsor-notes" hidden>
         <div class="notechips">
-          <button class="nchip" onclick="this.classList.toggle('on')">Qualified lead</button>
-          <button class="nchip" onclick="this.classList.toggle('on')">Follow up</button>
-          <button class="nchip" onclick="this.classList.toggle('on')">Send demo</button>
+          <button class="nchip" data-person-tag data-tag="Qualified lead" data-action="toggle-person-tag" aria-pressed="false">Qualified lead</button>
+          <button class="nchip" data-person-tag data-tag="Follow up" data-action="toggle-person-tag" aria-pressed="false">Follow up</button>
+          <button class="nchip" data-person-tag data-tag="Send demo" data-action="toggle-person-tag" aria-pressed="false">Send demo</button>
         </div>
-        <textarea placeholder="Optional private note"></textarea>
-        <div class="savenote"><span class="dot"></span>Saved automatically</div>
+        <textarea data-person-note data-action="edit-note" placeholder="Optional private note"></textarea>
+        <div class="savenote"><span class="dot"></span><span data-note-status>Saved automatically</span></div>
       </div>
     </div>
-    <div class="actiondock"><button class="btn btn-y btn-block" onclick="startSponsorScan()">Scan next badge →</button></div>
+    <div class="actiondock" data-sponsor-only hidden><button class="btn btn-y btn-block" data-action="start-sponsor-scan">Scan next badge →</button></div>
   </section>
 
   <!-- ================= CONNECTIONS LIST ================= -->
@@ -1075,24 +1086,24 @@ button.inforow{width:100%;border:0;background:transparent;color:inherit;font:inh
       <div class="pagehead">
         <div class="rv">
           <h2>People</h2>
-          <span class="sub" id="peoplecount">Collected at DDX San Diego</span>
+          <span class="sub" id="peoplecount" data-bind="people-count">Nothing collected yet</span>
         </div>
-        <button class="icon-button profile-entry" aria-label="Open profile" onclick="openProfile('list')">GL</button>
+        <button class="icon-button profile-entry" aria-label="Open profile" data-action="open-profile" data-origin="list" data-bind="current-user-initials">•</button>
       </div>
-      <div class="search rv">
+      <div class="search rv" data-bind="people-search">
         <label class="sr-only" for="people-search">Search your people</label>
         <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
-        <input id="people-search" placeholder="Search your people" oninput="renderPeople(this.value)">
+        <input id="people-search" placeholder="Search your people" data-action="search-connections">
       </div>
-      <div id="peoplelist">
-        <div class="daylabel">DDX San Diego · Sept 17</div>
-        <div id="peoplerows"></div>
+      <div id="peoplelist" data-bind="people-list-wrap">
+        <div class="daylabel"><span data-bind="event-name">Your DDX event</span> · <span data-bind="event-date">Event date</span></div>
+        <div id="peoplerows" data-list="connections"></div>
       </div>
-      <div id="peopleempty" hidden>
+      <div id="peopleempty" data-bind="people-empty" hidden>
         <div class="emptywrap">
           <h3>Your people will land here</h3>
           <p>Scan someone's badge and they'll appear with the time — and the session you were both in.</p>
-          <div id="scan-first-cta" style="margin-top:24px"><button class="btn btn-y" style="display:inline-flex" onclick="go(PROTOTYPE_STATE.cameraDecision === 'granted' ? 'scan' : 'camperm')">Scan your first badge →</button></div>
+          <div id="scan-first-cta" data-bind="scan-first-cta" style="margin-top:24px"><button class="btn btn-y" style="display:inline-flex" data-action="start-camera">Scan your first badge →</button></div>
         </div>
       </div>
     </div>
@@ -1102,39 +1113,39 @@ button.inforow{width:100%;border:0;background:transparent;color:inherit;font:inh
   <!-- ================= DETAIL ================= -->
   <section class="screen utility-surface" id="detail">
     <div class="topbar">
-      <button class="iconbtn" aria-label="Back to connections" onclick="go('list')"><svg class="ic" viewBox="0 0 24 24"><path d="M19 12H5M12 19l-7-7 7-7"/></svg></button>
+      <button class="iconbtn" aria-label="Back to connections" data-action="route" data-route="list"><svg class="ic" viewBox="0 0 24 24"><path d="M19 12H5M12 19l-7-7 7-7"/></svg></button>
       <span></span>
       <span style="width:42px"></span>
     </div>
     <div class="wrap">
       <div class="dethead rv">
-        <div class="avatar">MC</div>
-        <h3>Maya Chen</h3>
-        <p>Head of Design · Dscout</p>
-        <div class="met-context">Met at Table Talks</div>
-        <div class="record"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg><b>Sept 17, 11:42 am</b><span>DDX San Diego</span></div>
+        <div class="avatar" data-person-bind="initials">•</div>
+        <h3 data-person-bind="name">Connection</h3>
+        <p data-person-bind="role">DDX attendee</p>
+        <div class="met-context" data-person-bind="context">Met at DDX</div>
+        <div class="record"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg><b data-person-bind="connected-time"></b><span data-bind="event-name">Your DDX event</span></div>
       </div>
       <div class="infocard rv">
-        <button type="button" class="inforow tap" aria-label="Copy Maya Chen's email" onclick="copyEmail('maya@dscout.com')"><svg viewBox="0 0 24 24"><path d="M4 6h16v12H4z"/><path d="m4 7 8 6 8-6"/></svg><span class="v"><small>Email · tap to copy</small>maya@dscout.com</span><svg class="act" viewBox="0 0 24 24"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg></button>
-        <button type="button" class="inforow tap" aria-label="Copy Maya Chen's phone number" onclick="copyText('+1 619 555 0142','Phone copied ✓')"><svg viewBox="0 0 24 24"><path d="M22 16.9v3a2 2 0 0 1-2.2 2 19.8 19.8 0 0 1-8.6-3.1 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.1 4.2 2 2 0 0 1 4.1 2h3a2 2 0 0 1 2 1.7c.1 1 .4 1.9.7 2.8a2 2 0 0 1-.4 2.1L8.1 9.9a16 16 0 0 0 6 6l1.3-1.3a2 2 0 0 1 2.1-.4c.9.3 1.8.6 2.8.7a2 2 0 0 1 1.7 2z"/></svg><span class="v"><small>Phone · tap to copy</small>+1 619 555 0142</span><svg class="act" viewBox="0 0 24 24"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg></button>
-        <button type="button" class="inforow tap" aria-label="Open Maya Chen on LinkedIn" onclick="window.open('https://www.linkedin.com/in/mayachen','_blank')"><svg viewBox="0 0 24 24" style="stroke:none;fill:#0A66C2"><path d="M20.45 20.45h-3.55v-5.57c0-1.33-.03-3.04-1.85-3.04-1.86 0-2.14 1.45-2.14 2.94v5.67H9.36V9h3.41v1.56h.05c.47-.9 1.63-1.85 3.36-1.85 3.6 0 4.27 2.37 4.27 5.45v6.29zM5.34 7.43a2.06 2.06 0 1 1 0-4.12 2.06 2.06 0 0 1 0 4.12zM7.12 20.45H3.56V9h3.56v11.45z"/></svg><span class="v"><small>LinkedIn · opens profile</small>linkedin.com/in/mayachen</span><svg class="act" viewBox="0 0 24 24"><path d="M7 17 17 7M9 7h8v8"/></svg></button>
-        <div class="inforow"><svg viewBox="0 0 24 24"><path d="M21 11.5a8.38 8.38 0 0 1-8.5 8.5 8.5 8.5 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 8.5-8.5 8.38 8.38 0 0 1 8.5 8.5z"/></svg><div class="v"><small>Ask them about</small>“running diary studies with AI agents”</div></div>
+        <button type="button" class="inforow tap" data-person-action="copy-email" data-action="copy-email" hidden><svg viewBox="0 0 24 24"><path d="M4 6h16v12H4z"/><path d="m4 7 8 6 8-6"/></svg><span class="v"><small>Email · tap to copy</small><span data-person-bind="email">Email unavailable</span></span><svg class="act" viewBox="0 0 24 24"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg></button>
+        <button type="button" class="inforow tap" data-person-action="copy-phone" data-action="copy-phone" hidden><svg viewBox="0 0 24 24"><path d="M22 16.9v3a2 2 0 0 1-2.2 2 19.8 19.8 0 0 1-8.6-3.1 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.1 4.2 2 2 0 0 1 4.1 2h3a2 2 0 0 1 2 1.7c.1 1 .4 1.9.7 2.8a2 2 0 0 1-.4 2.1L8.1 9.9a16 16 0 0 0 6 6l1.3-1.3a2 2 0 0 1 2.1-.4c.9.3 1.8.6 2.8.7a2 2 0 0 1 1.7 2z"/></svg><span class="v"><small>Phone · tap to copy</small><span data-person-bind="phone">Phone unavailable</span></span><svg class="act" viewBox="0 0 24 24"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg></button>
+        <a class="inforow tap" data-person-link="linkedin" hidden><svg viewBox="0 0 24 24" style="stroke:none;fill:#0A66C2"><path d="M20.45 20.45h-3.55v-5.57c0-1.33-.03-3.04-1.85-3.04-1.86 0-2.14 1.45-2.14 2.94v5.67H9.36V9h3.41v1.56h.05c.47-.9 1.63-1.85 3.36-1.85 3.6 0 4.27 2.37 4.27 5.45v6.29zM5.34 7.43a2.06 2.06 0 1 1 0-4.12 2.06 2.06 0 0 1 0 4.12zM7.12 20.45H3.56V9h3.56v11.45z"/></svg><span class="v"><small>LinkedIn · opens profile</small><span data-person-bind="linkedin-label">LinkedIn unavailable</span></span><svg class="act" viewBox="0 0 24 24"><path d="M7 17 17 7M9 7h8v8"/></svg></a>
+        <div class="inforow"><svg viewBox="0 0 24 24"><path d="M21 11.5a8.38 8.38 0 0 1-8.5 8.5 8.5 8.5 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 8.5-8.5 8.38 8.38 0 0 1 8.5 8.5z"/></svg><div class="v"><small>Ask them about</small><span data-person-bind="prompt">Ask what brought them to DDX.</span></div></div>
       </div>
       <div class="ctarow rv" style="margin-top:20px">
-        <button class="btn btn-y" onclick="toast('Opening your mail app…')"><svg style="width:17px;height:17px;stroke:#000;stroke-width:2;fill:none;stroke-linecap:round;stroke-linejoin:round" viewBox="0 0 24 24"><path d="M4 6h16v12H4z"/><path d="m4 7 8 6 8-6"/></svg>Email Maya</button>
-        <button class="btn btn-g" onclick="toast('Saved to iPhone contacts ✓')">Save to contacts</button>
+        <button class="btn btn-y" data-person-action="email-person" data-action="email-person" hidden><svg style="width:17px;height:17px;stroke:#000;stroke-width:2;fill:none;stroke-linecap:round;stroke-linejoin:round" viewBox="0 0 24 24"><path d="M4 6h16v12H4z"/><path d="m4 7 8 6 8-6"/></svg>Email connection</button>
+        <button class="btn btn-g" data-action="toast" data-message="Use the contact rows to follow up">Save to contacts</button>
       </div>
       <div class="notebox rv" style="margin-top:24px">
         <div class="field" style="margin:0"><label>Private note</label>
           <div class="notechips">
-            <button class="nchip on" data-tag-for="maya" data-tag="Follow up" aria-pressed="true" onclick="togglePersonTag('maya','Follow up',this)">Follow up</button>
-            <button class="nchip on" data-tag-for="maya" data-tag="Wants intro" aria-pressed="true" onclick="togglePersonTag('maya','Wants intro',this)">Wants intro</button>
-            <button class="nchip" data-tag-for="maya" data-tag="Hiring" aria-pressed="false" onclick="togglePersonTag('maya','Hiring',this)">Hiring</button>
-            <button class="nchip" data-tag-for="maya" data-tag="Same industry" aria-pressed="false" onclick="togglePersonTag('maya','Same industry',this)">Same industry</button>
+            <button class="nchip" data-person-tag data-tag="Follow up" data-action="toggle-person-tag" aria-pressed="false">Follow up</button>
+            <button class="nchip" data-person-tag data-tag="Wants intro" data-action="toggle-person-tag" aria-pressed="false">Wants intro</button>
+            <button class="nchip" data-person-tag data-tag="Hiring" data-action="toggle-person-tag" aria-pressed="false">Hiring</button>
+            <button class="nchip" data-person-tag data-tag="Same industry" data-action="toggle-person-tag" aria-pressed="false">Same industry</button>
           </div>
-          <textarea data-note-for="maya" oninput="setPersonNote('maya',this.value)">intro her to Sarah</textarea>
+          <textarea data-person-note data-action="edit-note" placeholder="Anything worth remembering?"></textarea>
         </div>
-        <div class="savenote"><span class="dot"></span>Saved automatically</div>
+        <div class="savenote"><span class="dot"></span><span data-note-status>Saved automatically</span></div>
       </div>
     </div>
   </section>
@@ -1144,15 +1155,17 @@ button.inforow{width:100%;border:0;background:transparent;color:inherit;font:inh
     <div class="scroll">
       <div class="pagehead">
         <div class="rv"><h2>Profile</h2><span class="sub">Your badge and sharing details</span></div>
-        <button class="icon-button profile-entry" aria-label="Close profile" onclick="closeProfile()">×</button>
+        <button class="icon-button profile-entry" aria-label="Close profile" data-action="close-profile">×</button>
       </div>
       <div class="profile-groups">
         <div class="profile-group-title rv">Identity</div>
         <div class="profile-group rv">
-          <div class="profile-row"><span class="optional-icon">GL</span><div style="flex:1"><label for="profile-name">Full name</label><input id="profile-name" value="Gauravi Linjara"></div></div>
-          <div class="profile-row"><span class="optional-icon">✦</span><div style="flex:1"><label for="profile-role">Role</label><input id="profile-role" value="Product Designer"></div></div>
-          <div class="profile-row"><span class="optional-icon">in</span><div style="flex:1"><label for="profile-linkedin">LinkedIn</label><input id="profile-linkedin" value="linkedin.com/in/gauravi" oninput="PROTOTYPE_STATE.linkedin=this.value"></div></div>
-          <div class="profile-row"><span class="optional-icon">?</span><div style="flex:1"><label for="icebreaker">Conversation prompt</label><input id="icebreaker" value="Designing for AI agents" oninput="PROTOTYPE_STATE.conversationPrompt=this.value"></div></div>
+          <div class="profile-row"><span class="optional-icon" data-bind="current-user-initials">•</span><div style="flex:1"><label for="profile-name">Full name</label><input id="profile-name" data-profile-field="displayName" data-value="profile-display-name" autocomplete="name"></div></div>
+          <div class="profile-row"><span class="optional-icon">✦</span><div style="flex:1"><label for="profile-role">Role</label><input id="profile-role" data-profile-field="jobTitle" data-value="profile-job-title" autocomplete="organization-title"></div></div>
+          <div class="profile-row"><span class="optional-icon">⌂</span><div style="flex:1"><label for="profile-company">Company</label><input id="profile-company" data-profile-field="company" data-value="profile-company" autocomplete="organization"></div></div>
+          <div class="profile-row"><span class="optional-icon">◎</span><div style="flex:1"><label for="profile-avatar">Avatar URL</label><input id="profile-avatar" type="url" data-profile-field="avatarUrl" data-value="profile-avatar-url" autocomplete="url"></div></div>
+          <div class="profile-row"><span class="optional-icon">in</span><div style="flex:1"><label for="profile-linkedin">LinkedIn</label><input id="profile-linkedin" type="url" data-value="profile-linkedin-url" value="" readonly aria-readonly="true"></div></div>
+          <div class="profile-row"><span class="optional-icon">?</span><div style="flex:1"><label for="icebreaker">Conversation prompt</label><input id="icebreaker" data-profile-field="conversationPrompt" data-value="profile-conversation-prompt"></div></div>
         </div>
         <div class="profile-group-title rv">What others receive</div>
         <div class="profile-group rv">
@@ -1160,31 +1173,31 @@ button.inforow{width:100%;border:0;background:transparent;color:inherit;font:inh
           <div class="profile-row"><span class="optional-icon">in</span><div class="copy"><b>Your LinkedIn and prompt</b><span>Only details on this page are shared. Private notes and tags stay with you.</span></div></div>
           <div class="profile-row"><span class="optional-icon">⌁</span><div class="copy"><b>The moment you met</b><span>Both of you receive the event, time, and session context.</span></div></div>
         </div>
-        <div class="profile-group-title rv">Prototype review</div>
-        <div class="profile-group rv"><button type="button" class="review-states-button" onclick="openScenarioMenu(this)">Review states <span aria-hidden="true">↗</span></button></div>
-        <div class="signout rv"><button onclick="go('signin')">Sign out</button></div>
+        <div class="profile-group-title rv" data-review-only hidden>Prototype review</div>
+        <div class="profile-group rv" data-review-only hidden><button type="button" class="review-states-button" data-action="open-review-menu">Review states <span aria-hidden="true">↗</span></button></div>
+        <div class="signout rv"><button data-action="sign-out">Sign out</button></div>
       </div>
     </div>
-    <div class="profiledock"><button class="btn btn-y btn-block" onclick="toast('Profile saved ✓')">Save profile</button></div>
+    <div class="profiledock"><button class="btn btn-y btn-block" data-action="save-profile" data-disable-while-loading>Save profile</button></div>
   </section>
 
-  <div id="scenariomenu" role="dialog" aria-modal="true" aria-labelledby="scenario-title" tabindex="-1" hidden class="scenario-overlay" onclick="if(event.target===this)closeScenarioMenu()">
+  <div id="scenariomenu" role="dialog" aria-modal="true" aria-labelledby="scenario-title" tabindex="-1" hidden class="scenario-overlay" data-review-only data-review-dialog>
     <div class="scenario-sheet">
       <div class="scenario-head">
         <div><h2 id="scenario-title">Review states</h2><p>Jump to a hardened flow without changing production data.</p></div>
-        <button type="button" class="scenario-close" aria-label="Close review states" onclick="closeScenarioMenu()">×</button>
+        <button type="button" class="scenario-close" aria-label="Close review states" data-action="close-review-menu">×</button>
       </div>
       <div class="scenario-options">
-        <button type="button" onclick="setScenario('cold-scan')">Cold scan</button>
-        <button type="button" onclick="setScenario('guest-not-found')">Guest not found</button>
-        <button type="button" onclick="setScenario('expired-code')">Expired code</button>
-        <button type="button" onclick="setScenario('camera-denied')">Camera denied</button>
-        <button type="button" onclick="setScenario('invalid-qr')">Invalid QR</button>
-        <button type="button" onclick="setScenario('self-scan')">Self scan</button>
-        <button type="button" onclick="setScenario('duplicate-scan')">Duplicate scan</button>
-        <button type="button" onclick="setScenario('offline-save')">Offline save</button>
-        <button type="button" onclick="setScenario('sponsor')">Sponsor</button>
-        <button type="button" onclick="setScenario('people-empty')">People empty</button>
+        <button type="button" data-action="set-scenario" data-scenario="cold-scan">Cold scan</button>
+        <button type="button" data-action="set-scenario" data-scenario="guest-not-found">Guest not found</button>
+        <button type="button" data-action="set-scenario" data-scenario="expired-code">Expired code</button>
+        <button type="button" data-action="set-scenario" data-scenario="camera-denied">Camera denied</button>
+        <button type="button" data-action="set-scenario" data-scenario="invalid-qr">Invalid QR</button>
+        <button type="button" data-action="set-scenario" data-scenario="self-scan">Self scan</button>
+        <button type="button" data-action="set-scenario" data-scenario="duplicate-scan">Duplicate scan</button>
+        <button type="button" data-action="set-scenario" data-scenario="offline-save">Offline save</button>
+        <button type="button" data-action="set-scenario" data-scenario="sponsor">Sponsor</button>
+        <button type="button" data-action="set-scenario" data-scenario="people-empty">People empty</button>
       </div>
     </div>
   </div>
@@ -1193,493 +1206,6 @@ button.inforow{width:100%;border:0;background:transparent;color:inherit;font:inh
   </div></div>
 </div>
 
-<script>
-/* ---------- navigation ---------- */
-const screens=[...document.querySelectorAll('.screen')];
-/* ---------- tab bar: defined once, injected everywhere ---------- */
-const TABS=[
-  {id:'event', label:'Event', icon:'event'},
-  {id:'home', label:'My QR', icon:'qr'},
-  {id:'scan', label:'Scan', icon:'scan', transient:true},
-  {id:'list', label:'People', icon:'people'},
-];
-const TAB_ICONS={
-  event:'<path d="M4 10.5 12 4l8 6.5V19a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 4 19z"/>',
-  qr:'<rect x="3.5" y="3.5" width="7" height="7" rx="1.6"/><rect x="13.5" y="3.5" width="7" height="7" rx="1.6"/><rect x="3.5" y="13.5" width="7" height="7" rx="1.6"/><path d="M14 14h2v2h-2zM18 18h2v2h-2z"/>',
-  scan:'<path d="M4 8V6a2 2 0 0 1 2-2h2M16 4h2a2 2 0 0 1 2 2v2M20 16v2a2 2 0 0 1-2 2h-2M8 20H6a2 2 0 0 1-2-2v-2"/><path d="M7.5 12h9"/>',
-  people:'<circle cx="9.5" cy="8.5" r="3.3"/><path d="M3.8 19.6a5.7 5.7 0 0 1 11.4 0"/><circle cx="17.6" cy="9.4" r="2.4"/><path d="M16.4 14.4a4.7 4.7 0 0 1 3.8 5.2"/>',
-};
-function renderTabs(){
-  document.querySelectorAll('.tabbar').forEach(bar=>{
-    const active=bar.dataset.tab;
-    const item=t=>{
-      const action=t.transient
-        ? "go(PROTOTYPE_STATE.cameraDecision === 'granted' ? 'scan' : 'camperm')"
-        : `go('${t.id}')`;
-      return `<button class="titem${t.id===active?' on':''}${t.transient?' scan':''}"${t.id===active?' aria-current="page"':''} onclick="${action}">
-        <span class="ib"><svg viewBox="0 0 24 24">${TAB_ICONS[t.icon]}</svg></span>${t.label}</button>`;
-    };
-    bar.innerHTML=TABS.map(item).join('');
-  });
-}
-renderTabs();
-
-/* ---------- agenda (real DDX San Diego schedule) ---------- */
-const NOW = 11*60+35; // demo "current time" = 11:35am
-const SESSIONS = [
- {s:'09:00',e:'09:45',r:'net', t:'Open Doors: Coffee & Networking', k:'Welcome from the host & partners'},
- {s:'09:45',e:'10:00',r:'main',t:'Opening Keynote', k:'Federico Casalegno|EVP of Design, Samsung'},
- {s:'10:00',e:'10:30',r:'main',t:'Session to be announced', k:''},
- {s:'10:30',e:'11:00',r:'main',t:'The State of Humanity-Centric Innovation', k:'Rowan Salama|Lead Product Researcher, Careem (Uber)'},
- {s:'10:30',e:'11:00',r:'foyer',t:'Localizing UX Research', k:'Scott Robinson|CEO, FreshForm'},
- {s:'11:00',e:'11:30',r:'main',t:'Your Customer Is Not Human', k:''},
- {s:'11:30',e:'12:00',r:'net', t:'Table Talks & Light Break', k:'Scott Robinson, Elizabeth Yeongmin, Natashia Tjandra|Coffee, networking & expert discussions'},
- {s:'12:00',e:'13:00',r:'main',t:'Drive, Play, Eat. Lessons learned from designers shaping our culture', k:'Brian LeDuc & Grace Rieger LeDuc|Learning Designed · Oteemo'},
- {s:'12:00',e:'13:00',r:'work',t:'Workshop: Service Design / Service Jam', k:''},
- {s:'13:00',e:'14:00',r:'net', t:'Lunch: Food, Drinks & Networking', k:''},
- {s:'14:00',e:'14:30',r:'main',t:'F*** Productivity: Make Space for Creative Joy', k:'Stephanie Mencarelli|VP of Design, Adobe'},
- {s:'14:00',e:'14:30',r:'main',t:'Startup World Cup — Qualification for $1M Award', k:'Pegasus Tech Ventures|6 ventures on the Future(s) of Digital Innovation'},
- {s:'14:00',e:'15:00',r:'foyer',t:'Fireside Chat', k:'Kevin Wong|VP of Product Design, Webflow'},
- {s:'14:30',e:'15:00',r:'main',t:'Design Didn’t Change — AI Just Exposed What Was Missing', k:''},
- {s:'15:00',e:'15:30',r:'net', t:'Light Break & Fireside', k:'Scott Robinson & Alexander Danilowicz|FreshForm · Magic Patterns'},
- {s:'15:30',e:'16:15',r:'main',t:'Session to be announced', k:'Lindsay Roxon|Sr. Research Strategist, Amazon'},
- {s:'15:30',e:'16:15',r:'work',t:'Workshop: Playful Career Experiments for Thriving in the AI Era', k:''},
- {s:'16:15',e:'16:45',r:'main',t:'When Qual Meets Scale: How AI Is Changing Human-Centered Research', k:'Diana Tobey & Natashia Tjandra|IDEO · EA Games'},
- {s:'16:45',e:'17:15',r:'net', t:'Light Break: Coffee & Networking', k:''},
- {s:'17:15',e:'18:00',r:'main',t:'Panel: Expectations and realities of being an enterprise design leader today', k:'Casalegno, Mencarelli, Wong · mod. Sebastian Gier|Samsung · Adobe · Webflow'},
- {s:'17:15',e:'18:00',r:'work',t:'Workshop: From Optimizing Interfaces to Designing Organizations', k:'Twisha Shah-Brandenburg|Principal, Target'},
- {s:'18:00',e:'20:00',r:'net', t:'Happy Hour: Food, Drinks & Open Networking', k:''},
-];
-const ROOMS = {main:'Main Stage', foyer:'Foyer', work:'Workshop', net:'Lobby'};
-const FILTERS = [['all','All'],['mine','My schedule'],['main','Main Stage'],['foyer','Foyer'],['work','Workshops'],['net','Networking']];
-const starred = new Set(['10:30|The State of Humanity-Centric Innovation']);
-let curFilter='all';
-const mins = t => +t.slice(0,2)*60 + +t.slice(3);
-const fmt = t => {let h=+t.slice(0,2),m=t.slice(3);const ap=h>=12?'pm':'am';h=h%12||12;return [h+':'+m,ap]};
-
-const PEOPLE = [
-  {id:'maya', initials:'MC', name:'Maya Chen', role:'Head of Design', org:'Dscout', context:'Table Talks', time:'11:42'},
-  {id:'jordan', initials:'JR', name:'Jordan Reyes', role:'Staff PM', org:'FreshForm', context:'Your Customer Is Not Human', time:'11:10'},
-  {id:'amara', initials:'AO', name:'Amara Okafor', role:'UX Research Lead', org:'GAIN', context:'Localizing UX Research', time:'10:31'},
-  {id:'dev', initials:'DP', name:'Dev Patel', role:'Founder', org:'Tidepool Labs', context:'Opening Keynote', time:'10:02'},
-  {id:'sofia', initials:'SK', name:'Sofia Kim', role:'Design Systems', org:'Qualcomm', context:'Opening Keynote', time:'09:48'},
-  {id:'luis', initials:'LM', name:'Luis Morales', role:'Sr. Product Designer', org:'Intuit', context:'Coffee & Networking', time:'09:15'},
-  {id:'tessa', initials:'TW', name:'Tessa Wright', role:'MFA Student', org:'UCSD', context:'Coffee & Networking', time:'08:52'},
-];
-
-function renderPeopleRows(rows){
-  const hasPeople=PROTOTYPE_STATE.people.length>0;
-  const box=document.getElementById('peoplerows');
-  const list=document.getElementById('peoplelist');
-  const empty=document.getElementById('peopleempty');
-  const search=document.querySelector('#list .search');
-  const count=document.getElementById('peoplecount');
-  const scanFirst=document.getElementById('scan-first-cta');
-  if(!box||!list||!empty)return;
-  count.textContent=hasPeople?`${PROTOTYPE_STATE.people.length} collected at DDX San Diego`:'Nothing collected yet';
-  search.hidden=!hasPeople;
-  scanFirst.hidden=hasPeople;
-  list.hidden=!rows.length;
-  empty.hidden=!!rows.length;
-  const heading=empty.querySelector('h3');
-  const copy=empty.querySelector('p');
-  if(hasPeople){heading.textContent='No matching people';copy.textContent='Try a name, company, session, note, or tag.'}
-  else{heading.textContent='Your people will land here';copy.textContent="Scan someone's badge and they'll appear with the time — and the session you were both in."}
-  box.innerHTML=rows.map((person)=>{
-    const note=PROTOTYPE_STATE.notes[person.id] || '';
-    const tags=PROTOTYPE_STATE.tags[person.id] || [];
-    const content=`<div class="avatar">${person.initials}</div>
-      <div class="info"><b>${person.name}</b><span>${person.role} · ${person.org}</span><span class="note">during ${person.context}${note?' · “'+note+'”':''}${tags.length?' · '+tags.join(' · '):''}</span></div>
-      <time>${person.time}</time>`;
-    if(person.id==='maya')return `<button type="button" class="person" aria-label="Open ${person.name}" onclick="go('detail')">${content}</button>`;
-    return `<div class="person">
-      ${content}
-    </div>`;
-  }).join('');
-}
-
-function renderPeople(query = ''){
-  const needle = query.trim().toLowerCase();
-  const rows = PEOPLE.filter((person) => PROTOTYPE_STATE.people.includes(person.id))
-    .filter((person) => `${person.name} ${person.role} ${person.org} ${person.context} ${PROTOTYPE_STATE.notes[person.id] || ''} ${(PROTOTYPE_STATE.tags[person.id] || []).join(' ')}`
-      .toLowerCase().includes(needle));
-  renderPeopleRows(rows);
-}
-
-function renderAgendaRows(rows){
-  const box=document.getElementById('agendalist');
-  if(!rows.length){box.innerHTML='<p class="emptyfilter">No sessions match. Try another search or filter.</p>';return}
-  const slots=[];
-  rows.forEach(session=>{const g=slots.find(group=>group.s===session.s);g?g.items.push(session):slots.push({s:session.s,items:[session]})});
-  box.innerHTML=slots.map(g=>{
-    const st=mins(g.s), en=Math.max(...g.items.map(i=>mins(i.e)));
-    const live=NOW>=st&&NOW<en, past=NOW>=en;
-    const [hh,ap]=fmt(g.s);
-    return `<div class="slot${live?' live':past?' past':''}">
-      <div class="rail"><div class="dot"></div><div class="t">${hh}</div><div class="m">${ap}</div></div>
-      <div class="slotcards">${g.items.map(x=>{
-        const [nm,sub]=(x.k||'').split('|');
-        const key=x.s+'|'+x.t, on=starred.has(key);
-        return `<div class="sess${live?' livecard':''}">
-          <div class="top">
-            <span class="room ${x.r}">${ROOMS[x.r]}</span>
-            ${live?'<span class="nowtag">Now</span>':''}
-            <button class="star${on?' on':''}" aria-label="Save session" onclick="event.stopPropagation();toggleStar('${key.replace(/'/g,"\\'")}',this)">
-              <svg viewBox="0 0 24 24"><path d="m12 3 2.9 5.9 6.5.9-4.7 4.6 1.1 6.5L12 17.8 6.2 20.9l1.1-6.5L2.6 9.8l6.5-.9z"/></svg>
-            </button>
-          </div>
-          <b>${x.t}</b>
-          ${nm?`<span class="spk"><i>${nm}</i>${sub?' · '+sub:''}</span>`:''}
-        </div>`}).join('')}</div>
-    </div>`}).join('');
-}
-
-function renderAgenda(query = ''){
-  const fb=document.getElementById('filters');
-  fb.innerHTML=FILTERS.map(([k,l])=>`<button class="chip${k===curFilter?' on':''}" onclick="setFilter('${k}')">${l}</button>`).join('');
-  const needle = query.trim().toLowerCase();
-  const rows = SESSIONS.filter((session) => {
-    const filterMatch = curFilter === 'all' ||
-      (curFilter === 'mine' && starred.has(`${session.s}|${session.t}`)) ||
-      session.r === curFilter;
-    return filterMatch && `${session.t} ${session.k} ${ROOMS[session.r]}`
-      .toLowerCase().includes(needle);
-  });
-  renderAgendaRows(rows);
-}
-function setFilter(k){curFilter=k;renderAgenda(document.getElementById('agenda-search')?.value || '')}
-function toggleStar(key,el){
-  starred.has(key)?starred.delete(key):starred.add(key);
-  el.classList.toggle('on');
-  toast(starred.has(key)?'Added to your schedule ✓':'Removed from your schedule');
-  if(curFilter==='mine')renderAgenda(document.getElementById('agenda-search')?.value || '');
-}
-function setGuestMode(on){
-  const t=document.getElementById('verifytag'); if(!t)return;
-  if(on){t.textContent='Guest profile · not on the ticket list';t.classList.add('warn')}
-  else{t.textContent='✓ Found on the Luma guest list';t.classList.remove('warn')}
-}
-let scanTimer=null;
-const PROTOTYPE_CODE = '481902';
-const PROTOTYPE_STATE={
-  pendingColdScan:false,
-  linkedin:'https://linkedin.com/in/gauravi',
-  conversationPrompt:'Designing for AI agents',
-  cameraDecision:'prompt',
-  qrErrorMode:null,
-  syncState:'synced',
-  onboarded:false,
-  people:['maya','jordan','amara','dev','sofia','luis','tessa'],
-  sponsorPeople:['lead-01','lead-02','lead-03','lead-04','lead-05','lead-06','lead-07','lead-08','lead-09','lead-10','lead-11','lead-12'],
-  notes:{maya:'intro her to Sarah',dev:'coffee Friday',tessa:'portfolio review'},
-  tags:{maya:['Follow up','Wants intro'],dev:['Follow up'],tessa:['Portfolio']},
-};
-const QR_ERROR_CONTENT={
-  invalid:{
-    title:'That isn’t a DDX badge',
-    copy:'This code does not belong to an attendee. Point the scanner at the QR on a DDX badge.',
-    primaryLabel:'Scan again',primaryRoute:'scan',secondaryLabel:'My QR',secondaryRoute:'home',
-  },
-  self:{
-    title:'This is your own badge',
-    copy:'You cannot connect to your own badge. Ask the other attendee to show theirs; only one of you needs to scan.',
-    primaryLabel:'Scan again',primaryRoute:'scan',secondaryLabel:'My QR',secondaryRoute:'home',
-  },
-  duplicate:{
-    title:'Maya is already saved',
-    copy:'This person is already saved in People, so no duplicate was created.',
-    primaryLabel:'Open existing connection',primaryRoute:'detail',secondaryLabel:'Scan again',secondaryRoute:'scan',
-  },
-};
-let sponsorMode=false;
-let profileReturnScreen='event';
-let scenarioReturnFocus=null;
-// screens ordered by depth so transitions know which direction to move
-const DEPTH={signin:0,qrteaser:1,sent:1,notfound:1,autherror:2,onboard:2,connecting:3,networkerror:3,qrerror:4,camdenied:4,home:3,event:3,list:3,settings:3,agenda:4,camperm:4,scan:5,connected:6,sponsor:6,detail:4};
-let curScreen='signin';
-function go(id){
-  const back=(DEPTH[id]??0)<(DEPTH[curScreen]??0);
-  curScreen=id;
-  screens.forEach(s=>s.classList.remove('on','back'));
-  const el=document.getElementById(id);
-  el.classList.add('on');
-  if(back)el.classList.add('back');
-  // restart reveal animations
-  el.querySelectorAll('.rv').forEach(n=>{n.style.animation='none';n.offsetHeight;n.style.animation=''});
-  clearTimeout(scanTimer);
-  if(id==='connected'){
-    burst();
-    sponsorMode=false;
-  }
-  if(id==='connected'||id==='detail')syncPersonEditors('maya');
-  if(id==='qrerror')renderQrError();
-  if(id==='sponsor')renderSponsorCount();
-  if(id==='agenda')renderAgenda(document.getElementById('agenda-search')?.value || '');
-  if(id==='list')renderPeople(document.getElementById('people-search')?.value || '');
-  if(id==='settings'){
-    document.getElementById('profile-linkedin').value=PROTOTYPE_STATE.linkedin;
-    document.getElementById('icebreaker').value=PROTOTYPE_STATE.conversationPrompt;
-  }
-}
-function openProfile(origin){profileReturnScreen=origin;go('settings')}
-function closeProfile(){go(profileReturnScreen)}
-function openScenarioMenu(trigger){
-  const dialog=document.getElementById('scenariomenu');
-  scenarioReturnFocus=trigger;
-  dialog.hidden=false;
-  dialog.focus();
-}
-function closeScenarioMenu(restoreFocus=true){
-  const dialog=document.getElementById('scenariomenu');
-  if(dialog.hidden)return;
-  dialog.hidden=true;
-  if(restoreFocus)scenarioReturnFocus?.focus();
-  scenarioReturnFocus=null;
-}
-function focusScreenDestination(id){
-  const target=document.getElementById(id)?.querySelector('h1,h2,h3');
-  if(!target)return;
-  target.setAttribute('tabindex','-1');
-  target.focus();
-  target.addEventListener('blur',()=>target.removeAttribute('tabindex'),{once:true});
-}
-function renderQrError(){
-  const content=QR_ERROR_CONTENT[PROTOTYPE_STATE.qrErrorMode || 'invalid'];
-  document.getElementById('qrerror-title').textContent=content.title;
-  document.getElementById('qrerror-copy').textContent=content.copy;
-  const primary=document.getElementById('qrerror-primary');
-  const secondary=document.getElementById('qrerror-secondary');
-  primary.textContent=content.primaryLabel;
-  primary.onclick=()=>go(content.primaryRoute);
-  secondary.textContent=content.secondaryLabel;
-  secondary.onclick=()=>go(content.secondaryRoute);
-}
-document.getElementById('scenariomenu').addEventListener('keydown',(event)=>{
-  if(event.key==='Escape')closeScenarioMenu();
-});
-function setScenario(name){
-  const routes={
-    'cold-scan':'qrteaser','guest-not-found':'notfound','expired-code':'autherror',
-    'camera-denied':'camdenied','invalid-qr':'qrerror','self-scan':'qrerror',
-    'duplicate-scan':'qrerror','offline-save':'networkerror','sponsor':'sponsor',
-    'people-empty':'list',
-  };
-  if(name==='people-empty')PROTOTYPE_STATE.people=[];
-  if(name==='offline-save')PROTOTYPE_STATE.syncState='pending';
-  if(name==='self-scan')PROTOTYPE_STATE.qrErrorMode='self';
-  if(name==='duplicate-scan')PROTOTYPE_STATE.qrErrorMode='duplicate';
-  if(name==='invalid-qr')PROTOTYPE_STATE.qrErrorMode='invalid';
-  closeScenarioMenu(false);
-  go(routes[name]);
-  focusScreenDestination(routes[name]);
-}
-function sendCode(){
-  const v=document.getElementById('email').value||'you@studio.com';
-  document.getElementById('sentmail').textContent=v;
-  setGuestMode(false);
-  go('sent');
-  setTimeout(()=>{const f=document.querySelector('#codeboxes input');if(f)f.focus()},380);
-}
-/* ---------- onboarding helpers ---------- */
-function beginColdFlow(){
-  PROTOTYPE_STATE.pendingColdScan=true;
-  go('qrteaser');
-}
-function continueColdFlow(){
-  PROTOTYPE_STATE.pendingColdScan=true;
-  go('signin');
-  setTimeout(()=>document.getElementById('email').focus(),380);
-}
-function resendColdCode(){
-  PROTOTYPE_STATE.pendingColdScan=true;
-  sendCode();
-  toast('A fresh code is on the way ✓');
-}
-function verifyCode(){
-  const value=[...document.querySelectorAll('#codeboxes input')]
-    .map((input)=>input.value).join('');
-  if(value!==PROTOTYPE_CODE)return toast('Enter the six-digit prototype code');
-  setGuestMode(false);
-  if(PROTOTYPE_STATE.pendingColdScan)return completeScan();
-  go('onboard');
-}
-function fillCode(){
-  const b=[...document.querySelectorAll('#codeboxes input')];
-  b.forEach((el,i)=>{setTimeout(()=>{el.value=PROTOTYPE_CODE[i];el.classList.add('filled');
-    if(i===5){setTimeout(verifyCode,420)}},i*70)});
-}
-function finishOnboarding(){
-  PROTOTYPE_STATE.pendingColdScan=false;
-  PROTOTYPE_STATE.linkedin=document.getElementById('linkedin').value.trim();
-  PROTOTYPE_STATE.conversationPrompt=document.getElementById('conversation-prompt').value.trim();
-  PROTOTYPE_STATE.onboarded=true;
-  go('home');
-}
-function grantCamera(){
-  PROTOTYPE_STATE.cameraDecision='granted';
-  go('scan');
-}
-function completeScan(result = 'person'){
-  clearTimeout(scanTimer);
-  if(result === 'invalid'){
-    PROTOTYPE_STATE.qrErrorMode = 'invalid';
-    return go('qrerror');
-  }
-  if(result === 'self'){
-    PROTOTYPE_STATE.qrErrorMode = 'self';
-    return go('qrerror');
-  }
-  if(result === 'duplicate'){
-    PROTOTYPE_STATE.qrErrorMode = 'duplicate';
-    return go('qrerror');
-  }
-  if(result === 'denied') return go('camdenied');
-  if(result === 'sponsor') return go('sponsor');
-  if(sponsorMode&&result==='person'){
-    recordSponsorScan('maya');
-    return go('sponsor');
-  }
-  go('connecting');
-  scanTimer = setTimeout(() => saveConnection('maya'), 900);
-}
-function saveConnection(personId, syncState = 'synced'){
-  if(!PROTOTYPE_STATE.people.includes(personId)) PROTOTYPE_STATE.people.unshift(personId);
-  PROTOTYPE_STATE.syncState = syncState;
-  PROTOTYPE_STATE.pendingColdScan = false;
-  renderPeople();
-  go(syncState === 'pending' ? 'networkerror' : 'connected');
-}
-function setPersonNote(personId, value){
-  PROTOTYPE_STATE.notes[personId] = value;
-  document.querySelectorAll(`[data-note-for="${personId}"]`).forEach((field) => {
-    if(field.value !== value) field.value = value;
-  });
-}
-function togglePersonTag(personId, tag, button){
-  const current = new Set(PROTOTYPE_STATE.tags[personId] || []);
-  current.has(tag) ? current.delete(tag) : current.add(tag);
-  PROTOTYPE_STATE.tags[personId] = [...current];
-  button.setAttribute('aria-pressed', String(current.has(tag)));
-  button.classList.toggle('on', current.has(tag));
-}
-function syncPersonEditors(personId){
-  const note=PROTOTYPE_STATE.notes[personId] || '';
-  document.querySelectorAll(`[data-note-for="${personId}"]`).forEach((field)=>{field.value=note});
-  const tags=new Set(PROTOTYPE_STATE.tags[personId] || []);
-  document.querySelectorAll(`[data-tag-for="${personId}"]`).forEach((button)=>{
-    const selected=tags.has(button.dataset.tag);
-    button.setAttribute('aria-pressed',String(selected));
-    button.classList.toggle('on',selected);
-  });
-}
-function startSponsorScan(){
-  sponsorMode=true;
-  go('scan');
-}
-function recordSponsorScan(personId){
-  if(PROTOTYPE_STATE.sponsorPeople.includes(personId)){
-    return toast('Already captured — count unchanged');
-  }
-  PROTOTYPE_STATE.sponsorPeople.push(personId);
-  renderSponsorCount();
-  toast(`${PROTOTYPE_STATE.sponsorPeople.length} collected`);
-}
-function renderSponsorCount(){
-  const count=PROTOTYPE_STATE.sponsorPeople.length;
-  document.getElementById('sponsor-count-value').textContent=count;
-  document.getElementById('sponsor-count').setAttribute('aria-label',`${count} collected`);
-}
-function toggleSponsorNotes(){
-  const panel=document.getElementById('sponsornotes');
-  const button=document.getElementById('sponsornotesbutton');
-  panel.hidden=!panel.hidden;
-  button.setAttribute('aria-expanded',String(!panel.hidden));
-  button.textContent=panel.hidden?'Add a private note':'Hide private note';
-}
-function setIce(el){
-  document.getElementById('icebreaker').value=el.textContent;
-  document.querySelectorAll('#settings .nchip').forEach(c=>c.classList.remove('on'));
-  el.classList.add('on');
-}
-function togglePeopleEmpty(){
-  PROTOTYPE_STATE.people=PROTOTYPE_STATE.people.length?[]:PEOPLE.map((person)=>person.id);
-  renderPeople();
-}
-function copyText(val,msg){
-  if(navigator.clipboard&&navigator.clipboard.writeText){navigator.clipboard.writeText(val).catch(()=>{})}
-  toast(msg);
-}
-function copyEmail(addr){copyText(addr,'Email copied ✓')}
-function toast(msg){
-  const t=document.getElementById('toast');t.textContent=msg;t.classList.add('show');
-  setTimeout(()=>t.classList.remove('show'),1900);
-}
-/* ---------- confetti burst on connect ---------- */
-function burst(){
-  const b=document.getElementById('burst');b.innerHTML='';
-  for(let i=0;i<18;i++){
-    const s=document.createElement('i');s.className='spark';
-    const a=Math.random()*Math.PI*2,d=60+Math.random()*110;
-    s.style.setProperty('--dx',Math.cos(a)*d+'px');
-    s.style.setProperty('--dy',Math.sin(a)*d-40+'px');
-    s.style.left='50%';s.style.top='90px';
-    s.style.animationDelay=(Math.random()*.15)+'s';
-    if(Math.random()<.35)s.style.background='#fff';
-    b.appendChild(s);
-  }
-}
-/* ---------- deterministic pseudo-QR ---------- */
-(function drawQR(){
-  const svgs=[...document.querySelectorAll('[data-demo-qr]')];const N=29;let seed=20260917;
-  const rnd=()=>{seed=(seed*1103515245+12345)&0x7fffffff;return seed/0x7fffffff};
-  let cells='';
-  const finder=(x,y)=>{
-    cells+=`<rect x="${x}" y="${y}" width="7" height="7" fill="#000"/><rect x="${x+1}" y="${y+1}" width="5" height="5" fill="#fff"/><rect x="${x+2}" y="${y+2}" width="3" height="3" fill="#000"/>`;
-  };
-  const inFinder=(x,y)=>(x<8&&y<8)||(x>N-9&&y<8)||(x<8&&y>N-9);
-  for(let y=0;y<N;y++)for(let x=0;x<N;x++){
-    if(inFinder(x,y))continue;
-    if(rnd()<0.44)cells+=`<rect x="${x}" y="${y}" width="1" height="1" fill="#000"/>`;
-  }
-  finder(0,0);finder(N-7,0);finder(0,N-7);
-  svgs.forEach(svg=>svg.innerHTML=cells);
-})();
-/* OTP box behaviour: auto-advance, backspace, paste-whole-code */
-(function(){
-  const b=[...document.querySelectorAll('#codeboxes input')];
-  b.forEach((el,i)=>{
-    el.addEventListener('input',()=>{
-      el.value=el.value.replace(/\D/g,'').slice(0,1);
-      el.classList.toggle('filled',!!el.value);
-      if(el.value&&i<5)b[i+1].focus();
-      if(b.every(x=>x.value)){setTimeout(verifyCode,300)}
-    });
-    el.addEventListener('keydown',e=>{
-      if(e.key==='Backspace'&&!el.value&&i>0){b[i-1].focus();b[i-1].value='';b[i-1].classList.remove('filled')}
-    });
-    el.addEventListener('paste',e=>{
-      const t=(e.clipboardData||window.clipboardData).getData('text').replace(/\D/g,'').slice(0,6);
-      if(!t)return; e.preventDefault();
-      t.split('').forEach((c,j)=>{if(b[j]){b[j].value=c;b[j].classList.add('filled')}});
-      if(t.length===6)setTimeout(verifyCode,300);
-      else b[Math.min(t.length,5)].focus();
-    });
-  });
-})();
-
-/* Direct-linkable review states make design handoff and QA deterministic. */
-function openHashScreen(){
-  const id=location.hash.slice(1);
-  const target=document.getElementById(id);
-  if(!target||!target.classList.contains('screen'))return;
-  sponsorMode=id==='sponsor';
-  if(id==='scan')PROTOTYPE_STATE.cameraDecision='granted';
-  PROTOTYPE_STATE.pendingColdScan=['qrteaser','connecting','autherror','networkerror'].includes(id);
-  go(id);
-}
-window.addEventListener('hashchange',openHashScreen);
-openHashScreen();
-</script>
 <script type="module" src="/src/app.js"></script>
 </body>
 </html>

@@ -1,1 +1,1272 @@
-export { readPublicConfig } from './config.js';
+import { createAuthService } from './auth.js';
+import { readPublicConfig } from './config.js';
+import { createDataService } from './data.js';
+import { toUiError } from './errors.js';
+import {
+  connectQr,
+  createOfflineScanQueue,
+  createQrScanner,
+  parseDdxQr,
+  renderBadgeQr,
+} from './qr.js';
+import { createAppState, resolveInitialScreen } from './state.js';
+import { createSupabaseClient } from './supabase-client.js';
+import { createViews } from './views.js';
+
+export { readPublicConfig };
+
+const PROFILE_FIELDS = Object.freeze([
+  'displayName',
+  'jobTitle',
+  'company',
+  'avatarUrl',
+  'conversationPrompt',
+]);
+
+const REVIEW_ROUTES = Object.freeze({
+  'cold-scan': 'qrteaser',
+  'guest-not-found': 'notfound',
+  'expired-code': 'autherror',
+  'camera-denied': 'camdenied',
+  'invalid-qr': 'qrerror',
+  'self-scan': 'qrerror',
+  'duplicate-scan': 'qrerror',
+  'offline-save': 'networkerror',
+  sponsor: 'sponsor',
+  'people-empty': 'list',
+});
+
+function canonicalId(value) {
+  return typeof value === 'string' ? value.trim().toLowerCase() : value;
+}
+
+function optionalText(value) {
+  if (typeof value !== 'string') return null;
+  const normalized = value.trim();
+  return normalized || null;
+}
+
+function requiredText(value) {
+  return typeof value === 'string' ? value.trim() : '';
+}
+
+function safeCount(value) {
+  const number = Number(value ?? 0);
+  return Number.isSafeInteger(number) && number >= 0 ? number : 0;
+}
+
+function profileComplete(profile, session) {
+  const displayName = requiredText(profile?.displayName);
+  if (!displayName) return false;
+  const emailPrefix = requiredText(session?.user?.email).split('@')[0]?.toLowerCase() ?? '';
+  const customizedName = displayName.toLowerCase() !== emailPrefix;
+  const hasOptionalDetail = [
+    profile?.jobTitle,
+    profile?.company,
+    profile?.avatarUrl,
+    profile?.conversationPrompt,
+  ].some((value) => optionalText(value) !== null);
+  return customizedName || hasOptionalDetail;
+}
+
+function agendaStatus(session, now) {
+  const start = Date.parse(session.startsAt);
+  const end = Date.parse(session.endsAt);
+  if (now >= end) return 'past';
+  if (now >= start) return 'live';
+  return 'upcoming';
+}
+
+function normalizeProfile(profile) {
+  if (!profile) return null;
+  return {
+    id: canonicalId(profile.id),
+    displayName: requiredText(profile.displayName),
+    jobTitle: optionalText(profile.jobTitle),
+    company: optionalText(profile.company),
+    avatarUrl: optionalText(profile.avatarUrl),
+    conversationPrompt: optionalText(profile.conversationPrompt),
+    linkedinUrl: optionalText(profile.linkedinUrl),
+  };
+}
+
+function normalizeEvent(event) {
+  if (!event) return null;
+  return {
+    id: canonicalId(event.id),
+    slug: requiredText(event.slug),
+    name: requiredText(event.name),
+    startsAt: requiredText(event.startsAt),
+    endsAt: requiredText(event.endsAt),
+    timezone: requiredText(event.timezone),
+    venue: optionalText(event.venue),
+    city: optionalText(event.city),
+    status: requiredText(event.status),
+  };
+}
+
+function normalizeAgendaRow(row) {
+  return {
+    id: canonicalId(row.id),
+    eventId: canonicalId(row.eventId),
+    title: requiredText(row.title),
+    description: optionalText(row.description),
+    startsAt: requiredText(row.startsAt),
+    endsAt: requiredText(row.endsAt),
+    location: optionalText(row.location),
+    track: optionalText(row.track),
+    speakerNames: Array.isArray(row.speakerNames)
+      ? row.speakerNames.map(requiredText).filter(Boolean)
+      : [],
+  };
+}
+
+function normalizePerson(row, eventId) {
+  return {
+    connectionId: canonicalId(row.connectionId),
+    eventId: canonicalId(row.eventId ?? eventId),
+    attendeeId: canonicalId(row.attendeeId),
+    connectedAt: requiredText(row.connectedAt),
+    displayName: requiredText(row.displayName),
+    jobTitle: optionalText(row.jobTitle),
+    company: optionalText(row.company),
+    avatarUrl: optionalText(row.avatarUrl),
+    conversationPrompt: optionalText(row.conversationPrompt),
+    email: optionalText(row.email),
+    phone: optionalText(row.phone),
+    linkedinUrl: optionalText(row.linkedinUrl),
+    noteId: row.noteId ? canonicalId(row.noteId) : null,
+    note: optionalText(row.note) ?? '',
+    tags: Array.isArray(row.tags) ? row.tags.map(requiredText).filter(Boolean) : [],
+    noteUpdatedAt: optionalText(row.noteUpdatedAt),
+  };
+}
+
+function normalizeSponsorContext(context) {
+  if (!context) return null;
+  return {
+    sponsor: {
+      id: canonicalId(context.sponsor?.id),
+      eventId: canonicalId(context.sponsor?.eventId),
+      eventName: requiredText(context.sponsor?.eventName),
+      slug: requiredText(context.sponsor?.slug),
+      name: requiredText(context.sponsor?.name),
+      description: optionalText(context.sponsor?.description),
+      logoUrl: optionalText(context.sponsor?.logoUrl),
+    },
+    member: {
+      id: canonicalId(context.member?.id),
+      role: requiredText(context.member?.role),
+    },
+    count: safeCount(context.count),
+  };
+}
+
+function projectError(error) {
+  return error ? { code: error.code, retryable: error.retryable === true } : null;
+}
+
+function defaultHashWriter(locationObject) {
+  return (hash) => {
+    if (locationObject && locationObject.hash !== hash) locationObject.hash = hash;
+  };
+}
+
+function developmentReviewPayloads() {
+  if (import.meta.env?.DEV !== true) return null;
+  return Object.freeze({
+    maya: 'ddx://connect/v1/Y4n8Kp2vQ7mR5xT9cL3dW6sF1hJ8zB4uN0aE7gC2',
+    invalid: 'ddx://connect/v1/00000000000000000000000000000000',
+  });
+}
+
+export function isReviewMode(config, locationObject) {
+  return config?.isDevelopment === true
+    && new URLSearchParams(locationObject?.search ?? '').get('review') === '1';
+}
+
+export function createAppController(options = {}) {
+  const documentObject = options.document ?? globalThis.document;
+  const locationObject = options.location ?? globalThis.location ?? { hash: '', search: '' };
+  const windowObject = options.window ?? globalThis.window ?? globalThis;
+  const config = options.config ?? { isDevelopment: false };
+  const client = options.client;
+  const auth = options.auth;
+  const data = options.data;
+  if (!documentObject || !auth || !data) {
+    throw new TypeError('createAppController requires document, auth, and data services');
+  }
+
+  const views = options.views ?? createViews(documentObject);
+  const store = options.state ?? createAppState({}, {
+    writeHash: defaultHashWriter(locationObject),
+  });
+  const scannerFactory = options.scannerFactory ?? createQrScanner;
+  const invokeConnect = options.connect ?? connectQr;
+  const drawQr = options.renderQr ?? renderBadgeQr;
+  const offlineQueue = options.offlineQueue
+    ?? createOfflineScanQueue(windowObject?.localStorage);
+  const now = options.now ?? (() => Date.now());
+  const schedule = options.setTimeout ?? globalThis.setTimeout;
+  const cancel = options.clearTimeout ?? globalThis.clearTimeout;
+  const reviewMode = isReviewMode(config, locationObject);
+  const reviewPayloads = options.reviewPayloads
+    ?? (reviewMode ? developmentReviewPayloads() : null);
+
+  const eventViews = new Map();
+  const profileViews = new Map();
+  const agendaViews = new Map();
+  const connectionViews = new Map();
+  const contactViews = new Map();
+  const sponsorViews = new Map();
+  const noteTimers = new Map();
+  const savedAgendaIds = new Set();
+
+  let currentPrincipalId = null;
+  let fullSession = null;
+  let registrationPayload = null;
+  let pendingPayload = null;
+  let currentEmail = '';
+  let cachedError = null;
+  let scanner = null;
+  let sponsorMode = false;
+  let sponsorConsent = false;
+  let agendaFilter = 'all';
+  let agendaQuery = '';
+  let connectionQuery = '';
+  let profileReturnScreen = 'event';
+  let authUnsubscribe = null;
+  let stateUnsubscribe = null;
+  let started = false;
+  let destroyed = false;
+  let generation = 0;
+
+  function currentEventView(state = store.getState()) {
+    return state.event ? eventViews.get(state.event.id) ?? null : null;
+  }
+
+  function currentProfileView(state = store.getState()) {
+    return state.currentUser ? profileViews.get(state.currentUser.id) ?? null : null;
+  }
+
+  function projectedAgenda(state = store.getState()) {
+    return state.agenda.map((index) => ({
+      ...(agendaViews.get(index.id) ?? {}),
+      ...index,
+    }));
+  }
+
+  function projectedConnections(state = store.getState()) {
+    const agenda = projectedAgenda(state);
+    return state.connections.map((index) => {
+      const person = connectionViews.get(index.connectionId) ?? {};
+      const connectedAt = Date.parse(index.connectedAt);
+      const session = agenda.find((row) => {
+        const startsAt = Date.parse(row.startsAt);
+        const endsAt = Date.parse(row.endsAt);
+        return connectedAt >= startsAt && connectedAt < endsAt;
+      });
+      return {
+        ...person,
+        ...index,
+        ...(contactViews.get(index.attendeeId) ?? {}),
+        context: session?.title ?? currentEventView(state)?.name ?? null,
+      };
+    });
+  }
+
+  function selectedPersonView(state = store.getState()) {
+    if (!state.selectedPerson) return null;
+    return projectedConnections(state)
+      .find((person) => person.connectionId === state.selectedPerson.connectionId)
+      ?? connectionViews.get(state.selectedPerson.connectionId)
+      ?? null;
+  }
+
+  function renderPrivateEmpty() {
+    views.renderAuth({ email: '', currentUser: null, profile: null });
+    views.renderEvent({ event: null, currentUser: null, nextSession: null, agendaCount: 0 });
+    views.renderAgenda([], { query: '', filter: 'all' });
+    views.renderConnections([], { query: '', eventName: 'your event' });
+    views.renderPerson(null);
+    void Promise.resolve(views.renderMyQr({ profile: null, payload: null, drawQr }))
+      .catch(() => {});
+    views.renderSponsor({ sponsor: null, person: null, count: 0, enabled: false });
+    views.showError(null);
+  }
+
+  function stopCamera() {
+    if (!scanner) return;
+    const active = scanner;
+    scanner = null;
+    active.destroy();
+  }
+
+  async function syncCamera(screen = store.getState().screen) {
+    if (screen !== 'scan') {
+      stopCamera();
+      return;
+    }
+    if (scanner) return;
+    const video = documentObject.querySelector('[data-camera-view]');
+    if (!video) return;
+    scanner = scannerFactory(
+      video,
+      (payload) => { void handleScanPayload(payload); },
+      (error) => { handleCameraError(error); },
+    );
+    await scanner.start();
+  }
+
+  function renderState(state = store.getState()) {
+    views.showScreen(state.screen);
+    views.setLoading(state.loading);
+    views.showError(cachedError);
+
+    const event = currentEventView(state);
+    const profile = currentProfileView(state);
+    const agenda = projectedAgenda(state);
+    const connections = projectedConnections(state);
+    const selected = selectedPersonView(state);
+    const sponsor = state.sponsorContext
+      ? sponsorViews.get(state.sponsorContext.sponsorId) ?? null
+      : null;
+    const nextSession = agenda.find((row) => row.status === 'live')
+      ?? agenda.find((row) => row.status === 'upcoming')
+      ?? null;
+
+    views.renderAuth({ email: currentEmail, currentUser: profile, profile });
+    views.renderEvent({ event, currentUser: profile, nextSession, agendaCount: agenda.length });
+    views.renderAgenda(agenda, { query: agendaQuery, filter: agendaFilter });
+    views.renderConnections(connections, {
+      query: connectionQuery,
+      eventName: event?.name ?? 'your event',
+    });
+    views.renderPerson(selected);
+    void Promise.resolve(views.renderMyQr({
+      profile,
+      payload: registrationPayload,
+      drawQr,
+    })).catch((error) => showFailure(error));
+    views.renderSponsor({
+      sponsor: sponsor?.sponsor ?? null,
+      person: selected,
+      count: state.sponsorContext?.count ?? 0,
+      enabled: state.sponsorContext !== null,
+    });
+    if (state.screen === 'connected') views.burst?.();
+    void syncCamera(state.screen).catch((error) => handleCameraError(error));
+  }
+
+  function clearNoteTimers() {
+    for (const timer of noteTimers.values()) cancel(timer);
+    noteTimers.clear();
+  }
+
+  function resetStateToSignedOut() {
+    if (store.getState().session !== null) {
+      store.setState({ session: null });
+      return;
+    }
+    store.setState({
+      screen: 'signin',
+      session: null,
+      currentUser: null,
+      event: null,
+      agenda: [],
+      connections: [],
+      selectedPerson: null,
+      cameraDecision: 'prompt',
+      pendingScan: null,
+      syncState: 'idle',
+      sponsorContext: null,
+      loading: false,
+      error: null,
+    });
+  }
+
+  function clearPrivateData({ clearQueue = true } = {}) {
+    generation += 1;
+    stopCamera();
+    clearNoteTimers();
+    eventViews.clear();
+    profileViews.clear();
+    agendaViews.clear();
+    connectionViews.clear();
+    contactViews.clear();
+    sponsorViews.clear();
+    savedAgendaIds.clear();
+    currentPrincipalId = null;
+    fullSession = null;
+    registrationPayload = null;
+    pendingPayload = null;
+    currentEmail = '';
+    cachedError = null;
+    sponsorMode = false;
+    sponsorConsent = false;
+    agendaFilter = 'all';
+    agendaQuery = '';
+    connectionQuery = '';
+    if (clearQueue) offlineQueue.clear?.();
+    resetStateToSignedOut();
+    renderPrivateEmpty();
+  }
+
+  function showFailure(error, { screen = null } = {}) {
+    const uiError = toUiError(error);
+    cachedError = uiError;
+    const patch = {
+      loading: false,
+      syncState: uiError.retryable ? 'error' : store.getState().syncState,
+      error: projectError(uiError),
+    };
+    store.setState(patch);
+    if (screen) store.route(screen);
+    return uiError;
+  }
+
+  function updateViewMaps(eventContext, agendaRows, connectionRows, sponsorContext) {
+    const event = normalizeEvent(eventContext.event);
+    const profile = normalizeProfile(eventContext.attendee);
+    const agenda = agendaRows.map(normalizeAgendaRow);
+    const people = connectionRows.map((row) => normalizePerson(row, event.id));
+    const sponsor = normalizeSponsorContext(sponsorContext);
+
+    eventViews.set(event.id, event);
+    profileViews.set(profile.id, profile);
+    agenda.forEach((row) => agendaViews.set(row.id, row));
+    people.forEach((person) => {
+      connectionViews.set(person.connectionId, person);
+      contactViews.set(person.attendeeId, {
+        email: person.email,
+        phone: person.phone,
+        linkedinUrl: person.linkedinUrl,
+      });
+    });
+    if (sponsor) sponsorViews.set(sponsor.sponsor.id, sponsor);
+
+    registrationPayload = eventContext.registration?.qrToken
+      ? `ddx://connect/v1/${eventContext.registration.qrToken}`
+      : null;
+    return { event, profile, agenda, people, sponsor };
+  }
+
+  function stateProjection(session, viewModels) {
+    const timestamp = now();
+    return {
+      session: {
+        authenticated: true,
+        userId: canonicalId(session.user.id),
+      },
+      currentUser: {
+        id: viewModels.profile.id,
+        profileComplete: profileComplete(viewModels.profile, session),
+      },
+      event: {
+        id: viewModels.event.id,
+        status: viewModels.event.status,
+        startsAt: viewModels.event.startsAt,
+        endsAt: viewModels.event.endsAt,
+      },
+      agenda: viewModels.agenda.map((row) => ({
+        id: row.id,
+        eventId: row.eventId,
+        startsAt: row.startsAt,
+        endsAt: row.endsAt,
+        status: agendaStatus(row, timestamp),
+        saved: savedAgendaIds.has(row.id),
+      })),
+      connections: viewModels.people.map((person) => ({
+        connectionId: person.connectionId,
+        eventId: person.eventId,
+        attendeeId: person.attendeeId,
+        connectedAt: person.connectedAt,
+        status: 'synced',
+        hasNote: Boolean(person.note || person.tags.length),
+      })),
+      sponsorContext: viewModels.sponsor ? {
+        sponsorId: viewModels.sponsor.sponsor.id,
+        eventId: viewModels.sponsor.sponsor.eventId,
+        memberId: viewModels.sponsor.member.id,
+        memberRole: viewModels.sponsor.member.role,
+        count: viewModels.sponsor.count,
+      } : null,
+    };
+  }
+
+  function resumableScanForEvent(eventId) {
+    let queuedEntries = [];
+    try {
+      queuedEntries = offlineQueue.list?.() ?? [];
+    } catch {
+      queuedEntries = [];
+    }
+    const queued = queuedEntries.find((entry) => (
+      canonicalId(entry?.eventId) === eventId && parseDdxQr(entry?.payload)
+    ));
+    const payload = parseDdxQr(pendingPayload) ? pendingPayload : queued?.payload;
+    if (!payload) return null;
+    pendingPayload = payload;
+    const currentTime = now();
+    const queuedAt = Number.isSafeInteger(queued?.queuedAt) && queued.queuedAt >= 0
+      ? queued.queuedAt
+      : Number.isSafeInteger(currentTime) && currentTime >= 0 ? currentTime : Date.now();
+    return {
+      payload,
+      index: { queued: true, eventId, queuedAt },
+    };
+  }
+
+  async function loadPrincipal(session, { principalChanged = false } = {}) {
+    const loadGeneration = ++generation;
+    currentPrincipalId = canonicalId(session.user?.id);
+    fullSession = session;
+    currentEmail = requiredText(session.user?.email);
+
+    if (principalChanged) await Promise.resolve();
+    if (destroyed || loadGeneration !== generation) return;
+    store.setState({
+      session: { authenticated: true, userId: currentPrincipalId },
+      loading: true,
+      syncState: 'loading',
+      error: null,
+    });
+    cachedError = null;
+
+    try {
+      const eventContext = await data.loadEventContext();
+      if (!eventContext) {
+        throw Object.assign(new Error('Event context is unavailable'), {
+          code: 'SESSION_EXPIRED',
+        });
+      }
+      const eventId = canonicalId(eventContext.event.id);
+      const [agendaRows, connectionRows, sponsorContext] = await Promise.all([
+        data.loadAgenda(eventId),
+        data.loadConnections(),
+        data.loadSponsorContext(),
+      ]);
+      if (destroyed || loadGeneration !== generation) return;
+
+      const viewModels = updateViewMaps(
+        eventContext,
+        agendaRows ?? [],
+        connectionRows ?? [],
+        sponsorContext,
+      );
+      const projection = stateProjection(session, viewModels);
+      const resumableScan = resumableScanForEvent(projection.event.id);
+      const pendingScan = resumableScan?.index ?? null;
+      const screen = resolveInitialScreen({
+        hash: locationObject.hash ?? '',
+        session: projection.session,
+        profileComplete: projection.currentUser.profileComplete,
+        pendingScan,
+      });
+      store.setState({
+        ...projection,
+        screen,
+        loading: false,
+        syncState: 'synced',
+        error: null,
+      });
+      if (resumableScan && !destroyed && loadGeneration === generation) {
+        await handleScanPayload(resumableScan.payload);
+      }
+    } catch (error) {
+      if (destroyed || loadGeneration !== generation) return;
+      showFailure(error, {
+        screen: toUiError(error).code === 'SESSION_EXPIRED' ? 'signin' : null,
+      });
+    }
+  }
+
+  async function handleAuthStateChange(_event, session) {
+    const nextPrincipalId = canonicalId(session?.user?.id ?? null);
+    if (!session || !nextPrincipalId) {
+      clearPrivateData();
+      return;
+    }
+    if (currentPrincipalId && currentPrincipalId !== nextPrincipalId) {
+      clearPrivateData();
+      return loadPrincipal(session, { principalChanged: true });
+    }
+    if (currentPrincipalId === nextPrincipalId && store.getState().event) {
+      fullSession = session;
+      currentEmail = requiredText(session.user?.email);
+      renderState();
+      return;
+    }
+    return loadPrincipal(session);
+  }
+
+  async function requestOtp(email) {
+    const normalizedEmail = requiredText(email);
+    if (!normalizedEmail) {
+      views.showToast?.('Enter your registration email');
+      return null;
+    }
+    currentEmail = normalizedEmail;
+    try {
+      const result = await auth.requestOtp(normalizedEmail);
+      views.renderAuth({ email: normalizedEmail, currentUser: null, profile: null });
+      store.route('sent');
+      return result;
+    } catch (error) {
+      showFailure(error);
+      return null;
+    }
+  }
+
+  async function verifyOtp(email, code) {
+    const normalizedEmail = requiredText(email || currentEmail);
+    const token = requiredText(code);
+    if (!/^\d{6}$/.test(token)) {
+      cachedError = {
+        code: 'OTP_INVALID',
+        title: 'Code not recognized',
+        message: 'Enter all six digits and try again.',
+        retryable: true,
+      };
+      store.setState({ error: projectError(cachedError) });
+      return null;
+    }
+    try {
+      const result = await auth.verifyEmailOtp(normalizedEmail, token);
+      if (result?.session) await handleAuthStateChange('SIGNED_IN', result.session);
+      return result;
+    } catch (error) {
+      const uiError = showFailure(error);
+      if (uiError.code === 'OTP_EXPIRED' || uiError.code === 'OTP_INVALID') {
+        store.route('autherror');
+      }
+      return null;
+    }
+  }
+
+  function sanitizeProfilePatch(values) {
+    return Object.fromEntries(PROFILE_FIELDS.map((field) => [
+      field,
+      field === 'avatarUrl' ? optionalText(values?.[field]) : requiredText(values?.[field]),
+    ]));
+  }
+
+  async function saveProfile(values, { onboarding = false } = {}) {
+    const patch = sanitizeProfilePatch(values);
+    const saveGeneration = generation;
+    try {
+      const updated = normalizeProfile(await data.updateProfile(patch));
+      if (destroyed || saveGeneration !== generation) return null;
+      if (updated?.id) profileViews.set(updated.id, updated);
+      const state = store.getState();
+      if (state.session && updated?.id) {
+        store.setState({
+          currentUser: { id: updated.id, profileComplete: true },
+          error: null,
+        });
+      } else {
+        renderState(state);
+      }
+      views.showToast?.('Profile saved ✓');
+      if (onboarding && store.getState().session) await route('home');
+      return updated;
+    } catch (error) {
+      if (destroyed || saveGeneration !== generation) return null;
+      showFailure(error);
+      return null;
+    }
+  }
+
+  function profileValuesFromDocument(root = documentObject) {
+    const values = {};
+    root.querySelectorAll('[data-profile-field]').forEach((element) => {
+      if (PROFILE_FIELDS.includes(element.dataset.profileField)) {
+        values[element.dataset.profileField] = element.value;
+      }
+    });
+    return values;
+  }
+
+  async function reloadConnections(eventId, responsePerson = null, expectedGeneration = generation) {
+    const rows = await data.loadConnections();
+    if (destroyed || expectedGeneration !== generation) return null;
+    const normalized = (rows ?? []).map((row) => normalizePerson(row, eventId));
+    if (responsePerson && !normalized.some((person) => person.connectionId === responsePerson.connectionId)) {
+      normalized.unshift(responsePerson);
+    }
+    connectionViews.clear();
+    contactViews.clear();
+    normalized.forEach((person) => {
+      connectionViews.set(person.connectionId, person);
+      contactViews.set(person.attendeeId, {
+        email: person.email,
+        phone: person.phone,
+        linkedinUrl: person.linkedinUrl,
+      });
+    });
+    store.setState({
+      connections: normalized.map((person) => ({
+        connectionId: person.connectionId,
+        eventId: person.eventId,
+        attendeeId: person.attendeeId,
+        connectedAt: person.connectedAt,
+        status: 'synced',
+        hasNote: Boolean(person.note || person.tags.length),
+      })),
+    });
+    return normalized;
+  }
+
+  function setScanError(status, person = null) {
+    const code = status === 'duplicate' ? 'duplicate' : status === 'self' ? 'self' : 'invalid';
+    cachedError = {
+      code,
+      retryable: false,
+      title: code === 'self' ? 'This is your own badge'
+        : code === 'duplicate' ? 'This person is already saved'
+          : 'That isn’t a DDX badge',
+      message: code === 'self'
+        ? 'You cannot connect to your own badge.'
+        : code === 'duplicate'
+          ? 'This person is already saved in People.'
+          : 'This code does not belong to a DDX attendee.',
+    };
+    const selectedPerson = person ? {
+      connectionId: person.connectionId,
+      eventId: person.eventId,
+      attendeeId: person.attendeeId,
+    } : null;
+    store.setState({ error: projectError(cachedError), selectedPerson });
+    store.route('qrerror');
+  }
+
+  async function recordSponsorPerson(person, expectedGeneration = generation) {
+    const sponsorState = store.getState().sponsorContext;
+    if (!sponsorState) {
+      throw Object.assign(new Error('Sponsor membership is required'), { code: 'FORBIDDEN' });
+    }
+    if (!sponsorConsent) {
+      views.showToast?.('Confirm attendee consent before saving');
+      store.route('sponsor');
+      return;
+    }
+    await data.recordSponsorLead(person.attendeeId, 'granted');
+    if (destroyed || expectedGeneration !== generation) return;
+    const context = normalizeSponsorContext(await data.loadSponsorContext());
+    if (destroyed || expectedGeneration !== generation) return;
+    if (context) {
+      sponsorViews.set(context.sponsor.id, context);
+      store.setState({
+        sponsorContext: {
+          sponsorId: context.sponsor.id,
+          eventId: context.sponsor.eventId,
+          memberId: context.member.id,
+          memberRole: context.member.role,
+          count: context.count,
+        },
+      });
+    }
+    views.showToast?.(`${context?.count ?? sponsorState.count} collected`);
+    store.route('sponsor');
+  }
+
+  async function handleScanPayload(payload, { offline = false } = {}) {
+    if (!parseDdxQr(payload)) {
+      setScanError('invalid');
+      return null;
+    }
+    const state = store.getState();
+    const eventId = state.event?.id;
+    if (!state.session || !eventId) {
+      pendingPayload = payload;
+      const queuedAt = now();
+      const pendingEventId = canonicalId(reviewPayloads?.eventId ?? eventId);
+      if (pendingEventId) {
+        store.setState({ pendingScan: { queued: true, eventId: pendingEventId, queuedAt } });
+      }
+      store.route('qrteaser');
+      return null;
+    }
+
+    if (offline) {
+      const queued = offlineQueue.enqueue(payload, eventId, now());
+      pendingPayload = payload;
+      cachedError = {
+        code: 'NETWORK',
+        title: 'Connection interrupted',
+        message: 'This badge is saved on this device and can be retried.',
+        retryable: true,
+      };
+      store.setState({
+        pendingScan: { queued: true, eventId, queuedAt: queued.queuedAt },
+        syncState: 'pending',
+        error: projectError(cachedError),
+      });
+      store.route('networkerror');
+      return null;
+    }
+
+    store.route('connecting');
+    store.setState({ loading: true, syncState: 'loading', error: null });
+    cachedError = null;
+    const scanGeneration = generation;
+    try {
+      const result = await invokeConnect(client, payload, eventId);
+      if (destroyed || scanGeneration !== generation) return null;
+      offlineQueue.removeTerminal?.(payload, eventId, result);
+      pendingPayload = null;
+      if (result.status === 'invalid' || result.status === 'self') {
+        store.setState({ loading: false, syncState: 'synced', pendingScan: null });
+        setScanError(result.status);
+        return result;
+      }
+
+      const person = normalizePerson(result.person, eventId);
+      connectionViews.set(person.connectionId, person);
+      contactViews.set(person.attendeeId, {
+        email: person.email,
+        phone: person.phone,
+        linkedinUrl: person.linkedinUrl,
+      });
+      const connections = await reloadConnections(eventId, person, scanGeneration);
+      if (!connections) return null;
+      const selectedPerson = {
+        connectionId: person.connectionId,
+        eventId: person.eventId,
+        attendeeId: person.attendeeId,
+      };
+      store.setState({
+        selectedPerson,
+        pendingScan: null,
+        loading: false,
+        syncState: 'synced',
+        error: null,
+      });
+      if (sponsorMode) await recordSponsorPerson(person, scanGeneration);
+      else if (result.status === 'duplicate') setScanError('duplicate', person);
+      else store.route('connected');
+      return result;
+    } catch (error) {
+      if (destroyed || scanGeneration !== generation) return null;
+      const uiError = toUiError(error);
+      if (uiError.code === 'NETWORK') {
+        const queued = offlineQueue.enqueue(payload, eventId, now());
+        pendingPayload = payload;
+        cachedError = uiError;
+        store.setState({
+          pendingScan: { queued: true, eventId, queuedAt: queued.queuedAt },
+          loading: false,
+          syncState: 'pending',
+          error: projectError(uiError),
+        });
+        store.route('networkerror');
+      } else {
+        showFailure(error, { screen: 'qrerror' });
+      }
+      return null;
+    }
+  }
+
+  function handleCameraError(error) {
+    const uiError = toUiError(error);
+    if (uiError.code === 'CAMERA_DENIED') {
+      cachedError = uiError;
+      store.setState({
+        cameraDecision: 'denied',
+        loading: false,
+        error: projectError(uiError),
+      });
+      store.route('camdenied');
+    } else {
+      showFailure(error);
+    }
+  }
+
+  async function retryPendingScan() {
+    const queued = offlineQueue.list?.() ?? [];
+    const candidate = pendingPayload
+      ? { payload: pendingPayload, eventId: store.getState().event?.id }
+      : queued[0];
+    if (!candidate?.payload) return null;
+    return handleScanPayload(candidate.payload);
+  }
+
+  async function simulateReview(kind) {
+    if (!reviewMode) return null;
+    if (kind === 'denied') {
+      handleCameraError(Object.assign(new Error('Camera permission denied'), { name: 'NotAllowedError' }));
+      return null;
+    }
+    const payload = kind === 'own'
+      ? registrationPayload
+      : reviewPayloads?.[kind] ?? reviewPayloads?.maya;
+    if (!payload) {
+      views.showToast?.('Review payload is unavailable');
+      return null;
+    }
+    if (kind === 'sponsor') sponsorMode = true;
+    return handleScanPayload(payload, { offline: kind === 'offline' });
+  }
+
+  function scheduleNoteSave(connectionId) {
+    const person = connectionViews.get(connectionId);
+    if (!person) return;
+    const previous = noteTimers.get(connectionId);
+    if (previous !== undefined) cancel(previous);
+    views.setNoteStatus?.(connectionId, 'pending');
+    const noteGeneration = generation;
+    const timer = schedule(async () => {
+      noteTimers.delete(connectionId);
+      if (destroyed || noteGeneration !== generation) return;
+      try {
+        await data.upsertConnectionNote(connectionId, person.note, person.tags);
+        if (destroyed || noteGeneration !== generation) return;
+        views.setNoteStatus?.(connectionId, 'saved');
+        const state = store.getState();
+        store.setState({
+          connections: state.connections.map((index) => index.connectionId === connectionId
+            ? { ...index, hasNote: Boolean(person.note || person.tags.length) }
+            : index),
+        });
+      } catch (error) {
+        if (destroyed || noteGeneration !== generation) return;
+        showFailure(error);
+        views.setNoteStatus?.(connectionId, 'error');
+      }
+    }, 400);
+    noteTimers.set(connectionId, timer);
+  }
+
+  function updateNote(connectionId, note) {
+    const person = connectionViews.get(connectionId);
+    if (!person) return;
+    person.note = requiredText(note);
+    scheduleNoteSave(connectionId);
+  }
+
+  function toggleTag(connectionId, tag) {
+    const person = connectionViews.get(connectionId);
+    const normalizedTag = requiredText(tag);
+    if (!person || !normalizedTag) return;
+    const tags = new Set(person.tags);
+    if (tags.has(normalizedTag)) tags.delete(normalizedTag);
+    else tags.add(normalizedTag);
+    person.tags = [...tags];
+    views.renderPerson(person);
+    scheduleNoteSave(connectionId);
+  }
+
+  async function route(screen) {
+    const destination = store.route(screen);
+    await syncCamera(destination);
+    return destination;
+  }
+
+  function openPerson(connectionId) {
+    const person = connectionViews.get(connectionId);
+    if (!person) return;
+    store.setState({
+      selectedPerson: {
+        connectionId: person.connectionId,
+        eventId: person.eventId,
+        attendeeId: person.attendeeId,
+      },
+    });
+    void route('detail');
+  }
+
+  function copyContact(connectionId, field, confirmation) {
+    const person = connectionViews.get(connectionId);
+    const value = person?.[field];
+    if (!value) return;
+    const write = windowObject.navigator?.clipboard?.writeText
+      ?? globalThis.navigator?.clipboard?.writeText;
+    try {
+      void Promise.resolve(write?.call(windowObject.navigator?.clipboard, value)).catch(() => {});
+    } catch {}
+    views.showToast?.(confirmation);
+  }
+
+  async function signOut() {
+    clearPrivateData();
+    try {
+      await auth.signOut();
+    } catch (error) {
+      showFailure(error);
+    }
+  }
+
+  function otpInputs() {
+    return [...documentObject.querySelectorAll('[data-otp-digit]')];
+  }
+
+  function otpValue() {
+    return otpInputs().map((input) => input.value).join('');
+  }
+
+  function handleOtpInput(input) {
+    const inputs = otpInputs();
+    const index = inputs.indexOf(input);
+    input.value = input.value.replace(/\D/g, '').slice(0, 1);
+    input.classList.toggle('filled', Boolean(input.value));
+    if (input.value && index >= 0 && index < inputs.length - 1) inputs[index + 1].focus();
+    if (inputs.length === 6 && inputs.every((candidate) => candidate.value)) {
+      void verifyOtp(currentEmail, otpValue());
+    }
+  }
+
+  function onInput(event) {
+    const target = event.target;
+    if (target?.matches?.('[data-otp-digit]')) {
+      handleOtpInput(target);
+      return;
+    }
+    const action = target?.dataset?.action;
+    if (action === 'search-agenda') {
+      agendaQuery = target.value;
+      renderState();
+    } else if (action === 'search-connections') {
+      connectionQuery = target.value;
+      renderState();
+    } else if (action === 'edit-note') {
+      updateNote(target.dataset.connectionId, target.value);
+    } else if (action === 'sponsor-consent') {
+      sponsorConsent = target.checked === true;
+    }
+  }
+
+  function onKeyDown(event) {
+    if (event.key === 'Escape' && !documentObject.getElementById?.('scenariomenu')?.hidden) {
+      views.closeDialog?.();
+      return;
+    }
+    const input = event.target;
+    if (!input?.matches?.('[data-otp-digit]') || event.key !== 'Backspace' || input.value) return;
+    const inputs = otpInputs();
+    const index = inputs.indexOf(input);
+    if (index > 0) {
+      inputs[index - 1].value = '';
+      inputs[index - 1].classList.remove('filled');
+      inputs[index - 1].focus();
+    }
+  }
+
+  function onPaste(event) {
+    if (!event.target?.matches?.('[data-otp-digit]')) return;
+    const pasted = (event.clipboardData ?? windowObject.clipboardData)
+      ?.getData('text')?.replace(/\D/g, '').slice(0, 6) ?? '';
+    if (!pasted) return;
+    event.preventDefault();
+    const inputs = otpInputs();
+    pasted.split('').forEach((digit, index) => {
+      if (!inputs[index]) return;
+      inputs[index].value = digit;
+      inputs[index].classList.add('filled');
+    });
+    if (pasted.length === 6) void verifyOtp(currentEmail, pasted);
+    else inputs[Math.min(pasted.length, inputs.length - 1)]?.focus();
+  }
+
+  function setScenario(name) {
+    if (!reviewMode || !Object.hasOwn(REVIEW_ROUTES, name)) return;
+    views.closeDialog?.({ restoreFocus: false });
+    if (name === 'invalid-qr') cachedError = { code: 'invalid', retryable: false };
+    if (name === 'self-scan') cachedError = { code: 'self', retryable: false };
+    if (name === 'duplicate-scan') cachedError = { code: 'duplicate', retryable: false };
+    if (name === 'sponsor' && !store.getState().sponsorContext) {
+      views.showToast?.('Sponsor membership is required');
+      return;
+    }
+    if (name === 'sponsor') sponsorMode = true;
+    if (cachedError) store.setState({ error: projectError(cachedError) });
+    void route(REVIEW_ROUTES[name]).then(() => views.focusScreenDestination?.(REVIEW_ROUTES[name]));
+  }
+
+  async function onClick(event) {
+    const target = event.target?.closest?.('[data-action]');
+    if (!target) return;
+    const action = target.dataset.action;
+    if (action === 'route') await route(target.dataset.route);
+    else if (action === 'request-otp') {
+      await requestOtp(documentObject.querySelector('[data-value="auth-email"]')?.value ?? currentEmail);
+    } else if (action === 'verify-otp') await verifyOtp(currentEmail, otpValue());
+    else if (action === 'start-camera') {
+      store.setState({ cameraDecision: 'granted' });
+      await route('scan');
+    } else if (action === 'scanner-back') await route(sponsorMode ? 'sponsor' : 'home');
+    else if (action === 'open-profile') {
+      profileReturnScreen = target.dataset.origin || store.getState().screen;
+      await route('settings');
+    } else if (action === 'close-profile') await route(profileReturnScreen);
+    else if (action === 'save-profile') {
+      await saveProfile(profileValuesFromDocument(target.closest('.screen') ?? documentObject));
+    }
+    else if (action === 'finish-onboarding') {
+      await saveProfile(
+        profileValuesFromDocument(target.closest('.screen') ?? documentObject),
+        { onboarding: true },
+      );
+    } else if (action === 'sign-out') await signOut();
+    else if (action === 'open-person') openPerson(target.dataset.connectionId);
+    else if (action === 'toggle-person-tag') toggleTag(target.dataset.connectionId, target.dataset.tag);
+    else if (action === 'copy-email') copyContact(target.dataset.connectionId, 'email', 'Email copied ✓');
+    else if (action === 'copy-phone') copyContact(target.dataset.connectionId, 'phone', 'Phone copied ✓');
+    else if (action === 'email-person') {
+      const email = connectionViews.get(target.dataset.connectionId)?.email;
+      if (email && windowObject.location) windowObject.location.href = `mailto:${encodeURIComponent(email)}`;
+    } else if (action === 'toggle-agenda') {
+      const sessionId = canonicalId(target.dataset.sessionId);
+      if (savedAgendaIds.has(sessionId)) savedAgendaIds.delete(sessionId);
+      else savedAgendaIds.add(sessionId);
+      const state = store.getState();
+      store.setState({ agenda: state.agenda.map((row) => row.id === sessionId
+        ? { ...row, saved: savedAgendaIds.has(sessionId) }
+        : row) });
+      views.showToast?.(savedAgendaIds.has(sessionId)
+        ? 'Added to your schedule ✓'
+        : 'Removed from your schedule');
+    } else if (action === 'filter-agenda') {
+      agendaFilter = target.dataset.filter;
+      renderState();
+    } else if (action === 'retry-scan') await retryPendingScan();
+    else if (action === 'start-sponsor-scan') {
+      if (!store.getState().sponsorContext) views.showToast?.('Sponsor membership is required');
+      else {
+        sponsorMode = true;
+        await route('scan');
+      }
+    } else if (action === 'exit-sponsor') {
+      sponsorMode = false;
+      await route('home');
+    } else if (action === 'toggle-sponsor-notes') {
+      const panel = documentObject.querySelector('[data-bind="sponsor-notes"]');
+      if (panel) panel.hidden = !panel.hidden;
+      target.setAttribute('aria-expanded', String(panel && !panel.hidden));
+      target.textContent = panel && !panel.hidden ? 'Hide private note' : 'Add a private note';
+    } else if (action.startsWith('simulate-')) await simulateReview(action.slice('simulate-'.length));
+    else if (action === 'open-review-menu' && reviewMode) views.openDialog?.(target);
+    else if (action === 'close-review-menu') views.closeDialog?.();
+    else if (action === 'set-scenario') setScenario(target.dataset.scenario);
+    else if (action === 'toast') views.showToast?.(target.dataset.message);
+  }
+
+  async function start() {
+    if (started) return api;
+    started = true;
+    destroyed = false;
+    views.renderTabs?.();
+    views.setReviewMode?.(reviewMode);
+    documentObject.addEventListener('click', onClick);
+    documentObject.addEventListener('input', onInput);
+    documentObject.addEventListener('keydown', onKeyDown);
+    documentObject.addEventListener('paste', onPaste);
+    stateUnsubscribe = store.subscribe((next) => renderState(next));
+    renderState();
+
+    try {
+      const restored = await auth.getSession();
+      if (destroyed) return api;
+      if (restored) await handleAuthStateChange('INITIAL_SESSION', restored);
+      else {
+        const screen = resolveInitialScreen({
+          hash: locationObject.hash ?? '',
+          session: null,
+          profileComplete: false,
+          pendingScan: store.getState().pendingScan,
+        });
+        store.route(screen);
+      }
+      if (!destroyed) {
+        authUnsubscribe = auth.onAuthStateChange((event, session) => {
+          void handleAuthStateChange(event, session);
+        });
+        windowObject.addEventListener?.('beforeunload', destroy, { once: true });
+      }
+    } catch (error) {
+      showFailure(error);
+    }
+    return api;
+  }
+
+  function destroy() {
+    if (destroyed) return;
+    destroyed = true;
+    generation += 1;
+    stopCamera();
+    clearNoteTimers();
+    authUnsubscribe?.();
+    authUnsubscribe = null;
+    stateUnsubscribe?.();
+    stateUnsubscribe = null;
+    documentObject.removeEventListener('click', onClick);
+    documentObject.removeEventListener('input', onInput);
+    documentObject.removeEventListener('keydown', onKeyDown);
+    documentObject.removeEventListener('paste', onPaste);
+    windowObject.removeEventListener?.('beforeunload', destroy);
+    eventViews.clear();
+    profileViews.clear();
+    agendaViews.clear();
+    connectionViews.clear();
+    contactViews.clear();
+    sponsorViews.clear();
+    registrationPayload = null;
+    pendingPayload = null;
+    fullSession = null;
+  }
+
+  const api = Object.freeze({
+    start,
+    destroy,
+    route,
+    requestOtp,
+    verifyOtp,
+    saveProfile,
+    handleScanPayload,
+    handleAuthStateChange,
+    simulateReview,
+    signOut,
+    getState: () => store.getState(),
+  });
+  return api;
+}
+
+export async function bootstrapApp(options = {}) {
+  const documentObject = options.document ?? globalThis.document;
+  const locationObject = options.location ?? globalThis.location;
+  const windowObject = options.window ?? globalThis.window;
+  const views = options.views ?? createViews(documentObject);
+  let config;
+  try {
+    config = options.config ?? readPublicConfig(options.env ?? import.meta.env ?? {});
+  } catch (error) {
+    views.setLoading(false);
+    views.showError(toUiError(error));
+    return null;
+  }
+
+  const client = options.client ?? createSupabaseClient(config);
+  const auth = options.auth ?? createAuthService(client);
+  const data = options.data ?? createDataService(client);
+  const controller = createAppController({
+    ...options,
+    document: documentObject,
+    location: locationObject,
+    window: windowObject,
+    views,
+    config,
+    client,
+    auth,
+    data,
+  });
+  await controller.start();
+  return controller;
+}
+
+if (typeof document !== 'undefined') {
+  const start = () => { void bootstrapApp(); };
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', start, { once: true });
+  } else {
+    start();
+  }
+}
