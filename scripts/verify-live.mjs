@@ -10,6 +10,7 @@ import { connectQr } from '../src/qr.js';
 import { createSupabaseClient } from '../src/supabase-client.js';
 
 const MAYA_SYNTHETIC_QR = 'ddx://connect/v1/Y4n8Kp2vQ7mR5xT9cL3dW6sF1hJ8zB4uN0aE7gC2';
+const MAYA_ATTENDEE_ID = 'a7700000-0000-4000-8000-000000000001';
 const NOTE_TAG = 'ddx-live-verifier';
 const REQUEST_TIMEOUT_MS = 10_000;
 const REQUIRED_ENV = [
@@ -18,6 +19,168 @@ const REQUIRED_ENV = [
   'VITE_SUPABASE_URL',
   'VITE_SUPABASE_PUBLISHABLE_KEY',
 ];
+const AUTH_USER_REQUIRED_KEYS = [
+  'app_metadata', 'aud', 'created_at', 'email', 'id', 'user_metadata',
+];
+const AUTH_USER_ALLOWED_KEYS = [
+  ...AUTH_USER_REQUIRED_KEYS,
+  'action_link', 'banned_until', 'confirmation_sent_at', 'confirmed_at',
+  'deleted_at', 'email_change_sent_at', 'email_confirmed_at', 'factors',
+  'identities', 'invited_at', 'is_anonymous', 'is_sso_user', 'last_sign_in_at',
+  'new_email', 'new_phone', 'phone', 'phone_confirmed_at', 'recovery_sent_at',
+  'role', 'updated_at',
+];
+const AUTH_USER_OPTIONAL_STRING_KEYS = [
+  'action_link', 'banned_until', 'confirmation_sent_at', 'confirmed_at',
+  'deleted_at', 'email_change_sent_at', 'email_confirmed_at', 'invited_at',
+  'last_sign_in_at', 'new_email', 'new_phone', 'phone', 'phone_confirmed_at',
+  'recovery_sent_at', 'role', 'updated_at',
+];
+const EVENT_KEYS = [
+  'city', 'endsAt', 'id', 'name', 'slug', 'startsAt', 'status', 'timezone', 'venue',
+];
+const ATTENDEE_KEYS = [
+  'avatarUrl', 'company', 'conversationPrompt', 'displayName', 'id', 'jobTitle',
+  'linkedinUrl',
+];
+const REGISTRATION_KEYS = [
+  'attendeeType', 'badgeNumber', 'checkedInAt', 'id', 'qrToken',
+];
+const CONNECTION_KEYS = [
+  'attendeeId', 'avatarUrl', 'company', 'connectedAt', 'connectionId',
+  'conversationPrompt', 'displayName', 'email', 'eventId', 'jobTitle',
+  'linkedinUrl', 'note', 'noteId', 'noteUpdatedAt', 'phone', 'tags',
+];
+const CONNECTION_NULLABLE_STRING_KEYS = [
+  'avatarUrl', 'company', 'conversationPrompt', 'email', 'jobTitle',
+  'linkedinUrl', 'noteUpdatedAt', 'phone',
+];
+
+function isRecord(value) {
+  return value !== null && typeof value === 'object' && !Array.isArray(value);
+}
+
+function hasExactKeys(value, keys) {
+  if (!isRecord(value)) return false;
+  const actual = Reflect.ownKeys(value);
+  return actual.length === keys.length
+    && actual.every((key) => typeof key === 'string' && keys.includes(key));
+}
+
+function hasAllowedKeys(value, required, allowed) {
+  if (!isRecord(value)) return false;
+  const actual = Reflect.ownKeys(value);
+  return actual.every((key) => typeof key === 'string' && allowed.includes(key))
+    && required.every((key) => actual.includes(key));
+}
+
+function isUuid(value) {
+  return typeof value === 'string'
+    && /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value);
+}
+
+function isText(value) {
+  return typeof value === 'string' && value.length > 0;
+}
+
+function isNullableText(value) {
+  return value === null || typeof value === 'string';
+}
+
+function isTimestamp(value) {
+  return isText(value) && Number.isFinite(Date.parse(value));
+}
+
+function isAuthUser(value) {
+  if (!hasAllowedKeys(value, AUTH_USER_REQUIRED_KEYS, AUTH_USER_ALLOWED_KEYS)
+    || !isUuid(value.id)
+    || !isRecord(value.app_metadata)
+    || !isRecord(value.user_metadata)
+    || !isText(value.aud)
+    || !isText(value.email)
+    || !isTimestamp(value.created_at)
+    || AUTH_USER_OPTIONAL_STRING_KEYS.some((key) => (
+      Object.hasOwn(value, key) && typeof value[key] !== 'string'
+    ))
+    || ['is_anonymous', 'is_sso_user'].some((key) => (
+      Object.hasOwn(value, key) && typeof value[key] !== 'boolean'
+    ))
+    || ['factors', 'identities'].some((key) => (
+      Object.hasOwn(value, key) && !Array.isArray(value[key])
+    ))) {
+    return false;
+  }
+  return true;
+}
+
+function isAuthSession(value, expectedUser) {
+  const required = [
+    'access_token', 'expires_in', 'refresh_token', 'token_type', 'user',
+  ];
+  const allowed = [
+    ...required, 'expires_at', 'provider_refresh_token', 'provider_token',
+  ];
+  return hasAllowedKeys(value, required, allowed)
+    && isText(value.access_token)
+    && isText(value.refresh_token)
+    && Number.isFinite(value.expires_in)
+    && value.expires_in > 0
+    && (!Object.hasOwn(value, 'expires_at') || Number.isFinite(value.expires_at))
+    && value.token_type === 'bearer'
+    && ['provider_refresh_token', 'provider_token'].every((key) => (
+      !Object.hasOwn(value, key) || isNullableText(value[key])
+    ))
+    && isAuthUser(value.user)
+    && value.user.id === expectedUser.id;
+}
+
+function assertAuthenticatedResult(value) {
+  if (!hasExactKeys(value, ['session', 'user'])
+    || !isAuthUser(value.user)
+    || !isAuthSession(value.session, value.user)) {
+    throw new Error('Authenticated session is unavailable');
+  }
+}
+
+function assertEventContext(value) {
+  if (!hasExactKeys(value, ['attendee', 'event', 'registration'])
+    || !hasExactKeys(value.event, EVENT_KEYS)
+    || !isUuid(value.event.id)
+    || !['slug', 'name', 'timezone', 'venue', 'city'].every((key) => isText(value.event[key]))
+    || !isTimestamp(value.event.startsAt)
+    || !isTimestamp(value.event.endsAt)
+    || !['active', 'cancelled', 'completed', 'draft'].includes(value.event.status)
+    || !hasExactKeys(value.attendee, ATTENDEE_KEYS)
+    || !isUuid(value.attendee.id)
+    || !isText(value.attendee.displayName)
+    || ['avatarUrl', 'company', 'conversationPrompt', 'jobTitle', 'linkedinUrl']
+      .some((key) => !isNullableText(value.attendee[key]))
+    || !hasExactKeys(value.registration, REGISTRATION_KEYS)
+    || !isUuid(value.registration.id)
+    || !isText(value.registration.badgeNumber)
+    || !isText(value.registration.qrToken)
+    || !['attendee', 'speaker', 'sponsor', 'staff'].includes(value.registration.attendeeType)
+    || (value.registration.checkedInAt !== null
+      && !isTimestamp(value.registration.checkedInAt))) {
+    throw new Error('Event context is unavailable');
+  }
+}
+
+function assertConnection(value) {
+  if (!hasExactKeys(value, CONNECTION_KEYS)
+    || !isUuid(value.connectionId)
+    || !isUuid(value.eventId)
+    || !isUuid(value.attendeeId)
+    || !isTimestamp(value.connectedAt)
+    || !isText(value.displayName)
+    || CONNECTION_NULLABLE_STRING_KEYS.some((key) => !isNullableText(value[key]))
+    || (value.noteId !== null && !isUuid(value.noteId))
+    || typeof value.note !== 'string'
+    || !Array.isArray(value.tags)
+    || value.tags.some((tag) => typeof tag !== 'string')) {
+    throw new Error('Invalid durable connection');
+  }
+}
 
 function requiredEnvironment(env) {
   const values = {};
@@ -62,10 +225,15 @@ function createBoundedClient(url, key, options) {
 }
 
 function matchingConnection(rows, identity) {
-  const matches = (rows ?? []).filter((row) => row.connectionId === identity.connectionId
-    && row.eventId === identity.eventId
-    && row.attendeeId === identity.attendeeId);
-  if (matches.length !== 1) throw new Error('Expected one durable connection');
+  if (!Array.isArray(rows)) throw new Error('Expected durable connections');
+  rows.forEach(assertConnection);
+  const matches = rows.filter((row) => row.eventId === identity.eventId
+    && row.attendeeId === MAYA_ATTENDEE_ID);
+  if (matches.length !== 1
+    || matches[0].connectionId !== identity.connectionId
+    || identity.attendeeId !== MAYA_ATTENDEE_ID) {
+    throw new Error('Expected one durable connection');
+  }
   return matches[0];
 }
 
@@ -85,7 +253,8 @@ async function deleteTemporaryNote(client, data, identity, temporaryNote) {
     .select('connection_id')
     .maybeSingle();
   if (error) throw error;
-  if (deleted && deleted.connection_id !== identity.connectionId) {
+  if (!hasExactKeys(deleted, ['connection_id'])
+    || deleted.connection_id !== identity.connectionId) {
     throw new Error('Unexpected temporary note deletion');
   }
 
@@ -130,20 +299,19 @@ export async function runLiveVerification({
 
     await step('auth', async () => {
       const result = await auth.verifyEmailOtp(values.DDX_TEST_EMAIL, values.DDX_TEST_OTP);
-      if (!result?.session) throw new Error('Authenticated session is unavailable');
+      assertAuthenticatedResult(result);
     });
 
     const context = await step('context', async () => {
       const result = await data.loadEventContext();
-      if (!result?.event?.id || !result?.attendee?.id) {
-        throw new Error('Event context is unavailable');
-      }
+      assertEventContext(result);
       return result;
     });
 
     const first = await step('qr:first', async () => {
       const result = await connectQr(client, MAYA_SYNTHETIC_QR, context.event.id);
-      if (!['connected', 'duplicate'].includes(result?.status) || !result.person) {
+      if (!['connected', 'duplicate'].includes(result?.status) || !result.person
+        || result.person.attendeeId !== MAYA_ATTENDEE_ID) {
         throw new Error('Synthetic QR connection failed');
       }
       return result;
@@ -153,7 +321,8 @@ export async function runLiveVerification({
       const result = await connectQr(client, MAYA_SYNTHETIC_QR, context.event.id);
       if (result?.status !== 'duplicate' || !result.person
         || result.person.connectionId !== first.person.connectionId
-        || result.person.attendeeId !== first.person.attendeeId) {
+        || first.person.attendeeId !== MAYA_ATTENDEE_ID
+        || result.person.attendeeId !== MAYA_ATTENDEE_ID) {
         throw new Error('Synthetic QR duplicate proof failed');
       }
       return result;
