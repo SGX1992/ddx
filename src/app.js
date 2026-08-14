@@ -688,11 +688,16 @@ export function createAppController(options = {}) {
       const result = await auth.requestOtp(normalizedEmail);
       if (destroyed || attemptId !== otpRequestAttemptId) return null;
       currentEmail = normalizedEmail;
+      cachedError = null;
       views.renderAuth({
         email: normalizedEmail,
         currentUser: null,
         profile: null,
         clearSensitive: true,
+      });
+      store.setState({
+        syncState: store.getState().session ? 'synced' : 'idle',
+        error: null,
       });
       store.route('sent');
       return result;

@@ -1755,7 +1755,7 @@ for (const outcome of ['saved', 'error']) {
   });
 }
 
-async function createOtpAttemptHarness(onRequest) {
+async function createOtpAttemptHarness(onRequest, { initialSession = null } = {}) {
   const document = new FakeDocument();
   const signin = new FakeElement('section', document);
   const sent = new FakeElement('section', document);
@@ -1789,7 +1789,7 @@ async function createOtpAttemptHarness(onRequest) {
     window: { addEventListener() {}, removeEventListener() {} },
     config: { isDevelopment: false }, client: {},
     auth: {
-      async getSession() { return null; }, onAuthStateChange() { return () => {}; },
+      async getSession() { return initialSession; }, onAuthStateChange() { return () => {}; },
       async requestOtp(value) {
         requests.push(value);
         return onRequest(value);
@@ -1808,6 +1808,7 @@ async function createOtpAttemptHarness(onRequest) {
     email,
     errorMessage,
     errorPanel,
+    errorTitle,
     otp,
     requests,
     sentEmail,
@@ -1941,3 +1942,199 @@ test('principal clear invalidates a pending OTP request without repopulating pri
   assert.equal(serializedState.includes(email), false);
   assert.equal(serializedState.includes(token), false);
 });
+
+test('a successful latest OTP retry clears its active failure before routing to sent', async () => {
+  const rejectedEmail = 'rejected@example.com';
+  const issuedEmail = 'issued@example.com';
+  const token = '864209';
+  const privateFailure = `Failed to fetch ${rejectedEmail} with ${token}`;
+  const harness = await createOtpAttemptHarness(async (email) => {
+    if (email === rejectedEmail) {
+      throw Object.assign(new Error(privateFailure), { code: 'network_error' });
+    }
+    return { issued: email };
+  });
+
+  assert.equal(await harness.controller.requestOtp(rejectedEmail), null);
+  assert.deepEqual(harness.controller.getState().error, { code: 'NETWORK', retryable: true });
+  assert.equal(harness.controller.getState().syncState, 'error');
+  assert.equal(harness.errorPanel.hidden, false);
+  assert.ok(harness.errorTitle.textContent);
+  assert.ok(harness.errorMessage.textContent);
+
+  enterOtp(harness.otp, token);
+  harness.email.value = issuedEmail;
+  await clickOtpAction(harness.document, 'request-otp');
+
+  assert.deepEqual(harness.requests, [rejectedEmail, issuedEmail]);
+  assert.equal(harness.controller.getState().screen, 'sent');
+  assert.equal(harness.controller.getState().error, null);
+  assert.equal(harness.controller.getState().syncState, 'idle');
+  assert.equal(harness.email.value, issuedEmail);
+  assert.equal(harness.sentEmail.textContent, issuedEmail);
+  assert.deepEqual(harness.otp.map((input) => input.value), ['', '', '', '', '', '']);
+  assert.ok(harness.otp.every((input) => !input.classList.contains('filled')));
+  assert.equal(harness.errorPanel.hidden, true);
+  assert.equal(harness.errorTitle.textContent, '');
+  assert.equal(harness.errorMessage.textContent, '');
+
+  await harness.controller.route('signin');
+  await harness.controller.route('sent');
+  assert.equal(harness.errorPanel.hidden, true);
+  assert.equal(harness.errorTitle.textContent, '');
+  assert.equal(harness.errorMessage.textContent, '');
+  const serializedState = JSON.stringify(harness.controller.getState());
+  for (const privateValue of [rejectedEmail, issuedEmail, token, privateFailure]) {
+    assert.equal(serializedState.includes(privateValue), false);
+  }
+});
+
+test('rapid A, B, and C OTP requests commit only C despite out-of-order settlements', async () => {
+  const requestA = deferred();
+  const requestB = deferred();
+  const requestC = deferred();
+  const emailA = 'rapid-a@example.com';
+  const emailB = 'rapid-b@example.com';
+  const emailC = 'rapid-c@example.com';
+  const token = '975310';
+  const requestsByEmail = new Map([
+    [emailA, requestA.promise],
+    [emailB, requestB.promise],
+    [emailC, requestC.promise],
+  ]);
+  const harness = await createOtpAttemptHarness((email) => requestsByEmail.get(email));
+
+  const pendingA = harness.controller.requestOtp(emailA);
+  const pendingB = harness.controller.requestOtp(emailB);
+  const pendingC = harness.controller.requestOtp(emailC);
+  enterOtp(harness.otp, token);
+
+  requestB.resolve({ issued: 'B' });
+  assert.equal(await pendingB, null);
+  assert.deepEqual(harness.otp.map((input) => input.value), [...token]);
+  assert.equal(harness.controller.getState().screen, 'signin');
+
+  requestA.reject(Object.assign(new Error(`Failed ${emailA} ${token}`), {
+    code: 'network_error',
+  }));
+  assert.equal(await pendingA, null);
+  assert.equal(harness.errorPanel.hidden, true);
+  assert.deepEqual(harness.otp.map((input) => input.value), [...token]);
+
+  requestC.resolve({ issued: 'C' });
+  assert.deepEqual(await pendingC, { issued: 'C' });
+  assert.deepEqual(harness.requests, [emailA, emailB, emailC]);
+  assert.equal(harness.controller.getState().screen, 'sent');
+  assert.equal(harness.controller.getState().error, null);
+  assert.equal(harness.controller.getState().syncState, 'idle');
+  assert.equal(harness.email.value, emailC);
+  assert.equal(harness.sentEmail.textContent, emailC);
+  assert.deepEqual(harness.otp.map((input) => input.value), ['', '', '', '', '', '']);
+  assert.ok(harness.otp.every((input) => !input.classList.contains('filled')));
+  assert.equal(harness.errorPanel.hidden, true);
+
+  enterOtp(harness.otp, token);
+  await clickOtpAction(harness.document, 'verify-otp');
+  assert.deepEqual(harness.verifies, [[emailC, token]]);
+  const serializedState = JSON.stringify(harness.controller.getState());
+  for (const privateValue of [emailA, emailB, emailC, token]) {
+    assert.equal(serializedState.includes(privateValue), false);
+  }
+});
+
+test('a late OTP rejection after principal clear cannot repopulate private DOM or error state', async () => {
+  const request = deferred();
+  const email = 'cleared-rejection@example.com';
+  const token = '102938';
+  const harness = await createOtpAttemptHarness(() => request.promise);
+  harness.email.value = email;
+  enterOtp(harness.otp, token);
+
+  const pending = harness.controller.requestOtp(email);
+  await harness.controller.handleAuthStateChange('SIGNED_OUT', null);
+  request.reject(Object.assign(new Error(`Failed ${email} ${token}`), {
+    code: 'network_error',
+  }));
+
+  assert.equal(await pending, null);
+  assert.equal(harness.controller.getState().screen, 'signin');
+  assert.equal(harness.controller.getState().error, null);
+  assert.equal(harness.controller.getState().syncState, 'idle');
+  assert.equal(harness.email.value, '');
+  assert.equal(harness.sentEmail.textContent, '');
+  assert.deepEqual(harness.otp.map((input) => input.value), ['', '', '', '', '', '']);
+  assert.equal(harness.errorPanel.hidden, true);
+  assert.equal(JSON.stringify(harness.controller.getState()).includes(email), false);
+});
+
+for (const settlement of ['success', 'rejection']) {
+  test(`a late OTP ${settlement} after sign-out cannot repopulate private DOM or error state`, async () => {
+    const request = deferred();
+    const email = `signed-out-${settlement}@example.com`;
+    const token = settlement === 'success' ? '314159' : '271828';
+    const harness = await createOtpAttemptHarness(() => request.promise);
+    harness.email.value = email;
+    enterOtp(harness.otp, token);
+
+    const pending = harness.controller.requestOtp(email);
+    await harness.controller.signOut();
+    if (settlement === 'success') request.resolve({ issued: 'stale' });
+    else {
+      request.reject(Object.assign(new Error(`Failed ${email} ${token}`), {
+        code: 'network_error',
+      }));
+    }
+
+    assert.equal(await pending, null);
+    assert.equal(harness.controller.getState().screen, 'signin');
+    assert.equal(harness.controller.getState().error, null);
+    assert.equal(harness.controller.getState().syncState, 'idle');
+    assert.equal(harness.email.value, '');
+    assert.equal(harness.sentEmail.textContent, '');
+    assert.deepEqual(harness.otp.map((input) => input.value), ['', '', '', '', '', '']);
+    assert.equal(harness.errorPanel.hidden, true);
+    const serializedState = JSON.stringify(harness.controller.getState());
+    assert.equal(serializedState.includes(email), false);
+    assert.equal(serializedState.includes(token), false);
+  });
+}
+
+for (const settlement of ['success', 'rejection']) {
+  test(`a late OTP ${settlement} from principal A cannot replace loaded principal B`, async () => {
+    const request = deferred();
+    const pendingEmail = `principal-a-${settlement}@example.com`;
+    const principalBEmail = 'principal-b@example.com';
+    const token = settlement === 'success' ? '112358' : '132134';
+    const harness = await createOtpAttemptHarness(
+      () => request.promise,
+      { initialSession: { user: { id: USER_ID, email: 'principal-a@example.com' } } },
+    );
+    harness.email.value = pendingEmail;
+    enterOtp(harness.otp, token);
+
+    const pending = harness.controller.requestOtp(pendingEmail);
+    await harness.controller.handleAuthStateChange('SIGNED_IN', {
+      user: { id: SECOND_USER_ID, email: principalBEmail },
+    });
+    if (settlement === 'success') request.resolve({ issued: 'stale' });
+    else {
+      request.reject(Object.assign(new Error(`Failed ${pendingEmail} ${token}`), {
+        code: 'network_error',
+      }));
+    }
+
+    assert.equal(await pending, null);
+    assert.equal(harness.controller.getState().session.userId, SECOND_USER_ID);
+    assert.equal(harness.controller.getState().screen, 'home');
+    assert.equal(harness.controller.getState().error, null);
+    assert.equal(harness.controller.getState().syncState, 'synced');
+    assert.equal(harness.email.value, principalBEmail);
+    assert.equal(harness.sentEmail.textContent, principalBEmail);
+    assert.deepEqual(harness.otp.map((input) => input.value), ['', '', '', '', '', '']);
+    assert.equal(harness.errorPanel.hidden, true);
+    const serializedState = JSON.stringify(harness.controller.getState());
+    assert.equal(serializedState.includes(pendingEmail), false);
+    assert.equal(serializedState.includes(principalBEmail), false);
+    assert.equal(serializedState.includes(token), false);
+  });
+}
