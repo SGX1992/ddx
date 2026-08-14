@@ -750,6 +750,10 @@ test('a failed debounced note save leaves the visible note status in error', asy
     clearTimeout() {},
   });
   await controller.start();
+  const openPerson = new FakeElement('button', document);
+  openPerson.dataset.action = 'open-person';
+  openPerson.dataset.connectionId = CONNECTION_ID;
+  await document.emit('click', { target: openPerson });
   const note = new FakeElement('textarea', document);
   note.dataset.action = 'edit-note';
   note.dataset.connectionId = CONNECTION_ID;
@@ -1510,3 +1514,243 @@ test('controller direct routes are authenticated and safe when signed out', asyn
   assert.equal(signedOut.getState().screen, 'signin');
   assert.equal(authenticated.getState().screen, 'agenda');
 });
+
+async function createSponsorAttemptHarness({
+  reviewPayloads = { maya: SCAN_PAYLOAD },
+  scannerFactory,
+} = {}) {
+  const document = new FakeDocument();
+  const consent = new FakeElement('input', document);
+  consent.dataset.action = 'sponsor-consent';
+  document.register('[data-bind="sponsor-consent"]', consent);
+  document.register('[data-camera-view]', new FakeElement('video', document));
+  const recorded = [];
+  const controller = appModule.createAppController({
+    document,
+    location: { hash: '#home', search: '?review=1' },
+    window: { addEventListener() {}, removeEventListener() {} },
+    config: { isDevelopment: true }, client: {},
+    auth: {
+      async getSession() { return { user: { id: USER_ID, email: 'ari@example.com' } }; },
+      onAuthStateChange() { return () => {}; },
+      async requestOtp() {}, async verifyEmailOtp() {}, async signOut() {},
+    },
+    data: completeServices({
+      async recordSponsorLead(attendeeId) { recorded.push(attendeeId); },
+    }),
+    views: viewsModule.createViews(document),
+    connect: async () => ({ status: 'connected', person: scanPerson() }),
+    reviewPayloads,
+    scannerFactory: scannerFactory ?? (() => ({ async start() {}, destroy() {} })),
+    offlineQueue: { list: () => [], enqueue() {}, removeTerminal() {}, clear() {} },
+    renderQr: async () => {},
+  });
+  await controller.start();
+  consent.checked = true;
+  await document.emit('input', { target: consent });
+  return { consent, controller, document, recorded };
+}
+
+test('a malformed sponsor payload consumes A consent before B can be recorded', async () => {
+  const harness = await createSponsorAttemptHarness({
+    reviewPayloads: { sponsor: 'not-a-ddx-payload', maya: SCAN_PAYLOAD },
+  });
+
+  await harness.controller.simulateReview('sponsor');
+  assert.equal(harness.consent.checked, false);
+  await harness.controller.simulateReview('maya');
+
+  assert.deepEqual(harness.recorded, []);
+  harness.consent.checked = true;
+  await harness.document.emit('input', { target: harness.consent });
+  await harness.controller.simulateReview('maya');
+  assert.deepEqual(harness.recorded, [SECOND_PERSON_ID]);
+});
+
+test('scanner INVALID_QR consumes A sponsor consent before B can be recorded', async () => {
+  let cameraError;
+  const harness = await createSponsorAttemptHarness({
+    scannerFactory(_video, _onPayload, onError) {
+      cameraError = onError;
+      return { async start() {}, destroy() {} };
+    },
+  });
+  const sponsorScan = new FakeElement('button', harness.document);
+  sponsorScan.dataset.action = 'start-sponsor-scan';
+  const openCamera = new FakeElement('button', harness.document);
+  openCamera.dataset.action = 'start-camera';
+
+  await harness.document.emit('click', { target: sponsorScan });
+  await harness.document.emit('click', { target: openCamera });
+  cameraError(Object.assign(new Error('Malformed QR'), { code: 'INVALID_QR' }));
+  assert.equal(harness.consent.checked, false);
+  await harness.controller.simulateReview('maya');
+
+  assert.deepEqual(harness.recorded, []);
+  harness.consent.checked = true;
+  await harness.document.emit('input', { target: harness.consent });
+  await harness.controller.simulateReview('maya');
+  assert.deepEqual(harness.recorded, [SECOND_PERSON_ID]);
+});
+
+test('camera denial consumes A sponsor consent before B can be recorded', async () => {
+  let cameraError;
+  const harness = await createSponsorAttemptHarness({
+    scannerFactory(_video, _onPayload, onError) {
+      cameraError = onError;
+      return {
+        async start() {
+          cameraError(Object.assign(new Error('Permission denied'), { name: 'NotAllowedError' }));
+        },
+        destroy() {},
+      };
+    },
+  });
+  const sponsorScan = new FakeElement('button', harness.document);
+  sponsorScan.dataset.action = 'start-sponsor-scan';
+  const openCamera = new FakeElement('button', harness.document);
+  openCamera.dataset.action = 'start-camera';
+
+  await harness.document.emit('click', { target: sponsorScan });
+  await harness.document.emit('click', { target: openCamera });
+  assert.equal(harness.consent.checked, false);
+  await harness.controller.simulateReview('maya');
+
+  assert.deepEqual(harness.recorded, []);
+  harness.consent.checked = true;
+  await harness.document.emit('input', { target: harness.consent });
+  await harness.controller.simulateReview('maya');
+  assert.deepEqual(harness.recorded, [SECOND_PERSON_ID]);
+});
+
+test('successful OTP resend clears every prior digit before showing the changed email', async () => {
+  const document = new FakeDocument();
+  const signin = new FakeElement('section', document);
+  const sent = new FakeElement('section', document);
+  signin.classList.add('screen', 'on');
+  sent.classList.add('screen');
+  document.registerId('signin', signin);
+  document.registerId('sent', sent);
+  document.register('.screen', signin, sent);
+  document.register('.screen.on', signin);
+  const email = new FakeElement('input', document);
+  document.register('[data-value="auth-email"]', email);
+  const otp = Array.from({ length: 6 }, () => {
+    const input = new FakeElement('input', document);
+    input.dataset.otpDigit = '';
+    return input;
+  });
+  document.register('[data-otp-digit]', ...otp);
+  const requests = [];
+  const verifies = [];
+  const controller = appModule.createAppController({
+    document,
+    location: { hash: '', search: '' },
+    window: { addEventListener() {}, removeEventListener() {} },
+    config: { isDevelopment: false }, client: {},
+    auth: {
+      async getSession() { return null; }, onAuthStateChange() { return () => {}; },
+      async requestOtp(value) { requests.push(value); },
+      async verifyEmailOtp(value, token) { verifies.push([value, token]); },
+      async signOut() {},
+    },
+    data: completeServices(), views: viewsModule.createViews(document),
+    offlineQueue: { list: () => [], enqueue() {}, removeTerminal() {}, clear() {} },
+    renderQr: async () => {},
+  });
+  await controller.start();
+  await controller.requestOtp('first@example.com');
+  otp.forEach((input, index) => {
+    input.value = String(index + 1);
+    input.classList.add('filled');
+  });
+  email.value = 'changed@example.com';
+  const resend = new FakeElement('button', document);
+  resend.dataset.action = 'request-otp';
+
+  await document.emit('click', { target: resend });
+
+  assert.deepEqual(requests, ['first@example.com', 'changed@example.com']);
+  assert.equal(email.value, 'changed@example.com');
+  assert.deepEqual(otp.map((input) => input.value), ['', '', '', '', '', '']);
+  assert.ok(otp.every((input) => !input.classList.contains('filled')));
+  assert.equal(sent.classList.contains('on'), true);
+
+  const verify = new FakeElement('button', document);
+  verify.dataset.action = 'verify-otp';
+  await document.emit('click', { target: verify });
+  assert.deepEqual(verifies, []);
+});
+
+for (const outcome of ['saved', 'error']) {
+  test(`out-of-order A note ${outcome} cannot rebind B and is restored when A is reselected`, async () => {
+    const document = new FakeDocument();
+    const noteStatus = new FakeElement('span', document);
+    const noteBindings = [];
+    noteStatus.dataset = new Proxy({}, {
+      set(target, property, value) {
+        if (property === 'connectionId') noteBindings.push(value);
+        target[property] = value;
+        return true;
+      },
+    });
+    document.register('[data-note-status]', noteStatus);
+    const saveResult = deferred();
+    const saveStarted = deferred();
+    let scheduledCallback;
+    const base = completeServices();
+    const existing = await base.loadConnections();
+    const controller = appModule.createAppController({
+      document,
+      location: { hash: '#list', search: '' },
+      window: { addEventListener() {}, removeEventListener() {} },
+      config: { isDevelopment: false }, client: {},
+      auth: {
+        async getSession() { return { user: { id: USER_ID, email: 'ari@example.com' } }; },
+        onAuthStateChange() { return () => {}; },
+        async requestOtp() {}, async verifyEmailOtp() {}, async signOut() {},
+      },
+      data: completeServices({
+        async loadConnections() { return [...existing, scanPerson()]; },
+        async upsertConnectionNote() {
+          saveStarted.resolve();
+          return saveResult.promise;
+        },
+      }),
+      views: viewsModule.createViews(document),
+      offlineQueue: { list: () => [], enqueue() {}, removeTerminal() {}, clear() {} },
+      renderQr: async () => {},
+      setTimeout(callback) { scheduledCallback = callback; return 1; },
+      clearTimeout() {},
+    });
+    await controller.start();
+    const openA = new FakeElement('button', document);
+    openA.dataset.action = 'open-person';
+    openA.dataset.connectionId = CONNECTION_ID;
+    await document.emit('click', { target: openA });
+    const note = new FakeElement('textarea', document);
+    note.dataset.action = 'edit-note';
+    note.dataset.connectionId = CONNECTION_ID;
+    note.value = 'Follow up with A';
+    await document.emit('input', { target: note });
+    const saving = scheduledCallback();
+    await saveStarted.promise;
+    const openB = new FakeElement('button', document);
+    openB.dataset.action = 'open-person';
+    openB.dataset.connectionId = SECOND_CONNECTION_ID;
+    await document.emit('click', { target: openB });
+
+    assert.equal(noteStatus.dataset.connectionId, SECOND_CONNECTION_ID);
+    noteBindings.length = 0;
+    if (outcome === 'saved') saveResult.resolve();
+    else saveResult.reject(Object.assign(new Error('Failed to fetch'), { code: 'network_error' }));
+    await saving;
+
+    assert.equal(noteBindings.includes(CONNECTION_ID), false);
+    assert.equal(noteStatus.dataset.connectionId, SECOND_CONNECTION_ID);
+    assert.equal(noteStatus.dataset.status, 'saved');
+    await document.emit('click', { target: openA });
+    assert.equal(noteStatus.dataset.connectionId, CONNECTION_ID);
+    assert.equal(noteStatus.dataset.status, outcome);
+  });
+}

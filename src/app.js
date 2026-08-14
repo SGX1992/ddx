@@ -224,6 +224,7 @@ export function createAppController(options = {}) {
   const contactViews = new Map();
   const sponsorViews = new Map();
   const noteTimers = new Map();
+  const noteStatusViews = new Map();
   const savedAgendaIds = new Set();
 
   let currentPrincipalId = null;
@@ -236,6 +237,7 @@ export function createAppController(options = {}) {
   let scannerStart = null;
   let sponsorMode = false;
   let sponsorConsent = false;
+  let sponsorAttemptConsent = null;
   let agendaFilter = 'all';
   let agendaQuery = '';
   let connectionQuery = '';
@@ -286,6 +288,19 @@ export function createAppController(options = {}) {
       .find((person) => person.connectionId === state.selectedPerson.connectionId)
       ?? connectionViews.get(state.selectedPerson.connectionId)
       ?? null;
+  }
+
+  function selectedNoteStatus(state = store.getState()) {
+    const connectionId = state.selectedPerson?.connectionId;
+    return connectionId ? noteStatusViews.get(connectionId) ?? 'saved' : null;
+  }
+
+  function setConnectionNoteStatus(connectionId, status) {
+    const normalizedId = canonicalId(connectionId);
+    noteStatusViews.set(normalizedId, status);
+    if (store.getState().selectedPerson?.connectionId === normalizedId) {
+      views.setNoteStatus?.(normalizedId, status);
+    }
   }
 
   function renderPrivateEmpty() {
@@ -357,6 +372,7 @@ export function createAppController(options = {}) {
   }
 
   async function beginCameraAction() {
+    if (sponsorMode) beginSponsorAttempt();
     const state = store.getState();
     if (state.screen !== 'camperm' && state.cameraDecision !== 'granted') {
       await route('camperm');
@@ -406,6 +422,7 @@ export function createAppController(options = {}) {
       enabled: state.sponsorContext !== null,
       consent: sponsorConsent,
     });
+    if (selected) views.setNoteStatus?.(selected.connectionId, selectedNoteStatus(state));
     if (state.screen === 'connected') views.burst?.();
     void syncCamera(state.screen).catch((error) => handleCameraError(error));
   }
@@ -447,6 +464,7 @@ export function createAppController(options = {}) {
     connectionViews.clear();
     contactViews.clear();
     sponsorViews.clear();
+    noteStatusViews.clear();
     savedAgendaIds.clear();
     currentPrincipalId = null;
     fullSession = null;
@@ -456,6 +474,7 @@ export function createAppController(options = {}) {
     cachedError = null;
     sponsorMode = false;
     sponsorConsent = false;
+    sponsorAttemptConsent = null;
     agendaFilter = 'all';
     agendaQuery = '';
     connectionQuery = '';
@@ -484,11 +503,13 @@ export function createAppController(options = {}) {
     const people = connectionRows.map((row) => normalizePerson(row, event.id));
     const sponsor = normalizeSponsorContext(sponsorContext);
 
+    noteStatusViews.clear();
     eventViews.set(event.id, event);
     profileViews.set(profile.id, profile);
     agenda.forEach((row) => agendaViews.set(row.id, row));
     people.forEach((person) => {
       connectionViews.set(person.connectionId, person);
+      noteStatusViews.set(person.connectionId, 'saved');
       contactViews.set(person.attendeeId, {
         email: person.email,
         phone: person.phone,
@@ -662,7 +683,12 @@ export function createAppController(options = {}) {
     currentEmail = normalizedEmail;
     try {
       const result = await auth.requestOtp(normalizedEmail);
-      views.renderAuth({ email: normalizedEmail, currentUser: null, profile: null });
+      views.renderAuth({
+        email: normalizedEmail,
+        currentUser: null,
+        profile: null,
+        clearSensitive: true,
+      });
       store.route('sent');
       return result;
     } catch (error) {
@@ -751,8 +777,15 @@ export function createAppController(options = {}) {
     }
     connectionViews.clear();
     contactViews.clear();
+    const connectionIds = new Set(normalized.map((person) => person.connectionId));
+    for (const connectionId of noteStatusViews.keys()) {
+      if (!connectionIds.has(connectionId)) noteStatusViews.delete(connectionId);
+    }
     normalized.forEach((person) => {
       connectionViews.set(person.connectionId, person);
+      if (!noteStatusViews.has(person.connectionId)) {
+        noteStatusViews.set(person.connectionId, 'saved');
+      }
       contactViews.set(person.attendeeId, {
         email: person.email,
         phone: person.phone,
@@ -832,6 +865,12 @@ export function createAppController(options = {}) {
   }
 
   async function handleScanPayload(payload, { offline = false } = {}) {
+    let sponsorConsentForAttempt = false;
+    if (sponsorMode) {
+      beginSponsorAttempt();
+      sponsorConsentForAttempt = sponsorAttemptConsent === true;
+      sponsorAttemptConsent = null;
+    }
     if (!parseDdxQr(payload)) {
       setScanError('invalid');
       return null;
@@ -848,13 +887,6 @@ export function createAppController(options = {}) {
       store.route('qrteaser');
       return null;
     }
-
-    const sponsorConsentForAttempt = sponsorMode && sponsorConsent;
-    if (sponsorMode) {
-      sponsorConsent = false;
-      views.setSponsorConsent?.(false);
-    }
-
     if (offline) {
       const queued = offlineQueue.enqueue(payload, eventId, now());
       pendingPayload = payload;
@@ -937,6 +969,7 @@ export function createAppController(options = {}) {
   }
 
   function handleCameraError(error) {
+    if (sponsorMode) resetSponsorAttempt();
     if (error?.code === 'INVALID_QR') {
       setScanError('invalid');
       return;
@@ -986,7 +1019,7 @@ export function createAppController(options = {}) {
     if (!person) return;
     const previous = noteTimers.get(connectionId);
     if (previous !== undefined) cancel(previous);
-    views.setNoteStatus?.(connectionId, 'pending');
+    setConnectionNoteStatus(connectionId, 'pending');
     const noteGeneration = generation;
     const timer = schedule(async () => {
       noteTimers.delete(connectionId);
@@ -994,7 +1027,7 @@ export function createAppController(options = {}) {
       try {
         await data.upsertConnectionNote(connectionId, person.note, person.tags);
         if (destroyed || noteGeneration !== generation) return;
-        views.setNoteStatus?.(connectionId, 'saved');
+        setConnectionNoteStatus(connectionId, 'saved');
         const state = store.getState();
         store.setState({
           connections: state.connections.map((index) => index.connectionId === connectionId
@@ -1003,8 +1036,8 @@ export function createAppController(options = {}) {
         });
       } catch (error) {
         if (destroyed || noteGeneration !== generation) return;
+        setConnectionNoteStatus(connectionId, 'error');
         showFailure(error);
-        views.setNoteStatus?.(connectionId, 'error');
       }
     }, 400);
     noteTimers.set(connectionId, timer);
@@ -1017,10 +1050,22 @@ export function createAppController(options = {}) {
     scheduleNoteSave(connectionId);
   }
 
-  function leaveSponsorMode() {
-    sponsorMode = false;
+  function beginSponsorAttempt() {
+    if (sponsorAttemptConsent !== null) return;
+    sponsorAttemptConsent = sponsorConsent === true;
     sponsorConsent = false;
     views.setSponsorConsent?.(false);
+  }
+
+  function resetSponsorAttempt() {
+    sponsorAttemptConsent = null;
+    sponsorConsent = false;
+    views.setSponsorConsent?.(false);
+  }
+
+  function leaveSponsorMode() {
+    sponsorMode = false;
+    resetSponsorAttempt();
   }
 
   function toggleTag(connectionId, tag) {
@@ -1174,7 +1219,10 @@ export function createAppController(options = {}) {
       await requestOtp(documentObject.querySelector('[data-value="auth-email"]')?.value ?? currentEmail);
     } else if (action === 'verify-otp') await verifyOtp(currentEmail, otpValue());
     else if (action === 'start-camera') await beginCameraAction();
-    else if (action === 'scanner-back') await route(sponsorMode ? 'sponsor' : 'home');
+    else if (action === 'scanner-back') {
+      if (sponsorMode) resetSponsorAttempt();
+      await route(sponsorMode ? 'sponsor' : 'home');
+    }
     else if (action === 'open-profile') {
       profileReturnScreen = target.dataset.origin || store.getState().screen;
       await route('settings');
@@ -1293,6 +1341,10 @@ export function createAppController(options = {}) {
     connectionViews.clear();
     contactViews.clear();
     sponsorViews.clear();
+    noteStatusViews.clear();
+    sponsorAttemptConsent = null;
+    sponsorConsent = false;
+    sponsorMode = false;
     registrationPayload = null;
     pendingPayload = null;
     fullSession = null;
