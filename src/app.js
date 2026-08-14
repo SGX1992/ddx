@@ -677,8 +677,12 @@ export function createAppController(options = {}) {
     return loadPrincipal(session);
   }
 
+  function canRequestOtp() {
+    return fullSession === null && store.getState().session === null;
+  }
+
   async function requestOtp(email) {
-    if (store.getState().session) return null;
+    if (!canRequestOtp()) return null;
     const normalizedEmail = requiredText(email);
     if (!normalizedEmail) {
       views.showToast?.('Enter your registration email');
@@ -1228,6 +1232,7 @@ export function createAppController(options = {}) {
     const action = target.dataset.action;
     if (action === 'route') await route(target.dataset.route);
     else if (action === 'request-otp') {
+      if (!canRequestOtp()) return;
       await requestOtp(documentObject.querySelector('[data-value="auth-email"]')?.value ?? currentEmail);
     } else if (action === 'verify-otp') await verifyOtp(currentEmail, otpValue());
     else if (action === 'start-camera') await beginCameraAction();

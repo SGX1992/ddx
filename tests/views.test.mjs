@@ -1925,6 +1925,56 @@ test('authenticated delegated OTP action is inert without an existing error', as
   assert.equal(harness.errorMessage.textContent, '');
 });
 
+test('OTP request stays blocked while principal B is controller-owned but not projected yet', async () => {
+  const principalBEmail = 'principal-b@example.com';
+  const harness = await createOtpAttemptHarness(
+    async (email) => ({ issued: email }),
+    { initialSession: { user: { id: USER_ID, email: 'principal-a@example.com' } } },
+  );
+
+  const loadingPrincipalB = harness.controller.handleAuthStateChange('SIGNED_IN', {
+    user: { id: SECOND_USER_ID, email: principalBEmail },
+  });
+  const hiddenRequest = harness.controller.requestOtp('bypass@example.com');
+
+  assert.equal(await hiddenRequest, null);
+  assert.deepEqual(harness.requests, []);
+  await loadingPrincipalB;
+  assert.equal(harness.controller.getState().session.userId, SECOND_USER_ID);
+  assert.equal(harness.controller.getState().screen, 'home');
+  assert.equal(harness.controller.getState().error, null);
+  assert.equal(harness.controller.getState().syncState, 'synced');
+  assert.equal(harness.email.value, principalBEmail);
+  assert.equal(harness.sentEmail.textContent, principalBEmail);
+});
+
+test('authenticated delegated OTP action does not read the hidden email field', async () => {
+  const principalEmail = 'principal@example.com';
+  const harness = await createOtpAttemptHarness(
+    async (email) => ({ issued: email }),
+    { initialSession: { user: { id: USER_ID, email: principalEmail } } },
+  );
+  let emailReads = 0;
+  let emailValue = principalEmail;
+  Object.defineProperty(harness.email, 'value', {
+    configurable: true,
+    get() {
+      emailReads += 1;
+      return emailValue;
+    },
+    set(value) {
+      emailValue = value;
+    },
+  });
+
+  await clickOtpAction(harness.document, 'request-otp');
+
+  assert.equal(emailReads, 0);
+  assert.deepEqual(harness.requests, []);
+  assert.equal(harness.controller.getState().session.userId, USER_ID);
+  assert.equal(harness.controller.getState().screen, 'home');
+});
+
 test('a rejected changed-email request preserves the issued email and code for verification', async () => {
   const issuedEmail = 'issued@example.com';
   const rejectedEmail = 'rejected@example.com';
