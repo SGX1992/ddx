@@ -48,7 +48,7 @@ const AUTH_IDENTITY_REQUIRED_KEYS = [
 ];
 const AUTH_IDENTITY_ALLOWED_KEYS = [
   ...AUTH_IDENTITY_REQUIRED_KEYS,
-  'created_at', 'identity_data', 'last_sign_in_at', 'updated_at',
+  'created_at', 'email', 'identity_data', 'last_sign_in_at', 'updated_at',
 ];
 const AUTH_FACTOR_REQUIRED_KEYS = [
   'created_at', 'factor_type', 'id', 'status', 'updated_at',
@@ -216,6 +216,7 @@ function isAuthIdentity(value, expectedUserId) {
     || identity.user_id !== expectedUserId
     || !isText(identity.identity_id)
     || !isText(identity.provider)
+    || (Object.hasOwn(identity, 'email') && !isText(identity.email))
     || (Object.hasOwn(identity, 'identity_data')
       && !isBoundedJsonRecord(identity.identity_data))) {
     return false;
