@@ -205,7 +205,7 @@ function isTimestamp(value) {
     && offsetHour <= 23 && offsetMinute <= 59;
 }
 
-function isAuthIdentity(value, expectedUserId) {
+function isAuthIdentity(value, expectedUserId, expectedUserEmail) {
   const identity = allowedDataRecord(
     value,
     AUTH_IDENTITY_REQUIRED_KEYS,
@@ -216,7 +216,7 @@ function isAuthIdentity(value, expectedUserId) {
     || identity.user_id !== expectedUserId
     || !isText(identity.identity_id)
     || !isText(identity.provider)
-    || (Object.hasOwn(identity, 'email') && !isText(identity.email))
+    || (Object.hasOwn(identity, 'email') && identity.email !== expectedUserEmail)
     || (Object.hasOwn(identity, 'identity_data')
       && !isBoundedJsonRecord(identity.identity_data))) {
     return false;
@@ -263,7 +263,7 @@ function validatedAuthUser(value) {
   if (Object.hasOwn(user, 'identities')) {
     const identities = dataArray(user.identities);
     if (identities === null
-      || identities.some((identity) => !isAuthIdentity(identity, user.id))) return null;
+      || identities.some((identity) => !isAuthIdentity(identity, user.id, user.email))) return null;
   }
   if (Object.hasOwn(user, 'factors')) {
     const factors = dataArray(user.factors);

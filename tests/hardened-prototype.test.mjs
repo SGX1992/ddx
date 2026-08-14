@@ -1289,6 +1289,51 @@ test('live verifier accepts the pinned Supabase email identity with a valid fact
   assert.equal(output.at(-1), 'verify: pass');
 });
 
+test('live verifier rejects identity emails that do not match the verified auth user', async () => {
+  const { runLiveVerification } = await import(liveVerifierPath);
+  const identity = (email) => ({
+    identity_id: '27700000-0000-4000-8000-000000000001',
+    id: 'b7700000-0000-4000-8000-000000000099',
+    user_id: 'b7700000-0000-4000-8000-000000000099',
+    identity_data: {
+      email: 'temporary.tester@example.test',
+      email_verified: true,
+      phone_verified: false,
+      sub: 'b7700000-0000-4000-8000-000000000099',
+    },
+    provider: 'email',
+    last_sign_in_at: '2026-08-14T12:00:00Z',
+    created_at: '2026-08-14T11:59:00Z',
+    updated_at: '2026-08-14T12:00:00Z',
+    email,
+  });
+  const fixtures = [
+    liveVerifierFixture({ authIdentities: [identity('   ')] }),
+    liveVerifierFixture({ authIdentities: [identity('not-an-email')] }),
+    liveVerifierFixture({ authIdentities: [identity('someone.else@example.test')] }),
+  ];
+
+  const results = await Promise.all(fixtures.map(async (fixture) => {
+    const output = [];
+    const passed = await runLiveVerification({
+      env: {
+        DDX_TEST_EMAIL: 'temporary.tester@example.test',
+        DDX_TEST_OTP: '846201',
+        VITE_SUPABASE_URL: 'https://temporary-project.supabase.co',
+        VITE_SUPABASE_PUBLISHABLE_KEY: 'sb_publishable_abcdefghijklmnopqrstuvwxyz012345',
+      },
+      createClientImpl: fixture.createClientImpl,
+      writeLine: (line) => output.push(line),
+    });
+    return { fixture, output, passed };
+  }));
+
+  assert.deepEqual(results.map(({ passed }) => passed), [false, false, false]);
+  assert.deepEqual(results.map(({ fixture }) => fixture.calls.functions.length), [0, 0, 0]);
+  assert.deepEqual(results.map(({ fixture }) => fixture.calls.signOut), [1, 1, 1]);
+  assert.deepEqual(results.map(({ output }) => output.includes('auth: fail')), [true, true, true]);
+});
+
 test('live verifier rejects adversarial non-RFC3339 context and connection timestamps', async () => {
   const { runLiveVerification } = await import(liveVerifierPath);
   const scenarios = [
