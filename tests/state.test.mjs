@@ -96,6 +96,18 @@ test('resumes a pending cold scan through sign-in and OTP without storing its QR
   assert.deepEqual(state.getState().pendingScan, PENDING_SCAN);
 });
 
+test('allows an in-memory cold scan to present the signed-out teaser without making direct hashes public', () => {
+  const state = createAppState();
+
+  state.route('qrteaser');
+
+  assert.equal(state.getState().screen, 'qrteaser');
+  assert.equal(state.getState().pendingScan, null);
+  assert.equal(resolveInitialScreen({
+    hash: '#qrteaser', session: null, profileComplete: false, pendingScan: null,
+  }), 'signin');
+});
+
 test('models camera grant and denial transitions', () => {
   const state = authenticatedState();
 

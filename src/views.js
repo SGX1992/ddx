@@ -189,7 +189,19 @@ export function createViews(documentObject) {
     return true;
   }
 
-  function renderAuth({ email = '', currentUser = null, profile = currentUser } = {}) {
+  function renderAuth({
+    email = '',
+    currentUser = null,
+    profile = currentUser,
+    clearSensitive = false,
+  } = {}) {
+    setValue('auth-email', email);
+    if (clearSensitive) {
+      all('[data-otp-digit]').forEach((element) => {
+        element.value = '';
+        element.classList.remove('filled');
+      });
+    }
     setText('sent-email', email, 'your email');
     setText('current-user-name', profile?.displayName, 'Your badge');
     setText('current-user-role', roleLine(profile), 'Complete your profile');
@@ -454,7 +466,19 @@ export function createViews(documentObject) {
     await qrDrawQueue;
   }
 
-  function renderSponsor({ sponsor = null, person = null, count = 0, enabled = false } = {}) {
+  function setSponsorConsent(consent) {
+    all('[data-bind="sponsor-consent"]').forEach((element) => {
+      element.checked = consent === true;
+    });
+  }
+
+  function renderSponsor({
+    sponsor = null,
+    person = null,
+    count = 0,
+    enabled = false,
+    consent = false,
+  } = {}) {
     setText('sponsor-name', sponsor?.name, 'Sponsor capture');
     setText('sponsor-description', sponsor?.description);
     const safeCount = Number.isSafeInteger(count) && count >= 0 ? count : 0;
@@ -463,6 +487,7 @@ export function createViews(documentObject) {
       element.setAttribute('aria-label', `${safeCount} collected`);
     });
     all('[data-sponsor-only]').forEach((element) => { element.hidden = !enabled; });
+    setSponsorConsent(consent);
     if (person) renderPerson(person);
   }
 
@@ -539,7 +564,6 @@ export function createViews(documentObject) {
 
   function setNoteStatus(connectionId, status) {
     all('[data-note-status]').forEach((element) => {
-      if (connectionId && element.dataset.connectionId && element.dataset.connectionId !== connectionId) return;
       element.dataset.connectionId = text(connectionId);
       element.dataset.status = status;
       element.textContent = status === 'pending'
@@ -615,6 +639,7 @@ export function createViews(documentObject) {
     renderPerson,
     renderMyQr,
     renderSponsor,
+    setSponsorConsent,
     setLoading,
     showError,
     renderTabs,

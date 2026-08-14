@@ -21,6 +21,8 @@ const PROFILE_COLUMNS = [
   'conversation_prompt',
 ].join(',');
 
+const SELF_CONTACT_COLUMNS = 'linkedin_url';
+
 const SPONSOR_CONTEXT_COLUMNS = [
   'sponsor_id', 'event_id', 'event_name', 'sponsor_slug', 'sponsor_name',
   'description', 'logo_url', 'membership_id', 'membership_role', 'lead_count',
@@ -54,7 +56,7 @@ function normalizeAttendee(row) {
   };
 }
 
-function normalizeEventContext(row) {
+function normalizeEventContext(row, contact = null) {
   return {
     event: {
       id: row.event_id,
@@ -67,7 +69,10 @@ function normalizeEventContext(row) {
       city: row.city,
       status: row.event_status,
     },
-    attendee: normalizeAttendee(row),
+    attendee: {
+      ...normalizeAttendee(row),
+      linkedinUrl: contact?.linkedin_url ?? null,
+    },
     registration: {
       id: row.registration_id,
       badgeNumber: row.badge_number,
@@ -157,7 +162,13 @@ export function createDataService(client, { now = () => new Date() } = {}) {
 
   async function loadEventContext() {
     const row = await loadPreferredEventRow(EVENT_CONTEXT_COLUMNS);
-    return row ? normalizeEventContext(row) : null;
+    if (!row) return null;
+    const contact = unwrap(await client
+      .from('attendee_contacts')
+      .select(SELF_CONTACT_COLUMNS)
+      .eq('attendee_id', row.attendee_id)
+      .maybeSingle());
+    return normalizeEventContext(row, contact);
   }
 
   async function getOwnerAttendeeId() {

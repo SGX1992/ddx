@@ -258,9 +258,9 @@ function deepFreeze(value) {
   return value;
 }
 
-function sanitizeScreen(screen, { session, pendingScan }) {
+function sanitizeScreen(screen, { session }) {
   if (!SCREEN_SET.has(screen)) fail('state.screen', 'expected a known screen');
-  if (!session && (!PUBLIC_ROUTE_SCREENS.has(screen) || (screen === 'qrteaser' && !pendingScan))) {
+  if (!session && !PUBLIC_ROUTE_SCREENS.has(screen)) {
     return 'signin';
   }
   return screen;

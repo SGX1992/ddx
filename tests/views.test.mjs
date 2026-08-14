@@ -37,7 +37,9 @@ class FakeElement {
     this.dataset = {};
     this.hidden = false;
     this.value = '';
+    this.checked = false;
     this.disabled = false;
+    this.focusCount = 0;
     this._textContent = '';
   }
 
@@ -98,7 +100,12 @@ class FakeElement {
     return null;
   }
 
-  focus() {}
+  matches(selector) {
+    if (selector === '[data-otp-digit]') return this.dataset.otpDigit !== undefined;
+    return false;
+  }
+
+  focus() { this.focusCount += 1; }
   addEventListener() {}
 }
 
@@ -117,6 +124,7 @@ class FakeDocument {
   }
 
   registerId(id, element) {
+    element.id = id;
     this.ids.set(id, element);
     return element;
   }
@@ -165,6 +173,44 @@ const CONNECTION_ID = '66666666-6666-4666-8666-666666666666';
 const PERSON_ID = '77777777-7777-4777-8777-777777777777';
 const SPONSOR_ID = '88888888-8888-4888-8888-888888888888';
 const MEMBER_ID = '99999999-9999-4999-8999-999999999999';
+const SECOND_CONNECTION_ID = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaab';
+const SECOND_PERSON_ID = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
+const SCAN_PAYLOAD = 'ddx://connect/v1/abcdefghijklmnopqrstuvwxyz123456';
+
+function deferred() {
+  let resolve;
+  let reject;
+  const promise = new Promise((onResolve, onReject) => {
+    resolve = onResolve;
+    reject = onReject;
+  });
+  return { promise, resolve, reject };
+}
+
+function scanPerson({
+  connectionId = SECOND_CONNECTION_ID,
+  attendeeId = SECOND_PERSON_ID,
+  displayName = 'New attendee',
+} = {}) {
+  return {
+    connectionId,
+    eventId: EVENT_ID,
+    attendeeId,
+    connectedAt: '2026-09-17T18:00:00.000Z',
+    displayName,
+    jobTitle: 'Designer',
+    company: 'DDX',
+    avatarUrl: null,
+    conversationPrompt: null,
+    email: null,
+    phone: null,
+    linkedinUrl: null,
+    noteId: null,
+    note: '',
+    tags: [],
+    noteUpdatedAt: null,
+  };
+}
 
 function completeServices(overrides = {}) {
   const eventContext = {
@@ -760,4 +806,707 @@ test('review mode requires DEV and review=1, calls the live QR adapter, and pres
   assert.equal(calls.filter((call) => call === 'scanner.start').length, 1);
   assert.equal(calls.filter((call) => call === 'scanner.destroy').length, 1);
   assert.ok(!calls.includes('offline.enqueue'));
+});
+
+test('sign-out synchronously clears the actual auth email, all OTP digits, and sponsor consent', async () => {
+  const document = new FakeDocument();
+  const email = new FakeElement('input', document);
+  const otp = Array.from({ length: 6 }, () => {
+    const input = new FakeElement('input', document);
+    input.dataset.otpDigit = '';
+    return input;
+  });
+  const consent = new FakeElement('input', document);
+  document.register('[data-value="auth-email"]', email);
+  document.register('[data-otp-digit]', ...otp);
+  document.register('[data-bind="sponsor-consent"]', consent);
+  const signOutResult = deferred();
+  const requested = [];
+  const controller = appModule.createAppController({
+    document,
+    location: { hash: '#home', search: '' },
+    window: { addEventListener() {}, removeEventListener() {} },
+    config: { isDevelopment: false },
+    client: {},
+    auth: {
+      async getSession() { return { user: { id: USER_ID, email: 'ari@example.com' } }; },
+      onAuthStateChange() { return () => {}; },
+      async requestOtp(value) { requested.push(value); },
+      async verifyEmailOtp() {},
+      async signOut() { return signOutResult.promise; },
+    },
+    data: completeServices(),
+    views: viewsModule.createViews(document),
+    offlineQueue: { list: () => [], enqueue() {}, removeTerminal() {}, clear() {} },
+    renderQr: async () => {},
+  });
+  await controller.start();
+  email.value = 'ari@example.com';
+  otp.forEach((input, index) => {
+    input.value = String(index + 1);
+    input.classList.add('filled');
+  });
+  consent.checked = true;
+
+  const signingOut = controller.signOut();
+
+  assert.equal(email.value, '');
+  assert.deepEqual(otp.map((input) => input.value), ['', '', '', '', '', '']);
+  assert.ok(otp.every((input) => !input.classList.contains('filled')));
+  assert.equal(consent.checked, false);
+
+  const requestButton = new FakeElement('button', document);
+  requestButton.dataset.action = 'request-otp';
+  await document.emit('click', { target: requestButton });
+  assert.deepEqual(requested, [], 'the cleared form must not reuse the prior principal email');
+
+  signOutResult.resolve();
+  await signingOut;
+});
+
+test('principal changes synchronously clear actual auth and consent DOM before the next load settles', async () => {
+  const document = new FakeDocument();
+  const email = new FakeElement('input', document);
+  const otp = Array.from({ length: 6 }, () => {
+    const input = new FakeElement('input', document);
+    input.dataset.otpDigit = '';
+    return input;
+  });
+  const consent = new FakeElement('input', document);
+  document.register('[data-value="auth-email"]', email);
+  document.register('[data-otp-digit]', ...otp);
+  document.register('[data-bind="sponsor-consent"]', consent);
+  const nextContext = deferred();
+  let loadingNext = false;
+  const controller = appModule.createAppController({
+    document,
+    location: { hash: '#home', search: '' },
+    window: { addEventListener() {}, removeEventListener() {} },
+    config: { isDevelopment: false }, client: {},
+    auth: {
+      async getSession() { return { user: { id: USER_ID, email: 'ari@example.com' } }; },
+      onAuthStateChange() { return () => {}; },
+      async requestOtp() {}, async verifyEmailOtp() {}, async signOut() {},
+    },
+    data: completeServices({
+      async loadEventContext() {
+        if (loadingNext) return nextContext.promise;
+        return completeServices().loadEventContext();
+      },
+    }),
+    views: viewsModule.createViews(document),
+    offlineQueue: { list: () => [], enqueue() {}, removeTerminal() {}, clear() {} },
+    renderQr: async () => {},
+  });
+  await controller.start();
+  email.value = 'ari@example.com';
+  otp.forEach((input) => { input.value = '9'; input.classList.add('filled'); });
+  consent.checked = true;
+  loadingNext = true;
+
+  const switching = controller.handleAuthStateChange('SIGNED_IN', {
+    user: { id: SECOND_USER_ID, email: 'bea@example.com' },
+  });
+
+  assert.equal(email.value, '');
+  assert.ok(otp.every((input) => input.value === '' && !input.classList.contains('filled')));
+  assert.equal(consent.checked, false);
+  nextContext.resolve(await completeServices().loadEventContext());
+  await switching;
+});
+
+test('every sponsor lead requires a fresh controlled consent event', async () => {
+  const document = new FakeDocument();
+  const consent = new FakeElement('input', document);
+  consent.dataset.action = 'sponsor-consent';
+  document.register('[data-bind="sponsor-consent"]', consent);
+  const recorded = [];
+  const person = scanPerson();
+  const controller = appModule.createAppController({
+    document,
+    location: { hash: '#sponsor', search: '?review=1' },
+    window: { addEventListener() {}, removeEventListener() {} },
+    config: { isDevelopment: true }, client: {},
+    auth: {
+      async getSession() { return { user: { id: USER_ID, email: 'ari@example.com' } }; },
+      onAuthStateChange() { return () => {}; },
+      async requestOtp() {}, async verifyEmailOtp() {}, async signOut() {},
+    },
+    data: completeServices({
+      async recordSponsorLead(attendeeId, status) { recorded.push([attendeeId, status]); },
+    }),
+    views: viewsModule.createViews(document),
+    connect: async () => ({ status: 'connected', person }),
+    reviewPayloads: { maya: SCAN_PAYLOAD },
+    offlineQueue: { list: () => [], enqueue() {}, removeTerminal() {}, clear() {} },
+    renderQr: async () => {},
+  });
+  await controller.start();
+  consent.checked = true;
+  await document.emit('input', { target: consent });
+
+  await controller.simulateReview('sponsor');
+  assert.equal(consent.checked, false, 'successful capture must visibly reset consent');
+  await controller.simulateReview('sponsor');
+
+  assert.deepEqual(recorded, [[SECOND_PERSON_ID, 'granted']]);
+});
+
+test('leaving sponsor mode resets consent before another attendee can be recorded', async () => {
+  const document = new FakeDocument();
+  const consent = new FakeElement('input', document);
+  consent.dataset.action = 'sponsor-consent';
+  document.register('[data-bind="sponsor-consent"]', consent);
+  const recorded = [];
+  const controller = appModule.createAppController({
+    document,
+    location: { hash: '#sponsor', search: '?review=1' },
+    window: { addEventListener() {}, removeEventListener() {} },
+    config: { isDevelopment: true }, client: {},
+    auth: {
+      async getSession() { return { user: { id: USER_ID, email: 'ari@example.com' } }; },
+      onAuthStateChange() { return () => {}; },
+      async requestOtp() {}, async verifyEmailOtp() {}, async signOut() {},
+    },
+    data: completeServices({
+      async recordSponsorLead(attendeeId) { recorded.push(attendeeId); },
+    }),
+    views: viewsModule.createViews(document),
+    connect: async () => ({ status: 'connected', person: scanPerson() }),
+    reviewPayloads: { maya: SCAN_PAYLOAD },
+    offlineQueue: { list: () => [], enqueue() {}, removeTerminal() {}, clear() {} },
+    renderQr: async () => {},
+  });
+  await controller.start();
+  consent.checked = true;
+  await document.emit('input', { target: consent });
+  const exit = new FakeElement('button', document);
+  exit.dataset.action = 'exit-sponsor';
+  await document.emit('click', { target: exit });
+
+  assert.equal(consent.checked, false);
+  await controller.simulateReview('sponsor');
+  assert.deepEqual(recorded, []);
+});
+
+test('a sponsor consent event is consumed by its attendee attempt even when connect fails', async () => {
+  const document = new FakeDocument();
+  const consent = new FakeElement('input', document);
+  consent.dataset.action = 'sponsor-consent';
+  document.register('[data-bind="sponsor-consent"]', consent);
+  const recorded = [];
+  let attempts = 0;
+  const controller = appModule.createAppController({
+    document,
+    location: { hash: '#sponsor', search: '?review=1' },
+    window: { addEventListener() {}, removeEventListener() {} },
+    config: { isDevelopment: true }, client: {},
+    auth: {
+      async getSession() { return { user: { id: USER_ID, email: 'ari@example.com' } }; },
+      onAuthStateChange() { return () => {}; },
+      async requestOtp() {}, async verifyEmailOtp() {}, async signOut() {},
+    },
+    data: completeServices({
+      async recordSponsorLead(attendeeId) { recorded.push(attendeeId); },
+    }),
+    views: viewsModule.createViews(document),
+    async connect() {
+      attempts += 1;
+      if (attempts === 1) throw new Error('first attendee rejected');
+      return { status: 'connected', person: scanPerson() };
+    },
+    reviewPayloads: { maya: SCAN_PAYLOAD },
+    offlineQueue: { list: () => [], enqueue() {}, removeTerminal() {}, clear() {} },
+    renderQr: async () => {},
+  });
+  await controller.start();
+  consent.checked = true;
+  await document.emit('input', { target: consent });
+
+  await controller.simulateReview('sponsor');
+  assert.equal(consent.checked, false);
+  await controller.simulateReview('sponsor');
+
+  assert.deepEqual(recorded, []);
+});
+
+test('leaving sponsor recovery for My QR clears hidden sponsor mode and consent', async () => {
+  const document = new FakeDocument();
+  const consent = new FakeElement('input', document);
+  consent.dataset.action = 'sponsor-consent';
+  document.register('[data-bind="sponsor-consent"]', consent);
+  const recorded = [];
+  const controller = appModule.createAppController({
+    document,
+    location: { hash: '#sponsor', search: '?review=1' },
+    window: { addEventListener() {}, removeEventListener() {} },
+    config: { isDevelopment: true }, client: {},
+    auth: {
+      async getSession() { return { user: { id: USER_ID, email: 'ari@example.com' } }; },
+      onAuthStateChange() { return () => {}; },
+      async requestOtp() {}, async verifyEmailOtp() {}, async signOut() {},
+    },
+    data: completeServices({
+      async recordSponsorLead(attendeeId) { recorded.push(attendeeId); },
+    }),
+    views: viewsModule.createViews(document),
+    connect: async () => ({ status: 'connected', person: scanPerson() }),
+    reviewPayloads: { maya: SCAN_PAYLOAD },
+    offlineQueue: { list: () => [], enqueue() {}, removeTerminal() {}, clear() {} },
+    renderQr: async () => {},
+  });
+  await controller.start();
+  consent.checked = true;
+  await document.emit('input', { target: consent });
+  const sponsorScan = new FakeElement('button', document);
+  sponsorScan.dataset.action = 'start-sponsor-scan';
+  await document.emit('click', { target: sponsorScan });
+  await controller.simulateReview('denied');
+  const myQr = new FakeElement('button', document);
+  myQr.dataset.action = 'route';
+  myQr.dataset.route = 'home';
+  await document.emit('click', { target: myQr });
+
+  assert.equal(consent.checked, false);
+  await controller.simulateReview('maya');
+  assert.deepEqual(recorded, []);
+  assert.equal(controller.getState().screen, 'connected');
+});
+
+test('a signed-out cold scan keeps raw payload only in controller memory and resumes after event load', async () => {
+  const connectStarted = deferred();
+  const connectResult = deferred();
+  const calls = [];
+  const controller = appModule.createAppController({
+    document: new FakeDocument(),
+    location: { hash: '', search: '' },
+    window: { addEventListener() {}, removeEventListener() {} },
+    config: { isDevelopment: false }, client: {},
+    auth: {
+      async getSession() { return null; },
+      onAuthStateChange() { return () => {}; },
+      async requestOtp() {}, async verifyEmailOtp() {}, async signOut() {},
+    },
+    data: completeServices(), views: viewSpy(),
+    now: () => 1_797_000_000_000,
+    async connect(_client, payload, eventId) {
+      calls.push([payload, eventId]);
+      connectStarted.resolve();
+      return connectResult.promise;
+    },
+    offlineQueue: { list: () => [], enqueue() {}, removeTerminal() {}, clear() {} },
+    renderQr: async () => {},
+  });
+  await controller.start();
+  await controller.handleScanPayload(SCAN_PAYLOAD);
+
+  assert.equal(controller.getState().screen, 'qrteaser');
+  assert.equal(controller.getState().pendingScan, null);
+  assert.ok(!JSON.stringify(controller.getState()).includes(SCAN_PAYLOAD));
+
+  const resuming = controller.handleAuthStateChange('SIGNED_IN', {
+    user: { id: USER_ID, email: 'ari@example.com' },
+  });
+  await connectStarted.promise;
+  assert.deepEqual(controller.getState().pendingScan, {
+    queued: true,
+    eventId: EVENT_ID,
+    queuedAt: 1_797_000_000_000,
+  });
+  assert.ok(!JSON.stringify(controller.getState()).includes(SCAN_PAYLOAD));
+  connectResult.resolve({ status: 'invalid', person: null });
+  await resuming;
+
+  assert.deepEqual(calls, [[SCAN_PAYLOAD, EVENT_ID]]);
+  assert.equal(controller.getState().screen, 'qrerror');
+}, { timeout: 2_000 });
+
+test('profile saves preserve the exact read-only LinkedIn value without writing it', async () => {
+  const views = viewSpy();
+  const patches = [];
+  const linkedIn = 'https://www.linkedin.com/in/ari';
+  const base = completeServices();
+  const eventContext = await base.loadEventContext();
+  eventContext.attendee.linkedinUrl = linkedIn;
+  const controller = appModule.createAppController({
+    document: new FakeDocument(),
+    location: { hash: '#settings', search: '' },
+    window: { addEventListener() {}, removeEventListener() {} },
+    config: { isDevelopment: false }, client: {},
+    auth: {
+      async getSession() { return { user: { id: USER_ID, email: 'ari@example.com' } }; },
+      onAuthStateChange() { return () => {}; },
+      async requestOtp() {}, async verifyEmailOtp() {}, async signOut() {},
+    },
+    data: completeServices({
+      async loadEventContext() { return eventContext; },
+      async updateProfile(patch) {
+        patches.push(patch);
+        return { id: ATTENDEE_ID, ...patch };
+      },
+    }),
+    views,
+    offlineQueue: { list: () => [], enqueue() {}, removeTerminal() {}, clear() {} },
+    renderQr: async () => {},
+  });
+  await controller.start();
+  await controller.saveProfile({
+    displayName: 'Ari Updated', jobTitle: 'Lead', company: 'DDX', avatarUrl: '',
+    conversationPrompt: 'Ask me about systems.', linkedinUrl: 'https://evil.example/write',
+  });
+
+  const latestProfile = views.calls.filter(([name]) => name === 'renderAuth').at(-1)?.[1]?.profile;
+  assert.equal(latestProfile.linkedinUrl, linkedIn);
+  assert.ok(!Object.hasOwn(patches[0], 'linkedinUrl'));
+});
+
+test('the camera adapter INVALID_QR callback routes to controlled invalid recovery', async () => {
+  const document = new FakeDocument();
+  document.register('[data-camera-view]', new FakeElement('video', document));
+  let cameraError;
+  const controller = appModule.createAppController({
+    document,
+    location: { hash: '#home', search: '' },
+    window: { addEventListener() {}, removeEventListener() {} },
+    config: { isDevelopment: false }, client: {},
+    auth: {
+      async getSession() { return { user: { id: USER_ID, email: 'ari@example.com' } }; },
+      onAuthStateChange() { return () => {}; },
+      async requestOtp() {}, async verifyEmailOtp() {}, async signOut() {},
+    },
+    data: completeServices(), views: viewSpy(),
+    scannerFactory(_video, _onPayload, onError) {
+      cameraError = onError;
+      return { async start() {}, destroy() {} };
+    },
+    offlineQueue: { list: () => [], enqueue() {}, removeTerminal() {}, clear() {} },
+    renderQr: async () => {},
+  });
+  await controller.start();
+  await controller.route('scan');
+  cameraError(Object.assign(new Error('Malformed DDX code'), { code: 'INVALID_QR' }));
+
+  assert.equal(controller.getState().screen, 'qrerror');
+  assert.deepEqual(controller.getState().error, { code: 'invalid', retryable: false });
+});
+
+test('the first camera action opens the primer and only a successful start grants permission', async () => {
+  const document = new FakeDocument();
+  document.register('[data-camera-view]', new FakeElement('video', document));
+  let starts = 0;
+  const controller = appModule.createAppController({
+    document,
+    location: { hash: '#home', search: '' },
+    window: { addEventListener() {}, removeEventListener() {} },
+    config: { isDevelopment: false }, client: {},
+    auth: {
+      async getSession() { return { user: { id: USER_ID, email: 'ari@example.com' } }; },
+      onAuthStateChange() { return () => {}; },
+      async requestOtp() {}, async verifyEmailOtp() {}, async signOut() {},
+    },
+    data: completeServices(), views: viewSpy(),
+    scannerFactory() {
+      return { async start() { starts += 1; }, destroy() {} };
+    },
+    offlineQueue: { list: () => [], enqueue() {}, removeTerminal() {}, clear() {} },
+    renderQr: async () => {},
+  });
+  await controller.start();
+  const startButton = new FakeElement('button', document);
+  startButton.dataset.action = 'start-camera';
+
+  await document.emit('click', { target: startButton });
+  assert.equal(controller.getState().screen, 'camperm');
+  assert.equal(controller.getState().cameraDecision, 'prompt');
+  assert.equal(starts, 0);
+
+  await document.emit('click', { target: startButton });
+  assert.equal(controller.getState().screen, 'scan');
+  assert.equal(controller.getState().cameraDecision, 'granted');
+  assert.equal(starts, 1);
+});
+
+test('a denied camera start never leaves permission marked granted', async () => {
+  const document = new FakeDocument();
+  document.register('[data-camera-view]', new FakeElement('video', document));
+  let onCameraError;
+  const controller = appModule.createAppController({
+    document,
+    location: { hash: '#home', search: '' },
+    window: { addEventListener() {}, removeEventListener() {} },
+    config: { isDevelopment: false }, client: {},
+    auth: {
+      async getSession() { return { user: { id: USER_ID, email: 'ari@example.com' } }; },
+      onAuthStateChange() { return () => {}; },
+      async requestOtp() {}, async verifyEmailOtp() {}, async signOut() {},
+    },
+    data: completeServices(), views: viewSpy(),
+    scannerFactory(_video, _onPayload, onError) {
+      onCameraError = onError;
+      return {
+        async start() {
+          onCameraError(Object.assign(new Error('Permission denied'), { name: 'NotAllowedError' }));
+        },
+        destroy() {},
+      };
+    },
+    offlineQueue: { list: () => [], enqueue() {}, removeTerminal() {}, clear() {} },
+    renderQr: async () => {},
+  });
+  await controller.start();
+  const startButton = new FakeElement('button', document);
+  startButton.dataset.action = 'start-camera';
+  await document.emit('click', { target: startButton });
+  await document.emit('click', { target: startButton });
+
+  assert.equal(controller.getState().screen, 'camdenied');
+  assert.equal(controller.getState().cameraDecision, 'denied');
+});
+
+test('a stopped camera start cannot attach its late error after sign-out', async () => {
+  const document = new FakeDocument();
+  document.register('[data-camera-view]', new FakeElement('video', document));
+  const cameraStart = deferred();
+  let destroys = 0;
+  const controller = appModule.createAppController({
+    document,
+    location: { hash: '#home', search: '' },
+    window: { addEventListener() {}, removeEventListener() {} },
+    config: { isDevelopment: false }, client: {},
+    auth: {
+      async getSession() { return { user: { id: USER_ID, email: 'ari@example.com' } }; },
+      onAuthStateChange() { return () => {}; },
+      async requestOtp() {}, async verifyEmailOtp() {}, async signOut() {},
+    },
+    data: completeServices(), views: viewSpy(),
+    scannerFactory() {
+      return {
+        async start() { return cameraStart.promise; },
+        destroy() { destroys += 1; },
+      };
+    },
+    offlineQueue: { list: () => [], enqueue() {}, removeTerminal() {}, clear() {} },
+    renderQr: async () => {},
+  });
+  await controller.start();
+  const startButton = new FakeElement('button', document);
+  startButton.dataset.action = 'start-camera';
+  await document.emit('click', { target: startButton });
+  const opening = document.emit('click', { target: startButton });
+  await controller.signOut();
+  cameraStart.reject(Object.assign(new Error('late camera denial'), { name: 'NotAllowedError' }));
+  await opening;
+
+  assert.equal(destroys, 1);
+  assert.equal(controller.getState().screen, 'signin');
+  assert.equal(controller.getState().error, null);
+});
+
+test('rendering a newly selected person always rebinds the visible note status', () => {
+  const document = new FakeDocument();
+  const status = new FakeElement('span', document);
+  document.register('[data-note-status]', status);
+  const views = viewsModule.createViews(document);
+
+  views.renderPerson(scanPerson({ connectionId: CONNECTION_ID, attendeeId: PERSON_ID }));
+  views.renderPerson(scanPerson({ connectionId: SECOND_CONNECTION_ID, attendeeId: SECOND_PERSON_ID }));
+
+  assert.equal(status.dataset.connectionId, SECOND_CONNECTION_ID);
+  assert.equal(status.dataset.status, 'saved');
+});
+
+test('local OTP errors are exposed through the accessible error surface without private input', async () => {
+  const document = new FakeDocument();
+  const panel = new FakeElement('div', document);
+  const title = new FakeElement('b', document);
+  const message = new FakeElement('p', document);
+  document.register('[data-error-panel]', panel);
+  document.register('[data-bind="error-title"]', title);
+  document.register('[data-bind="error-message"]', message);
+  const controller = appModule.createAppController({
+    document,
+    location: { hash: '#sent', search: '' },
+    window: { addEventListener() {}, removeEventListener() {} },
+    config: { isDevelopment: false }, client: {},
+    auth: {
+      async getSession() { return null; }, onAuthStateChange() { return () => {}; },
+      async requestOtp() {}, async verifyEmailOtp() {}, async signOut() {},
+    },
+    data: completeServices(), views: viewsModule.createViews(document),
+    offlineQueue: { list: () => [], enqueue() {}, removeTerminal() {}, clear() {} },
+    renderQr: async () => {},
+  });
+  await controller.start();
+  await controller.verifyOtp('private@example.com', '12');
+
+  assert.equal(panel.hidden, false);
+  assert.equal(title.textContent, 'Code not recognized');
+  assert.equal(message.textContent, 'Enter all six digits and try again.');
+  assert.doesNotMatch(`${title.textContent} ${message.textContent}`, /private@example\.com|\b12\b/);
+});
+
+test('profile and onboarding failures stay visible on their active screen with privacy-safe copy', async () => {
+  for (const onboarding of [false, true]) {
+    const document = new FakeDocument();
+    const panel = new FakeElement('div', document);
+    const title = new FakeElement('b', document);
+    const message = new FakeElement('p', document);
+    document.register('[data-error-panel]', panel);
+    document.register('[data-bind="error-title"]', title);
+    document.register('[data-bind="error-message"]', message);
+    const base = completeServices();
+    const context = await base.loadEventContext();
+    if (onboarding) {
+      Object.assign(context.attendee, {
+        displayName: 'ari',
+        jobTitle: null,
+        company: null,
+        avatarUrl: null,
+        conversationPrompt: null,
+      });
+    }
+    const controller = appModule.createAppController({
+      document,
+      location: { hash: onboarding ? '#home' : '#settings', search: '' },
+      window: { addEventListener() {}, removeEventListener() {} },
+      config: { isDevelopment: false }, client: {},
+      auth: {
+        async getSession() { return { user: { id: USER_ID, email: 'ari@example.com' } }; },
+        onAuthStateChange() { return () => {}; },
+        async requestOtp() {}, async verifyEmailOtp() {}, async signOut() {},
+      },
+      data: completeServices({
+        async loadEventContext() { return context; },
+        async updateProfile() {
+          throw Object.assign(new Error('private database row and token'), {
+            code: onboarding ? 'network_error' : '42501',
+          });
+        },
+      }),
+      views: viewsModule.createViews(document),
+      offlineQueue: { list: () => [], enqueue() {}, removeTerminal() {}, clear() {} },
+      renderQr: async () => {},
+    });
+    await controller.start();
+    assert.equal(controller.getState().screen, onboarding ? 'onboard' : 'settings');
+    await controller.saveProfile({
+      displayName: 'Ari', jobTitle: '', company: '', avatarUrl: '', conversationPrompt: '',
+    }, { onboarding });
+
+    assert.equal(controller.getState().screen, onboarding ? 'onboard' : 'settings');
+    assert.equal(panel.hidden, false);
+    assert.ok(title.textContent && message.textContent);
+    assert.doesNotMatch(`${title.textContent} ${message.textContent}`, /private|database|token/i);
+  }
+});
+
+test('a stale sign-out rejection cannot attach an error to a newly loaded principal', async () => {
+  const oldSignOut = deferred();
+  const views = viewSpy();
+  const controller = appModule.createAppController({
+    document: new FakeDocument(),
+    location: { hash: '#home', search: '' },
+    window: { addEventListener() {}, removeEventListener() {} },
+    config: { isDevelopment: false }, client: {},
+    auth: {
+      async getSession() { return { user: { id: USER_ID, email: 'ari@example.com' } }; },
+      onAuthStateChange() { return () => {}; },
+      async requestOtp() {}, async verifyEmailOtp() {},
+      async signOut() { return oldSignOut.promise; },
+    },
+    data: completeServices(), views,
+    offlineQueue: { list: () => [], enqueue() {}, removeTerminal() {}, clear() {} },
+    renderQr: async () => {},
+  });
+  await controller.start();
+  const signingOut = controller.signOut();
+  await controller.handleAuthStateChange('SIGNED_IN', {
+    user: { id: SECOND_USER_ID, email: 'bea@example.com' },
+  });
+  oldSignOut.reject(Object.assign(new Error('Failed to fetch stale sign-out'), { code: 'network_error' }));
+  await signingOut;
+
+  assert.equal(controller.getState().session.userId, SECOND_USER_ID);
+  assert.equal(controller.getState().error, null);
+  assert.equal(views.calls.filter(([name]) => name === 'showError').at(-1)?.[1], null);
+});
+
+test('a stale sign-out success cannot clear a newly loaded principal', async () => {
+  const oldSignOut = deferred();
+  const controller = appModule.createAppController({
+    document: new FakeDocument(),
+    location: { hash: '#home', search: '' },
+    window: { addEventListener() {}, removeEventListener() {} },
+    config: { isDevelopment: false }, client: {},
+    auth: {
+      async getSession() { return { user: { id: USER_ID, email: 'ari@example.com' } }; },
+      onAuthStateChange() { return () => {}; },
+      async requestOtp() {}, async verifyEmailOtp() {},
+      async signOut() { return oldSignOut.promise; },
+    },
+    data: completeServices(), views: viewSpy(),
+    offlineQueue: { list: () => [], enqueue() {}, removeTerminal() {}, clear() {} },
+    renderQr: async () => {},
+  });
+  await controller.start();
+  const signingOut = controller.signOut();
+  await controller.handleAuthStateChange('SIGNED_IN', {
+    user: { id: SECOND_USER_ID, email: 'bea@example.com' },
+  });
+  oldSignOut.resolve();
+  await signingOut;
+
+  assert.equal(controller.getState().session.userId, SECOND_USER_ID);
+  assert.equal(controller.getState().error, null);
+});
+
+test('route transitions focus their new screen exactly once', async () => {
+  const views = viewSpy();
+  const controller = appModule.createAppController({
+    document: new FakeDocument(),
+    location: { hash: '#home', search: '' },
+    window: { addEventListener() {}, removeEventListener() {} },
+    config: { isDevelopment: false }, client: {},
+    auth: {
+      async getSession() { return { user: { id: USER_ID, email: 'ari@example.com' } }; },
+      onAuthStateChange() { return () => {}; },
+      async requestOtp() {}, async verifyEmailOtp() {}, async signOut() {},
+    },
+    data: completeServices(), views,
+    offlineQueue: { list: () => [], enqueue() {}, removeTerminal() {}, clear() {} },
+    renderQr: async () => {},
+  });
+  await controller.start();
+  views.calls.length = 0;
+
+  await controller.route('agenda');
+  await controller.route('agenda');
+
+  assert.deepEqual(
+    views.calls.filter(([name]) => name === 'focusScreenDestination').map(([, id]) => id),
+    ['agenda'],
+  );
+});
+
+test('controller direct routes are authenticated and safe when signed out', async () => {
+  const makeController = (session) => appModule.createAppController({
+    document: new FakeDocument(),
+    location: { hash: '#agenda', search: '' },
+    window: { addEventListener() {}, removeEventListener() {} },
+    config: { isDevelopment: false }, client: {},
+    auth: {
+      async getSession() { return session; }, onAuthStateChange() { return () => {}; },
+      async requestOtp() {}, async verifyEmailOtp() {}, async signOut() {},
+    },
+    data: completeServices(), views: viewSpy(),
+    offlineQueue: { list: () => [], enqueue() {}, removeTerminal() {}, clear() {} },
+    renderQr: async () => {},
+  });
+  const signedOut = makeController(null);
+  await signedOut.start();
+  const authenticated = makeController({ user: { id: USER_ID, email: 'ari@example.com' } });
+  await authenticated.start();
+
+  assert.equal(signedOut.getState().screen, 'signin');
+  assert.equal(authenticated.getState().screen, 'agenda');
 });

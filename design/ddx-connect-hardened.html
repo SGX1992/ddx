@@ -673,9 +673,9 @@ button.inforow{width:100%;border:0;background:transparent;color:inherit;font:inh
 .utility-surface .emptywrap p{color:var(--muted)}
 .utility-surface .profiledock{background:linear-gradient(transparent,var(--warm-paper) 30%)}
 .profile-groups{padding:6px 20px 148px}.profile-group{margin-top:14px;border-radius:18px;overflow:hidden;background:var(--surface-white);box-shadow:0 6px 20px rgba(17,17,15,.05)}.profile-group-title{padding:16px 4px 7px;color:#686862;font-size:12px;font-weight:800;letter-spacing:.11em;text-transform:uppercase}
-.profile-row{min-height:66px;padding:13px 15px;border-bottom:1px solid rgba(17,17,15,.08);display:flex;align-items:center;gap:13px}.profile-row:last-child{border-bottom:0}.profile-row .optional-icon{width:36px;height:36px}.profile-row label{display:block;font-size:12px;font-weight:700;color:var(--muted);margin-bottom:4px}.profile-row input{width:100%;min-height:44px;border:0;outline:0;background:transparent;color:var(--ink);font:600 14px var(--sans)}.profile-row .copy{font-size:13px;line-height:1.45}.profile-row .copy b{display:block;font-size:14px}.profile-row .copy span{display:block;color:var(--muted);margin-top:3px}
+.profile-row{min-height:66px;padding:13px 15px;border-bottom:1px solid rgba(17,17,15,.08);display:flex;align-items:center;gap:13px}.profile-row:last-child{border-bottom:0}.profile-row .optional-icon{width:36px;height:36px}.profile-row label{display:block;font-size:12px;font-weight:700;color:var(--muted);margin-bottom:4px}.profile-row input{width:100%;min-height:44px;border:0;outline:0;background:transparent;color:var(--ink);font:600 14px var(--sans)}.profile-row input:focus-visible{outline:2px solid var(--ink);outline-offset:2px;border-radius:4px}.profile-row .copy{font-size:13px;line-height:1.45}.profile-row .copy b{display:block;font-size:14px}.profile-row .copy span{display:block;color:var(--muted);margin-top:3px}
 .agenda-date{font-size:12px;color:var(--mut)}
-.config-error-panel{margin:18px 0 0;padding:14px 16px;border:1px solid rgba(17,17,15,.16);border-radius:var(--r2);background:var(--surface-white);color:var(--ink);text-align:left}.config-error-panel b{display:block;font-size:14px}.config-error-panel p{margin-top:4px;color:var(--muted);font-size:13px;line-height:1.45}
+.config-error-panel{position:absolute;z-index:95;left:16px;right:16px;bottom:max(92px,calc(env(safe-area-inset-bottom) + 74px));margin:0;padding:14px 16px;border:1px solid rgba(17,17,15,.16);border-radius:var(--r2);background:var(--surface-white);box-shadow:0 12px 34px rgba(0,0,0,.22);color:var(--ink);text-align:left}.config-error-panel b{display:block;font-size:14px}.config-error-panel p{margin-top:4px;color:var(--muted);font-size:13px;line-height:1.45}
 .loading-hook{display:flex;align-items:center;justify-content:center;gap:9px;min-height:44px;color:var(--muted);font-size:13px;font-weight:650}.loading-hook .spin{width:16px;height:16px}
 .consent-row{display:flex;align-items:flex-start;gap:11px;margin:14px 0;padding:13px 14px;border:1px solid var(--line2);border-radius:var(--r2);font-size:13px;line-height:1.4;color:var(--mut)}.consent-row input{width:22px;height:22px;accent-color:var(--yellow);flex:0 0 auto}
 .profile-row input[readonly]{color:#74746e;cursor:not-allowed}
@@ -701,7 +701,6 @@ button.inforow{width:100%;border:0;background:transparent;color:inherit;font:inh
       <p class="finehint rv">Email me a code — we’ll send a 6-digit code and a sign-in link. No password needed.</p>
       <button class="reviewlink rv" data-review-only data-action="set-scenario" data-scenario="cold-scan" hidden>Review hardened states <span aria-hidden="true">→</span></button>
       <div class="loading-hook rv" data-loading hidden><span class="spin"></span>Loading your event lens…</div>
-      <div class="config-error-panel rv" data-error-panel role="alert" tabindex="-1" hidden><b data-bind="error-title"></b><p data-bind="error-message"></p><button class="secondary-action" data-error-retry data-action="route" data-route="signin" hidden>Try again</button></div>
       <div class="entry-event-badge rv"><b>DDX San Diego · Sept 17</b><span>The Inflection Point</span></div>
     </div></div>
   </section>
@@ -862,7 +861,7 @@ button.inforow{width:100%;border:0;background:transparent;color:inherit;font:inh
   <!-- ============ CAMERA PRIMING (A4) ============ -->
   <section class="screen utility-surface" id="camperm">
     <div class="topbar">
-      <button class="iconbtn" aria-label="Back" data-action="route" data-route="home"><svg class="ic" viewBox="0 0 24 24"><path d="M19 12H5M12 19l-7-7 7-7"/></svg></button>
+      <button class="iconbtn" aria-label="Back" data-action="scanner-back"><svg class="ic" viewBox="0 0 24 24"><path d="M19 12H5M12 19l-7-7 7-7"/></svg></button>
       <span></span><span style="width:44px"></span>
     </div>
     <div class="wrap">
@@ -1202,6 +1201,7 @@ button.inforow{width:100%;border:0;background:transparent;color:inherit;font:inh
     </div>
   </div>
 
+  <div class="config-error-panel" data-error-panel role="alert" aria-live="assertive" tabindex="-1" hidden><b data-bind="error-title"></b><p data-bind="error-message"></p><button class="secondary-action" data-error-retry data-action="route" data-route="signin" hidden>Try again</button></div>
   <div class="toast" id="toast" role="status" aria-live="polite">Saved</div>
   </div></div>
 </div>

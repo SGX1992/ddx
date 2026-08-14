@@ -6,6 +6,7 @@ const EVENT_COLUMNS = 'event_id,event_slug,event_name,starts_at,ends_at,timezone
 const AGENDA_COLUMNS = 'id,event_id,title,description,starts_at,ends_at,location,track,speaker_names';
 const CONNECTION_COLUMNS = 'connection_id,event_id,connected_at,attendee_id,display_name,job_title,company,avatar_url,conversation_prompt,email,phone,linkedin_url,note_id,note,tags,note_updated_at';
 const PROFILE_COLUMNS = 'id,display_name,job_title,company,avatar_url,conversation_prompt';
+const SELF_CONTACT_COLUMNS = 'linkedin_url';
 const SPONSOR_COLUMNS = 'sponsor_id,event_id,event_name,sponsor_slug,sponsor_name,description,logo_url,membership_id,membership_role,lead_count';
 const LEAD_COLUMNS = 'id,sponsor_id,attendee_id,consent_status,captured_at';
 const NOW = '2026-08-13T12:00:00.000Z';
@@ -56,7 +57,7 @@ function eventRow(overrides = {}) {
   };
 }
 
-function normalizedContext(row) {
+function normalizedContext(row, linkedinUrl = null) {
   return {
     event: {
       id: row.event_id, slug: row.event_slug, name: row.event_name,
@@ -66,7 +67,7 @@ function normalizedContext(row) {
     attendee: {
       id: row.attendee_id, displayName: row.display_name, jobTitle: row.job_title,
       company: row.company, avatarUrl: row.avatar_url,
-      conversationPrompt: row.conversation_prompt,
+      conversationPrompt: row.conversation_prompt, linkedinUrl,
     },
     registration: {
       id: row.registration_id, badgeNumber: row.badge_number, qrToken: row.qr_token,
@@ -88,11 +89,22 @@ const upcomingContextCalls = (columns = EVENT_COLUMNS) => [
   ['limit', 1], ['maybeSingle'],
 ];
 
+const selfContactCalls = (attendeeId) => [
+  ['from', 'attendee_contacts'], ['select', SELF_CONTACT_COLUMNS],
+  ['eq', 'attendee_id', attendeeId], ['maybeSingle'],
+];
+
 test('loadEventContext returns the deterministic active registration with an exact limited query', async () => {
   const row = eventRow();
-  const client = fakeClient([{ data: row, error: null }]);
-  assert.deepEqual(await service(client).loadEventContext(), normalizedContext(row));
-  assert.deepEqual(client.calls, activeContextCalls());
+  const client = fakeClient([
+    { data: row, error: null },
+    { data: { linkedin_url: 'https://linkedin.com/in/ari' }, error: null },
+  ]);
+  assert.deepEqual(
+    await service(client).loadEventContext(),
+    normalizedContext(row, 'https://linkedin.com/in/ari'),
+  );
+  assert.deepEqual(client.calls, [...activeContextCalls(), ...selfContactCalls(row.attendee_id)]);
 });
 
 test('loadEventContext falls back to the earliest upcoming registration', async () => {
@@ -100,9 +112,14 @@ test('loadEventContext falls back to the earliest upcoming registration', async 
     event_id: 'event-future', event_status: 'draft',
     starts_at: '2026-09-01T09:00:00Z', ends_at: '2026-09-01T17:00:00Z',
   });
-  const client = fakeClient([{ data: null, error: null }, { data: future, error: null }]);
+  const client = fakeClient([
+    { data: null, error: null }, { data: future, error: null },
+    { data: null, error: null },
+  ]);
   assert.deepEqual(await service(client).loadEventContext(), normalizedContext(future));
-  assert.deepEqual(client.calls, [...activeContextCalls(), ...upcomingContextCalls()]);
+  assert.deepEqual(client.calls, [
+    ...activeContextCalls(), ...upcomingContextCalls(), ...selfContactCalls(future.attendee_id),
+  ]);
 });
 
 test('loadEventContext returns null for zero active or upcoming registrations', async () => {
@@ -113,9 +130,13 @@ test('loadEventContext returns null for zero active or upcoming registrations', 
 
 test('loadEventContext limits multi-registration results to the earliest active row', async () => {
   const earliest = eventRow({ event_id: 'event-earliest' });
-  const client = fakeClient([{ data: earliest, error: null }]);
+  const client = fakeClient([
+    { data: earliest, error: null }, { data: { linkedin_url: null }, error: null },
+  ]);
   assert.equal((await service(client).loadEventContext()).event.id, 'event-earliest');
-  assert.deepEqual(client.calls, activeContextCalls());
+  assert.deepEqual(client.calls, [
+    ...activeContextCalls(), ...selfContactCalls(earliest.attendee_id),
+  ]);
 });
 
 test('loadAgenda emits the exact event-scoped ordered read and normalizes rows', async () => {
@@ -357,7 +378,7 @@ test('recordSponsorLead returns a fixed safe error if neither path yields a row'
 });
 
 test('all data reads use exact column lists without wildcard or authorization columns', async () => {
-  const selectLists = [EVENT_COLUMNS, AGENDA_COLUMNS, CONNECTION_COLUMNS, PROFILE_COLUMNS, SPONSOR_COLUMNS, LEAD_COLUMNS, 'attendee_id'];
+  const selectLists = [EVENT_COLUMNS, AGENDA_COLUMNS, CONNECTION_COLUMNS, PROFILE_COLUMNS, SELF_CONTACT_COLUMNS, SPONSOR_COLUMNS, LEAD_COLUMNS, 'attendee_id'];
   for (const columns of selectLists) {
     assert.doesNotMatch(columns, /(^|,)\*(,|$)|auth_user_id|created_by_attendee_id|owner_attendee_id/);
   }

@@ -36,6 +36,10 @@ const REVIEW_ROUTES = Object.freeze({
   'people-empty': 'list',
 });
 
+const SPONSOR_FLOW_SCREENS = new Set([
+  'sponsor', 'camperm', 'scan', 'connecting', 'networkerror', 'qrerror', 'camdenied',
+]);
+
 function canonicalId(value) {
   return typeof value === 'string' ? value.trim().toLowerCase() : value;
 }
@@ -229,6 +233,7 @@ export function createAppController(options = {}) {
   let currentEmail = '';
   let cachedError = null;
   let scanner = null;
+  let scannerStart = null;
   let sponsorMode = false;
   let sponsorConsent = false;
   let agendaFilter = 'all';
@@ -284,14 +289,20 @@ export function createAppController(options = {}) {
   }
 
   function renderPrivateEmpty() {
-    views.renderAuth({ email: '', currentUser: null, profile: null });
+    views.renderAuth({ email: '', currentUser: null, profile: null, clearSensitive: true });
     views.renderEvent({ event: null, currentUser: null, nextSession: null, agendaCount: 0 });
     views.renderAgenda([], { query: '', filter: 'all' });
     views.renderConnections([], { query: '', eventName: 'your event' });
     views.renderPerson(null);
     void Promise.resolve(views.renderMyQr({ profile: null, payload: null, drawQr }))
       .catch(() => {});
-    views.renderSponsor({ sponsor: null, person: null, count: 0, enabled: false });
+    views.renderSponsor({
+      sponsor: null,
+      person: null,
+      count: 0,
+      enabled: false,
+      consent: false,
+    });
     views.showError(null);
   }
 
@@ -299,23 +310,63 @@ export function createAppController(options = {}) {
     if (!scanner) return;
     const active = scanner;
     scanner = null;
+    scannerStart = null;
     active.destroy();
+  }
+
+  async function ensureCameraStarted() {
+    if (scanner) return scannerStart ?? true;
+    const video = documentObject.querySelector('[data-camera-view]');
+    if (!video) return false;
+    const active = scannerFactory(
+      video,
+      (payload) => { void handleScanPayload(payload); },
+      (error) => { handleCameraError(error); },
+    );
+    scanner = active;
+    const starting = (async () => {
+      try {
+        await active.start();
+        return scanner === active;
+      } catch (error) {
+        if (scanner !== active) return false;
+        scanner = null;
+        scannerStart = null;
+        active.destroy();
+        handleCameraError(error);
+        return false;
+      }
+    })();
+    scannerStart = starting;
+    const startedCamera = await starting;
+    if (scanner === active) scannerStart = null;
+    return startedCamera;
   }
 
   async function syncCamera(screen = store.getState().screen) {
     if (screen !== 'scan') {
       stopCamera();
-      return;
+      return false;
     }
-    if (scanner) return;
-    const video = documentObject.querySelector('[data-camera-view]');
-    if (!video) return;
-    scanner = scannerFactory(
-      video,
-      (payload) => { void handleScanPayload(payload); },
-      (error) => { handleCameraError(error); },
-    );
-    await scanner.start();
+    const startedCamera = await ensureCameraStarted();
+    if (startedCamera && store.getState().screen === 'scan'
+      && store.getState().cameraDecision !== 'granted') {
+      store.setState({ cameraDecision: 'granted', error: null });
+    }
+    return startedCamera;
+  }
+
+  async function beginCameraAction() {
+    const state = store.getState();
+    if (state.screen !== 'camperm' && state.cameraDecision !== 'granted') {
+      await route('camperm');
+      return false;
+    }
+    const startedCamera = await ensureCameraStarted();
+    if (!startedCamera || store.getState().screen === 'camdenied') return false;
+    cachedError = null;
+    store.setState({ screen: 'scan', cameraDecision: 'granted', error: null });
+    return true;
   }
 
   function renderState(state = store.getState()) {
@@ -353,6 +404,7 @@ export function createAppController(options = {}) {
       person: selected,
       count: state.sponsorContext?.count ?? 0,
       enabled: state.sponsorContext !== null,
+      consent: sponsorConsent,
     });
     if (state.screen === 'connected') views.burst?.();
     void syncCamera(state.screen).catch((error) => handleCameraError(error));
@@ -566,6 +618,7 @@ export function createAppController(options = {}) {
       store.setState({
         ...projection,
         screen,
+        pendingScan,
         loading: false,
         syncState: 'synced',
         error: null,
@@ -654,9 +707,11 @@ export function createAppController(options = {}) {
   async function saveProfile(values, { onboarding = false } = {}) {
     const patch = sanitizeProfilePatch(values);
     const saveGeneration = generation;
+    const existingLinkedinUrl = currentProfileView()?.linkedinUrl ?? null;
     try {
-      const updated = normalizeProfile(await data.updateProfile(patch));
+      const response = normalizeProfile(await data.updateProfile(patch));
       if (destroyed || saveGeneration !== generation) return null;
+      const updated = response ? { ...response, linkedinUrl: existingLinkedinUrl } : null;
       if (updated?.id) profileViews.set(updated.id, updated);
       const state = store.getState();
       if (state.session && updated?.id) {
@@ -740,18 +795,24 @@ export function createAppController(options = {}) {
     store.route('qrerror');
   }
 
-  async function recordSponsorPerson(person, expectedGeneration = generation) {
+  async function recordSponsorPerson(
+    person,
+    expectedGeneration = generation,
+    consentGranted = false,
+  ) {
     const sponsorState = store.getState().sponsorContext;
     if (!sponsorState) {
       throw Object.assign(new Error('Sponsor membership is required'), { code: 'FORBIDDEN' });
     }
-    if (!sponsorConsent) {
+    if (!consentGranted) {
       views.showToast?.('Confirm attendee consent before saving');
       store.route('sponsor');
       return;
     }
     await data.recordSponsorLead(person.attendeeId, 'granted');
     if (destroyed || expectedGeneration !== generation) return;
+    sponsorConsent = false;
+    views.setSponsorConsent?.(false);
     const context = normalizeSponsorContext(await data.loadSponsorContext());
     if (destroyed || expectedGeneration !== generation) return;
     if (context) {
@@ -786,6 +847,12 @@ export function createAppController(options = {}) {
       }
       store.route('qrteaser');
       return null;
+    }
+
+    const sponsorConsentForAttempt = sponsorMode && sponsorConsent;
+    if (sponsorMode) {
+      sponsorConsent = false;
+      views.setSponsorConsent?.(false);
     }
 
     if (offline) {
@@ -842,7 +909,9 @@ export function createAppController(options = {}) {
         syncState: 'synced',
         error: null,
       });
-      if (sponsorMode) await recordSponsorPerson(person, scanGeneration);
+      if (sponsorMode) {
+        await recordSponsorPerson(person, scanGeneration, sponsorConsentForAttempt);
+      }
       else if (result.status === 'duplicate') setScanError('duplicate', person);
       else store.route('connected');
       return result;
@@ -868,6 +937,10 @@ export function createAppController(options = {}) {
   }
 
   function handleCameraError(error) {
+    if (error?.code === 'INVALID_QR') {
+      setScanError('invalid');
+      return;
+    }
     const uiError = toUiError(error);
     if (uiError.code === 'CAMERA_DENIED') {
       cachedError = uiError;
@@ -944,6 +1017,12 @@ export function createAppController(options = {}) {
     scheduleNoteSave(connectionId);
   }
 
+  function leaveSponsorMode() {
+    sponsorMode = false;
+    sponsorConsent = false;
+    views.setSponsorConsent?.(false);
+  }
+
   function toggleTag(connectionId, tag) {
     const person = connectionViews.get(connectionId);
     const normalizedTag = requiredText(tag);
@@ -957,6 +1036,7 @@ export function createAppController(options = {}) {
   }
 
   async function route(screen) {
+    if (sponsorMode && !SPONSOR_FLOW_SCREENS.has(screen)) leaveSponsorMode();
     const destination = store.route(screen);
     await syncCamera(destination);
     return destination;
@@ -989,9 +1069,12 @@ export function createAppController(options = {}) {
 
   async function signOut() {
     clearPrivateData();
+    const signOutGeneration = generation;
     try {
       await auth.signOut();
+      if (destroyed || signOutGeneration !== generation) return;
     } catch (error) {
+      if (destroyed || signOutGeneration !== generation) return;
       showFailure(error);
     }
   }
@@ -1079,7 +1162,7 @@ export function createAppController(options = {}) {
     }
     if (name === 'sponsor') sponsorMode = true;
     if (cachedError) store.setState({ error: projectError(cachedError) });
-    void route(REVIEW_ROUTES[name]).then(() => views.focusScreenDestination?.(REVIEW_ROUTES[name]));
+    void route(REVIEW_ROUTES[name]);
   }
 
   async function onClick(event) {
@@ -1090,10 +1173,8 @@ export function createAppController(options = {}) {
     else if (action === 'request-otp') {
       await requestOtp(documentObject.querySelector('[data-value="auth-email"]')?.value ?? currentEmail);
     } else if (action === 'verify-otp') await verifyOtp(currentEmail, otpValue());
-    else if (action === 'start-camera') {
-      store.setState({ cameraDecision: 'granted' });
-      await route('scan');
-    } else if (action === 'scanner-back') await route(sponsorMode ? 'sponsor' : 'home');
+    else if (action === 'start-camera') await beginCameraAction();
+    else if (action === 'scanner-back') await route(sponsorMode ? 'sponsor' : 'home');
     else if (action === 'open-profile') {
       profileReturnScreen = target.dataset.origin || store.getState().screen;
       await route('settings');
@@ -1133,10 +1214,10 @@ export function createAppController(options = {}) {
       if (!store.getState().sponsorContext) views.showToast?.('Sponsor membership is required');
       else {
         sponsorMode = true;
-        await route('scan');
+        await beginCameraAction();
       }
     } else if (action === 'exit-sponsor') {
-      sponsorMode = false;
+      leaveSponsorMode();
       await route('home');
     } else if (action === 'toggle-sponsor-notes') {
       const panel = documentObject.querySelector('[data-bind="sponsor-notes"]');
@@ -1160,7 +1241,10 @@ export function createAppController(options = {}) {
     documentObject.addEventListener('input', onInput);
     documentObject.addEventListener('keydown', onKeyDown);
     documentObject.addEventListener('paste', onPaste);
-    stateUnsubscribe = store.subscribe((next) => renderState(next));
+    stateUnsubscribe = store.subscribe((next, previous) => {
+      renderState(next);
+      if (next.screen !== previous.screen) views.focusScreenDestination?.(next.screen);
+    });
     renderState();
 
     try {

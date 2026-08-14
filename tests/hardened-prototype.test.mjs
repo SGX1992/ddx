@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { dirname, resolve } from 'node:path';
 import test from 'node:test';
 
-import { SCREEN_IDS } from '../src/state.js';
+import { SCREEN_IDS, resolveInitialScreen } from '../src/state.js';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const prototypePath = resolve(here, '../design/ddx-connect-hardened.html');
@@ -230,7 +230,6 @@ test('preserves a cold-scanned connection through authentication', () => {
   assert.match(screen(html, 'qrteaser'), /scan is held safely/i);
   assert.match(screen(html, 'notfound'), /Nothing was lost/i);
   assert.match(screen(html, 'autherror'), /pending scan is safe/i);
-  assert.match(readLiveModules(), /pendingPayload[\s\S]*pendingScan/);
 });
 
 test('uses real six-digit OTP actions without a deterministic production code', () => {
@@ -560,14 +559,12 @@ test('opens review scenarios from Profile as an accessible dialog', () => {
   assert.match(readFileSync(appPath, 'utf8'), /event\.key === 'Escape'[\s\S]*views\.closeDialog/);
 });
 
-test('restores focus on dialog dismissal but moves it to the selected destination', () => {
+test('restores focus when the review dialog is dismissed', () => {
   const html = readPrototype();
   const modules = readLiveModules();
   assert.match(modules, /function closeDialog\([\s\S]*if \(restoreFocus\) dialogReturnFocus\?\.focus/);
   assert.match(html, /data-action="close-review-menu"/);
   assert.match(modules, /event\.key === 'Escape'[\s\S]*views\.closeDialog/);
-  assert.match(modules, /function setScenario\(name\)[\s\S]*restoreFocus: false[\s\S]*focusScreenDestination/);
-  assert.match(modules, /function focusScreenDestination\(id\)[\s\S]*querySelector\?\.\('h1,h2,h3'\)[\s\S]*setAttribute\('tabindex', '-1'\)[\s\S]*target\.focus/);
 });
 
 test('renders distinct invalid, self, and duplicate QR recovery copy', () => {
@@ -585,16 +582,12 @@ test('renders distinct invalid, self, and duplicate QR recovery copy', () => {
   assert.match(views, /invalid:[\s\S]*primaryLabel: 'Scan again'[\s\S]*secondaryLabel: 'My QR'/);
 });
 
-test('records sponsor captures through the consent-gated live adapter and reloads the count', () => {
+test('exposes the controlled sponsor consent and count surface', () => {
   const html = readPrototype();
   const sponsor = screen(html, 'sponsor');
   assert.match(sponsor, /id="sponsor-count"/);
   assert.match(sponsor, /id="sponsor-count-value"/);
   assert.match(sponsor, /data-bind="sponsor-consent"/);
-  const app = readFileSync(appPath, 'utf8');
-  assert.match(app, /if \(!sponsorConsent\)[\s\S]*Confirm attendee consent/);
-  assert.match(app, /recordSponsorLead\(person\.attendeeId, 'granted'\)/);
-  assert.match(app, /loadSponsorContext\(\)[\s\S]*sponsorViews\.set/);
 });
 
 test('retains reduced-motion fallbacks', () => {
@@ -604,10 +597,38 @@ test('retains reduced-motion fallbacks', () => {
 });
 
 test('supports direct links to each review screen', () => {
-  const modules = readLiveModules();
-  assert.match(modules, /screenFromHash\(hash\)/);
-  assert.match(modules, /resolveInitialScreen/);
-  assert.match(modules, /locationObject\.hash/);
+  assert.equal(resolveInitialScreen({
+    hash: '#agenda', session: null, profileComplete: false, pendingScan: null,
+  }), 'signin');
+  assert.equal(resolveInitialScreen({
+    hash: '#agenda', session: {}, profileComplete: true, pendingScan: null,
+  }), 'agenda');
+  assert.equal(resolveInitialScreen({
+    hash: '#qrteaser', session: null, profileComplete: false, pendingScan: null,
+  }), 'signin');
+});
+
+test('keeps the accessible error panel visible outside every routed screen', () => {
+  const html = readPrototype();
+  const panel = html.match(/<div\b[^>]*data-error-panel[^>]*>/i);
+  assert.ok(panel, 'a global error panel should exist');
+  assert.match(panel[0], /role="alert"/i);
+  assert.match(panel[0], /aria-live="assertive"/i);
+  const panelIndex = html.indexOf(panel[0]);
+  for (const candidate of html.matchAll(/<section\b[^>]*class="[^"]*\bscreen\b[^"]*"[^>]*>[\s\S]*?<\/section>/gi)) {
+    assert.ok(
+      panelIndex < candidate.index || panelIndex >= candidate.index + candidate[0].length,
+      'the global error panel must not be hidden with an inactive screen',
+    );
+  }
+});
+
+test('gives editable profile fields a visible keyboard focus treatment', () => {
+  const html = readPrototype();
+  const rule = html.match(/\.profile-row input:focus-visible\{([^}]*)\}/);
+  assert.ok(rule, 'profile inputs should define a focus-visible rule');
+  assert.match(rule[1], /(?:outline|box-shadow|border)/);
+  assert.doesNotMatch(rule[1], /outline:\s*(?:0|none)(?:;|$)/);
 });
 
 test('hardens mobile layout and accessibility', () => {
