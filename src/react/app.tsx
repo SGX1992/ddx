@@ -1,4 +1,5 @@
-import { useLayoutEffect, useRef, useSyncExternalStore } from 'react'
+import { useEffect, useLayoutEffect, useRef, useSyncExternalStore } from 'react'
+import { toast } from 'sonner'
 
 import type { ScreenId } from '../state.js'
 import { BottomNavigation } from './components/ddx/bottom-navigation'
@@ -25,13 +26,36 @@ export function App({ bridge }: { bridge: ControllerBridge }) {
   )
   const headingRef = useRef<HTMLHeadingElement>(null)
   const focusedScreen = useRef<ScreenId | null>(null)
+  const activeToastId = useRef<string | null>(null)
+  const scenarioRouteFocusPending = useRef(false)
   const Screen = SCREEN_COMPONENTS[view.screen]
 
   useLayoutEffect(() => {
     if (focusedScreen.current === view.screen) return
     focusedScreen.current = view.screen
+    if (scenarioRouteFocusPending.current) return
     headingRef.current?.focus()
   }, [view.screen])
+
+  useEffect(() => {
+    if (!view.toast) {
+      if (activeToastId.current) toast.dismiss(activeToastId.current)
+      activeToastId.current = null
+      return
+    }
+
+    const nextToastId = `ddx-toast-${view.toast.id}`
+    if (activeToastId.current && activeToastId.current !== nextToastId) {
+      toast.dismiss(activeToastId.current)
+    }
+    activeToastId.current = nextToastId
+    toast.success(view.toast.message, { id: nextToastId })
+  }, [view.toast])
+
+  useEffect(() => () => {
+    if (activeToastId.current) toast.dismiss(activeToastId.current)
+    activeToastId.current = null
+  }, [])
 
   return (
     <div data-react-ddx>
@@ -47,7 +71,17 @@ export function App({ bridge }: { bridge: ControllerBridge }) {
       ) : null}
       <GlobalError error={view.error} onRetry={() => void bridge.actions.route('signin')} />
       {view.reviewMode ? (
-        <ReviewDialog actions={bridge.actions} open={view.reviewMenuOpen} />
+        <ReviewDialog
+          actions={bridge.actions}
+          onScenarioCloseAutoFocus={() => {
+            headingRef.current?.focus()
+            scenarioRouteFocusPending.current = false
+          }}
+          onScenarioSelect={() => {
+            scenarioRouteFocusPending.current = true
+          }}
+          open={view.reviewMenuOpen}
+        />
       ) : null}
       <Toaster position="bottom-center" />
     </div>

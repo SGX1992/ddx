@@ -3,7 +3,7 @@ import { vi } from 'vitest'
 
 import type { ScreenId } from '../../state.js'
 import { App } from '../app'
-import type { DdxActions } from '../actions'
+import type { DdxActions, ReviewScenario } from '../actions'
 import type { ControllerBridge } from '../controller-bridge'
 import type { SafeUiError } from '../model'
 import { createReactViewStore } from '../view-store'
@@ -13,6 +13,19 @@ type RenderDdxOptions = {
   reviewMenuOpen?: boolean
   reviewMode?: boolean
   screen?: ScreenId
+}
+
+const REVIEW_ROUTES: Readonly<Record<ReviewScenario, ScreenId>> = {
+  'camera-denied': 'camdenied',
+  'cold-scan': 'qrteaser',
+  'duplicate-scan': 'qrerror',
+  'expired-code': 'autherror',
+  'guest-not-found': 'notfound',
+  'invalid-qr': 'qrerror',
+  'offline-save': 'networkerror',
+  'people-empty': 'list',
+  'self-scan': 'qrerror',
+  sponsor: 'sponsor',
 }
 
 export function renderDdx({
@@ -53,7 +66,10 @@ export function renderDdx({
     setSponsorNotesVisible: vi.fn(),
     openReviewMenu: vi.fn(() => store.views.openDialog()),
     closeReviewMenu: vi.fn(() => store.views.closeDialog()),
-    setReviewScenario: vi.fn(() => store.views.closeDialog()),
+    setReviewScenario: vi.fn((scenario: ReviewScenario) => {
+      store.views.closeDialog()
+      store.views.showScreen(REVIEW_ROUTES[scenario])
+    }),
   } satisfies DdxActions
 
   const bridge: ControllerBridge = {

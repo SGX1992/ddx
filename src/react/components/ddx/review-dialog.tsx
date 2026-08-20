@@ -1,3 +1,5 @@
+import { useRef } from 'react'
+
 import type { DdxActions, ReviewScenario } from '../../actions'
 import {
   Dialog,
@@ -24,10 +26,19 @@ const scenarios: readonly Readonly<{ label: string; scenario: ReviewScenario }>[
 
 type ReviewDialogProps = {
   actions: Pick<DdxActions, 'closeReviewMenu' | 'openReviewMenu' | 'setReviewScenario'>
+  onScenarioCloseAutoFocus: () => void
+  onScenarioSelect: () => void
   open: boolean
 }
 
-function ReviewDialog({ actions, open }: ReviewDialogProps) {
+function ReviewDialog({
+  actions,
+  onScenarioCloseAutoFocus,
+  onScenarioSelect,
+  open,
+}: ReviewDialogProps) {
+  const scenarioRoutePending = useRef(false)
+
   return (
     <Dialog
       onOpenChange={(nextOpen) => {
@@ -44,10 +55,18 @@ function ReviewDialog({ actions, open }: ReviewDialogProps) {
           Review states
         </DdxButton>
       </DialogTrigger>
-      <DialogContent className="max-h-[min(80dvh,620px)] overflow-y-auto bg-background text-foreground">
+      <DialogContent
+        className="max-h-[min(80dvh,620px)] overflow-y-auto bg-background text-foreground"
+        onCloseAutoFocus={(event) => {
+          if (!scenarioRoutePending.current) return
+          scenarioRoutePending.current = false
+          event.preventDefault()
+          onScenarioCloseAutoFocus()
+        }}
+      >
         <DialogHeader>
           <DialogTitle>Review states</DialogTitle>
-          <DialogDescription>
+          <DialogDescription className="text-foreground">
             Jump to a hardened flow without changing production data.
           </DialogDescription>
         </DialogHeader>
@@ -55,7 +74,11 @@ function ReviewDialog({ actions, open }: ReviewDialogProps) {
           {scenarios.map(({ label, scenario }) => (
             <DdxButton
               key={scenario}
-              onClick={() => void actions.setReviewScenario(scenario)}
+              onClick={() => {
+                scenarioRoutePending.current = true
+                onScenarioSelect()
+                void actions.setReviewScenario(scenario)
+              }}
               variant="secondary"
             >
               {label}

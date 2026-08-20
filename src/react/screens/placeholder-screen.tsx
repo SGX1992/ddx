@@ -1,6 +1,7 @@
 import type { Ref } from 'react'
 
 import type { ScreenId } from '../../state.js'
+import { SafeAreaPage } from '../components/ddx/safe-area-page'
 import { EventLens, UtilitySheet } from '../components/ddx/surfaces'
 
 type PlaceholderScreenProps = {
@@ -16,20 +17,25 @@ function PlaceholderScreen({ heading, headingRef, id, surface }: PlaceholderScre
   return (
     <Surface
       aria-hidden="false"
-      className="safe-area-page min-h-dvh px-5 pb-28 pt-20"
+      className="min-h-dvh"
       data-testid={`screen-${id}`}
       id={id}
     >
-      <div className="mx-auto w-full max-w-md">
-        <p className="mb-2 text-xs font-extrabold uppercase tracking-[0.16em]">DDX Connect</p>
-        <h1
-          className="text-4xl font-extrabold leading-none tracking-[-0.045em]"
-          ref={headingRef}
-          tabIndex={-1}
+      <SafeAreaPage data-testid="active-safe-area">
+        <div
+          className="mx-auto w-full max-w-md px-5 pb-28 pt-20"
+          data-testid="active-layout"
         >
-          {heading}
-        </h1>
-      </div>
+          <p className="mb-2 text-xs font-extrabold uppercase tracking-[0.16em]">DDX Connect</p>
+          <h1
+            className="text-4xl font-extrabold leading-none tracking-[-0.045em]"
+            ref={headingRef}
+            tabIndex={-1}
+          >
+            {heading}
+          </h1>
+        </div>
+      </SafeAreaPage>
     </Surface>
   )
 }
