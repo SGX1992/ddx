@@ -514,7 +514,6 @@ export function createAppController(options = {}) {
 
   function clearPrivateData({ clearQueue = true } = {}) {
     generation += 1;
-    clearPrivateViews();
     stopCamera();
     clearNoteTimers();
     eventViews.clear();
@@ -537,12 +536,14 @@ export function createAppController(options = {}) {
     sponsorMode = false;
     sponsorConsent = false;
     sponsorAttemptConsent = null;
-    setSponsorNotesVisible(false);
+    sponsorNotesVisible = false;
     agendaFilter = 'all';
     agendaQuery = '';
     connectionQuery = '';
     directoryRequestId += 1;
     if (clearQueue) offlineQueue.clear?.();
+    clearPrivateViews();
+    views.setSponsorNotesVisible?.(false);
     resetStateToSignedOut();
     renderPrivateEmpty();
   }

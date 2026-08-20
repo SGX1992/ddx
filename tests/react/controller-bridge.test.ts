@@ -171,4 +171,84 @@ describe('controller bridge', () => {
       expect(value).not.toMatch(/private@example|Private list note|Private selected note|Private sponsor/)
     }
   })
+
+  it('cannot republish the old principal when a clear subscriber reenters routing', async () => {
+    const bridge = createControllerBridge({
+      document,
+      location: { hash: '#event', search: '' },
+      window,
+      config: { isDevelopment: false },
+      auth: {
+        async getSession() {
+          return { user: { id: USER_ID, email: 'old-principal@example.test' } }
+        },
+        onAuthStateChange() { return () => {} },
+        async requestOtp() {},
+        async verifyEmailOtp() {},
+        async signOut() {},
+      },
+      data: services(),
+      offlineQueue: { list: () => [], enqueue() {}, removeTerminal() {}, clear() {} },
+    })
+    await bridge.start()
+    expect(bridge.store.getSnapshot().auth.email).toBe('old-principal@example.test')
+    const notifiedSnapshots: string[] = []
+    let reentered = false
+    bridge.store.subscribe(() => {
+      const snapshot = bridge.store.getSnapshot()
+      notifiedSnapshots.push(JSON.stringify(snapshot))
+      if (!reentered && snapshot.auth.email === '') {
+        reentered = true
+        void bridge.actions.route('event')
+      }
+    })
+
+    await bridge.actions.signOut()
+
+    expect(reentered).toBe(true)
+    expect(notifiedSnapshots.length).toBeGreaterThan(0)
+    for (const value of notifiedSnapshots) {
+      expect(value).not.toMatch(/old-principal@example\.test|A Person/)
+    }
+    await bridge.actions.route('event')
+    expect(JSON.stringify(bridge.store.getSnapshot())).not.toMatch(/old-principal@example\.test|A Person/)
+  })
+
+  it('completes principal cleanup when one clear subscriber throws', async () => {
+    let authSignOutReached = false
+    const bridge = createControllerBridge({
+      document,
+      location: { hash: '#event', search: '' },
+      window,
+      config: { isDevelopment: false },
+      auth: {
+        async getSession() {
+          return { user: { id: USER_ID, email: 'throwing-principal@example.test' } }
+        },
+        onAuthStateChange() { return () => {} },
+        async requestOtp() {},
+        async verifyEmailOtp() {},
+        async signOut() { authSignOutReached = true },
+      },
+      data: services(),
+      offlineQueue: { list: () => [], enqueue() {}, removeTerminal() {}, clear() {} },
+    })
+    await bridge.start()
+    expect(bridge.store.getSnapshot().auth.email).toBe('throwing-principal@example.test')
+    const subscriberFailure = new Error('subscriber failed during principal clear')
+    const unsubscribeThrowing = bridge.store.subscribe(() => { throw subscriberFailure })
+    const followingSnapshots: string[] = []
+    bridge.store.subscribe(() => followingSnapshots.push(JSON.stringify(bridge.store.getSnapshot())))
+
+    await expect(bridge.actions.signOut()).resolves.toBeUndefined()
+    unsubscribeThrowing()
+
+    expect(authSignOutReached).toBe(true)
+    expect(followingSnapshots.length).toBeGreaterThan(0)
+    for (const value of followingSnapshots) {
+      expect(value).not.toMatch(/throwing-principal@example\.test|A Person/)
+    }
+    await bridge.actions.route('event')
+    expect(JSON.stringify(bridge.store.getSnapshot())).not.toMatch(/throwing-principal@example\.test|A Person/)
+  })
 })

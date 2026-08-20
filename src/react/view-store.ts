@@ -288,7 +288,11 @@ export function createReactViewStore(): ViewStore {
   const commit = (patch: Partial<DdxViewSnapshot>) => {
     snapshot = deepFreeze({ ...snapshot, ...patch })
     const committedListeners = [...listeners]
-    committedListeners.forEach((listener) => listener())
+    for (const listener of committedListeners) {
+      try {
+        listener()
+      } catch {}
+    }
   }
 
   const views: ReactViewSink = {
