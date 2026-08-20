@@ -2,7 +2,7 @@
 
 **Date:** 2026-08-20
 
-**Status:** Draft for final review
+**Status:** Approved for implementation planning
 
 **Scope:** Migrate the complete DDX Connect view layer from imperative HTML and JavaScript to React, TypeScript, Tailwind CSS, and shadcn/ui while preserving the approved visual design, routes, Supabase behavior, privacy boundaries, and mobile flows.
 
