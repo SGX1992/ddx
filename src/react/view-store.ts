@@ -408,6 +408,10 @@ export function createReactViewStore(): ViewStore {
       qrRenderer = null
       commit({
         auth: { email: '', profile: null, clearVersion: snapshot.auth.clearVersion + 1 },
+        event: null,
+        agenda: [],
+        agendaQuery: '',
+        agendaFilter: 'all',
         connections: [],
         peopleQuery: '',
         directory: [],

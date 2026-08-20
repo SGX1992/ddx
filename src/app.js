@@ -293,6 +293,7 @@ export function createAppController(options = {}) {
   let delegatedEventsRegistered = false;
   let started = false;
   let destroyed = false;
+  let privateClearInProgress = false;
   let generation = 0;
 
   function currentEventView(state = store.getState()) {
@@ -438,6 +439,12 @@ export function createAppController(options = {}) {
   }
 
   function renderState(state = store.getState()) {
+    if (privateClearInProgress) {
+      views.showScreen(state.screen);
+      views.setLoading(state.loading);
+      renderPrivateEmpty();
+      return;
+    }
     views.showScreen(state.screen);
     views.setLoading(state.loading);
     views.showError(cachedError);
@@ -542,10 +549,15 @@ export function createAppController(options = {}) {
     connectionQuery = '';
     directoryRequestId += 1;
     if (clearQueue) offlineQueue.clear?.();
-    clearPrivateViews();
-    views.setSponsorNotesVisible?.(false);
-    resetStateToSignedOut();
-    renderPrivateEmpty();
+    privateClearInProgress = true;
+    try {
+      clearPrivateViews();
+      views.setSponsorNotesVisible?.(false);
+      resetStateToSignedOut();
+      renderPrivateEmpty();
+    } finally {
+      privateClearInProgress = false;
+    }
   }
 
   function showFailure(error, { screen = null } = {}) {

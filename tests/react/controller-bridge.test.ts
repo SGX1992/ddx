@@ -5,8 +5,11 @@ import { createControllerBridge } from '../../src/react/controller-bridge'
 const USER_ID = '11111111-1111-4111-8111-111111111111'
 const ATTENDEE_ID = '22222222-2222-4222-8222-222222222222'
 const EVENT_ID = '33333333-3333-4333-8333-333333333333'
+const AGENDA_ID = '44444444-4444-4444-8444-444444444444'
+const CONNECTION_ID = '55555555-5555-4555-8555-555555555555'
+const PERSON_ID = '66666666-6666-4666-8666-666666666666'
 
-function services() {
+function services(overrides: { agenda?: unknown[]; connections?: unknown[] } = {}) {
   return {
     async loadEventContext() {
       return {
@@ -31,8 +34,8 @@ function services() {
         registration: { qrToken: 'private-registration-token' },
       }
     },
-    async loadAgenda() { return [] },
-    async loadConnections() { return [] },
+    async loadAgenda() { return overrides.agenda ?? [] },
+    async loadConnections() { return overrides.connections ?? [] },
     async loadSponsorContext() { return null },
     async loadDirectory() { return [] },
   }
@@ -187,11 +190,39 @@ describe('controller bridge', () => {
         async verifyEmailOtp() {},
         async signOut() {},
       },
-      data: services(),
+      data: services({
+        agenda: [{
+          id: AGENDA_ID,
+          eventId: EVENT_ID,
+          title: 'Prior principal session',
+          description: 'Prior principal agenda metadata',
+          startsAt: '2026-09-17T17:00:00.000Z',
+          endsAt: '2026-09-17T17:30:00.000Z',
+          location: 'Prior room',
+          track: 'main-stage',
+          speakerNames: ['Prior Speaker'],
+        }],
+        connections: [{
+          connectionId: CONNECTION_ID,
+          eventId: EVENT_ID,
+          attendeeId: PERSON_ID,
+          connectedAt: '2026-09-17T17:05:00.000Z',
+          displayName: 'Prior Connection',
+          note: 'Prior private note',
+          tags: ['Follow up'],
+        }],
+      }),
       offlineQueue: { list: () => [], enqueue() {}, removeTerminal() {}, clear() {} },
     })
     await bridge.start()
     expect(bridge.store.getSnapshot().auth.email).toBe('old-principal@example.test')
+    expect(bridge.store.getSnapshot().agenda[0]?.id).toBe(AGENDA_ID)
+    expect(bridge.store.getSnapshot().connections[0]).toMatchObject({
+      connectionId: CONNECTION_ID,
+      attendeeId: PERSON_ID,
+      connectedAt: '2026-09-17T17:05:00.000Z',
+      hasNote: true,
+    })
     const notifiedSnapshots: string[] = []
     let reentered = false
     bridge.store.subscribe(() => {
@@ -207,11 +238,32 @@ describe('controller bridge', () => {
 
     expect(reentered).toBe(true)
     expect(notifiedSnapshots.length).toBeGreaterThan(0)
+    expect(notifiedSnapshots.find((value) => (
+      value.includes(CONNECTION_ID)
+      && value.includes(PERSON_ID)
+      && value.includes('2026-09-17T17:05:00.000Z')
+      && value.includes('"hasNote":true')
+    ))).toBeUndefined()
     for (const value of notifiedSnapshots) {
-      expect(value).not.toMatch(/old-principal@example\.test|A Person/)
+      for (const priorPrincipalValue of [
+        'old-principal@example.test',
+        'A Person',
+        EVENT_ID,
+        AGENDA_ID,
+        CONNECTION_ID,
+        PERSON_ID,
+        '2026-09-17T17:00:00.000Z',
+        '2026-09-17T17:30:00.000Z',
+        '2026-09-17T17:05:00.000Z',
+        '"hasNote":true',
+      ]) {
+        expect(value).not.toContain(priorPrincipalValue)
+      }
     }
     await bridge.actions.route('event')
-    expect(JSON.stringify(bridge.store.getSnapshot())).not.toMatch(/old-principal@example\.test|A Person/)
+    expect(bridge.store.getSnapshot().event).toBeNull()
+    expect(bridge.store.getSnapshot().agenda).toEqual([])
+    expect(bridge.store.getSnapshot().connections).toEqual([])
   })
 
   it('completes principal cleanup when one clear subscriber throws', async () => {
