@@ -1,0 +1,478 @@
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+
+import type { ScreenId } from '../../src/state.js'
+import { App } from '../../src/react/app'
+import type { DdxActions, ProfileInput } from '../../src/react/actions'
+import type { ControllerBridge } from '../../src/react/controller-bridge'
+import type { ProfileView } from '../../src/react/model'
+import { createReactViewStore } from '../../src/react/view-store'
+
+type Deferred<T> = {
+  promise: Promise<T>
+  reject(reason?: unknown): void
+  resolve(value: T): void
+}
+
+type IdentityOptions = {
+  actions?: Partial<DdxActions>
+  email?: string
+  profile?: Partial<ProfileView> | null
+  screen?: ScreenId
+}
+
+const PROFILE: ProfileView = {
+  id: 'attendee-1',
+  displayName: 'Gauravi Linjara',
+  firstName: 'Gauravi',
+  lastName: 'Linjara',
+  jobTitle: 'Product designer',
+  company: null,
+  location: null,
+  avatarUrl: null,
+  conversationPrompt: null,
+  linkedinUrl: 'https://www.linkedin.com/in/gauravi',
+  profileTags: ['product design', 'UI strategist'],
+}
+
+function deferred<T>(): Deferred<T> {
+  let resolve!: (value: T) => void
+  let reject!: (reason?: unknown) => void
+  const promise = new Promise<T>((nextResolve, nextReject) => {
+    resolve = nextResolve
+    reject = nextReject
+  })
+  return { promise, reject, resolve }
+}
+
+function renderIdentity({
+  actions: actionOverrides = {},
+  email = '',
+  profile = null,
+  screen: screenId = 'signin',
+}: IdentityOptions = {}) {
+  const store = createReactViewStore()
+  const actions = {
+    route: vi.fn((nextScreen: ScreenId) => store.views.showScreen(nextScreen)),
+    requestOtp: vi.fn(() => null),
+    verifyOtp: vi.fn(() => null),
+    saveProfile: vi.fn(async (_input: ProfileInput) => null),
+    finishOnboarding: vi.fn(async (_input: ProfileInput) => null),
+    openProfile: vi.fn(),
+    closeProfile: vi.fn(),
+    signOut: vi.fn(async () => {}),
+    setAgendaQuery: vi.fn(),
+    setAgendaFilter: vi.fn(),
+    toggleAgenda: vi.fn(),
+    setPeopleQuery: vi.fn(),
+    openPerson: vi.fn(),
+    togglePersonTag: vi.fn(),
+    updateNote: vi.fn(),
+    copyContact: vi.fn(),
+    emailPerson: vi.fn(),
+    requestConnection: vi.fn(async () => {}),
+    respondToConnection: vi.fn(async () => {}),
+    copyWifi: vi.fn(async () => {}),
+    startCamera: vi.fn(async () => {}),
+    leaveScanner: vi.fn(),
+    retryPendingScan: vi.fn(async () => {}),
+    setSponsorConsent: vi.fn(),
+    startSponsorScan: vi.fn(async () => {}),
+    exitSponsor: vi.fn(),
+    setSponsorNotesVisible: vi.fn(),
+    openReviewMenu: vi.fn(),
+    closeReviewMenu: vi.fn(),
+    setReviewScenario: vi.fn(),
+    ...actionOverrides,
+  } satisfies DdxActions
+  const bridge: ControllerBridge = {
+    actions,
+    store,
+    start: vi.fn(async () => {}),
+    destroy: vi.fn(),
+    bindCameraVideo: vi.fn(),
+    renderMyQr: vi.fn(async () => {}),
+  }
+
+  store.views.renderAuth({ email, profile })
+  store.views.showScreen(screenId)
+
+  return { actions, bridge, store, ...render(<App bridge={bridge} />) }
+}
+
+afterEach(() => {
+  cleanup()
+  vi.restoreAllMocks()
+})
+
+describe('DDX identity flows', () => {
+  it('submits the current registration email and disables only its active request', async () => {
+    const user = userEvent.setup()
+    const request = deferred<unknown>()
+    const requestOtp = vi.fn(() => request.promise)
+    const { actions, store } = renderIdentity({ actions: { requestOtp } })
+    const email = screen.getByLabelText('Registration email')
+    const continueButton = screen.getByRole('button', { name: 'Continue' })
+
+    await user.type(email, 'person@example.test')
+    await user.click(continueButton)
+
+    expect(actions.requestOtp).toHaveBeenCalledWith('person@example.test')
+    expect(continueButton).toBeDisabled()
+
+    act(() => store.views.setLoading(true))
+    expect(continueButton).toBeDisabled()
+    act(() => store.views.setLoading(false))
+
+    request.resolve(null)
+    await waitFor(() => expect(continueButton).toBeEnabled())
+  })
+
+  it('lets a newer email attempt supersede stale success and failure without exposing raw errors', async () => {
+    const user = userEvent.setup()
+    const attempts = [deferred<unknown>(), deferred<unknown>(), deferred<unknown>()]
+    const requestOtp = vi.fn(() => attempts[requestOtp.mock.calls.length - 1].promise)
+    const { actions, container } = renderIdentity({ actions: { requestOtp } })
+    const email = screen.getByLabelText('Registration email')
+
+    for (const value of ['a@example.test', 'b@example.test', 'c@example.test']) {
+      await user.clear(email)
+      await user.type(email, value)
+      await user.click(screen.getByRole('button', { name: 'Continue' }))
+    }
+
+    expect(actions.requestOtp).toHaveBeenNthCalledWith(1, 'a@example.test')
+    expect(actions.requestOtp).toHaveBeenNthCalledWith(2, 'b@example.test')
+    expect(actions.requestOtp).toHaveBeenNthCalledWith(3, 'c@example.test')
+
+    attempts[1].resolve({})
+    attempts[0].reject(new Error('raw supabase request failure'))
+    await waitFor(() => expect(email).toHaveValue('c@example.test'))
+    expect(screen.getByTestId('screen-signin')).toBeInTheDocument()
+    expect(container).not.toHaveTextContent('raw supabase request failure')
+
+    attempts[2].resolve(null)
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Continue' })).toBeEnabled())
+  })
+
+  it('clears the local email draft immediately when the private clear version advances', async () => {
+    const user = userEvent.setup()
+    const request = deferred<unknown>()
+    const { container, store } = renderIdentity({
+      actions: { requestOtp: vi.fn(() => request.promise) },
+    })
+    const email = screen.getByLabelText('Registration email')
+
+    await user.type(email, 'old-principal@example.test')
+    await user.click(screen.getByRole('button', { name: 'Continue' }))
+    act(() => {
+      store.views.renderAuth({ email: '', profile: null, clearSensitive: true })
+    })
+
+    expect(email).toHaveValue('')
+    expect(container.innerHTML).not.toContain('old-principal@example.test')
+    request.resolve({})
+    await waitFor(() => expect(email).toHaveValue(''))
+  })
+
+  it('removes authenticated sign-in controls and offers only a safe Profile action', async () => {
+    const user = userEvent.setup()
+    const { actions } = renderIdentity({
+      email: 'private@example.test',
+      profile: PROFILE,
+      screen: 'signin',
+    })
+
+    expect(screen.queryByLabelText('Registration email')).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Continue' })).toBeNull()
+    expect(screen.queryByText('private@example.test')).toBeNull()
+    expect(screen.getByText('You’re already signed in')).toBeVisible()
+    await user.click(screen.getByRole('button', { name: 'Open profile' }))
+    expect(actions.openProfile).toHaveBeenCalledOnce()
+    expect(actions.requestOtp).not.toHaveBeenCalled()
+  })
+
+  it('uses one numeric OTP control for paste, autofill, and backspace and clears on clearVersion', async () => {
+    const user = userEvent.setup()
+    const { actions, container, store } = renderIdentity({
+      email: 'person@example.test',
+      screen: 'sent',
+    })
+    const code = screen.getByLabelText('Verification code')
+
+    await user.click(code)
+    await user.paste('1a2b345678')
+    expect(code).toHaveValue('123456')
+    expect(actions.verifyOtp).toHaveBeenCalledWith('person@example.test', '123456')
+    expect(screen.getAllByTestId('otp-cell')).toHaveLength(6)
+
+    await user.keyboard('{Backspace}')
+    expect(code).toHaveValue('12345')
+
+    fireEvent.change(code, { target: { value: '98 76-54' } })
+    expect(code).toHaveValue('987654')
+    expect(actions.verifyOtp).toHaveBeenLastCalledWith('person@example.test', '987654')
+
+    act(() => {
+      store.views.renderAuth({
+        email: 'person@example.test',
+        profile: null,
+        clearSensitive: true,
+      })
+    })
+    expect(code).toHaveValue('')
+    expect(container.innerHTML).not.toContain('987654')
+  })
+
+  it('clears OTP only after the active resend succeeds and keeps rejected attempts private', async () => {
+    const user = userEvent.setup()
+    const rejected = deferred<unknown>()
+    const succeeded = deferred<unknown>()
+    const requestOtp = vi.fn()
+      .mockImplementationOnce(() => rejected.promise)
+      .mockImplementationOnce(() => succeeded.promise)
+    const { actions, container } = renderIdentity({
+      actions: { requestOtp },
+      email: 'person@example.test',
+      screen: 'sent',
+    })
+    const code = screen.getByLabelText('Verification code')
+
+    await user.type(code, '123456')
+    await user.click(screen.getByRole('button', { name: 'Resend code' }))
+    expect(actions.requestOtp).toHaveBeenCalledWith('person@example.test')
+    expect(screen.getByRole('button', { name: 'Resend code' })).toBeDisabled()
+
+    rejected.reject(new Error('raw resend error'))
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Resend code' })).toBeEnabled())
+    expect(code).toHaveValue('123456')
+    expect(container).not.toHaveTextContent('raw resend error')
+
+    await user.click(screen.getByRole('button', { name: 'Resend code' }))
+    expect(code).toHaveValue('123456')
+    succeeded.resolve({ messageId: 'safe-result' })
+    await waitFor(() => expect(code).toHaveValue(''))
+    expect(container.innerHTML).not.toContain('123456')
+  })
+
+  it('isolates stale resend and verify completions after a principal-sensitive clear', async () => {
+    const user = userEvent.setup()
+    const resend = deferred<unknown>()
+    const verifyOld = deferred<unknown>()
+    const verifyNew = deferred<unknown>()
+    const requestOtp = vi.fn(() => resend.promise)
+    const verifyOtp = vi.fn()
+      .mockImplementationOnce(() => verifyOld.promise)
+      .mockImplementationOnce(() => verifyNew.promise)
+    const { container, store } = renderIdentity({
+      actions: { requestOtp, verifyOtp },
+      email: 'old@example.test',
+      screen: 'sent',
+    })
+
+    await user.type(screen.getByLabelText('Verification code'), '123456')
+    await user.click(screen.getByRole('button', { name: 'Resend code' }))
+
+    act(() => {
+      store.views.renderAuth({
+        email: 'new@example.test',
+        profile: null,
+        clearSensitive: true,
+      })
+    })
+    const currentCode = screen.getByLabelText('Verification code')
+    await user.type(currentCode, '654321')
+
+    resend.resolve({})
+    verifyOld.reject(new Error('raw old verification failure'))
+    await waitFor(() => expect(currentCode).toHaveValue('654321'))
+    expect(screen.getByText('new@example.test')).toBeInTheDocument()
+    expect(container).not.toHaveTextContent('raw old verification failure')
+
+    verifyNew.resolve({})
+    await waitFor(() => expect(currentCode).toHaveValue(''))
+    expect(container.innerHTML).not.toContain('654321')
+  })
+
+  it('submits the exact trimmed profile payload with separate first and last name fields', async () => {
+    const user = userEvent.setup()
+    const { actions } = renderIdentity({
+      email: 'private@example.test',
+      profile: PROFILE,
+      screen: 'settings',
+    })
+
+    for (const label of [
+      'First name',
+      'Last name',
+      'Role',
+      'Company',
+      'Location',
+      'LinkedIn profile URL',
+      'Interests',
+      'Conversation prompt',
+    ]) {
+      expect(screen.getByLabelText(label)).toBeVisible()
+    }
+    expect(screen.queryByText('private@example.test')).toBeNull()
+
+    await user.clear(screen.getByLabelText('First name'))
+    await user.type(screen.getByLabelText('First name'), '  Gauravi  ')
+    await user.clear(screen.getByLabelText('Last name'))
+    await user.type(screen.getByLabelText('Last name'), '  Linjara  ')
+    await user.clear(screen.getByLabelText('Role'))
+    await user.type(screen.getByLabelText('Role'), '  Product designer  ')
+    await user.clear(screen.getByLabelText('Interests'))
+    await user.type(screen.getByLabelText('Interests'), ' product design, , UI strategist ')
+    await user.clear(screen.getByLabelText('LinkedIn profile URL'))
+    await user.type(
+      screen.getByLabelText('LinkedIn profile URL'),
+      '  https://www.linkedin.com/in/gauravi  ',
+    )
+    await user.click(screen.getByRole('button', { name: 'Save profile' }))
+
+    expect(actions.saveProfile).toHaveBeenCalledWith({
+      firstName: 'Gauravi',
+      lastName: 'Linjara',
+      jobTitle: 'Product designer',
+      company: '',
+      location: '',
+      linkedinUrl: 'https://www.linkedin.com/in/gauravi',
+      profileTags: ['product design', 'UI strategist'],
+      conversationPrompt: '',
+    })
+  })
+
+  it('uses the reviewed LinkedIn mark and explains each profile privacy boundary', () => {
+    renderIdentity({ profile: PROFILE, screen: 'settings' })
+
+    const linkedinIcon = screen.getByTitle('LinkedIn').closest('svg')
+    expect(linkedinIcon).toHaveAttribute('viewBox', '0 0 24 24')
+    expect(linkedinIcon?.parentElement).toHaveClass('size-11', 'text-linkedin')
+    expect(screen.getByText('Before you connect')).toBeVisible()
+    expect(screen.getByText(/name, company, location, and LinkedIn/i)).toBeVisible()
+    expect(screen.getByText('After you connect')).toBeVisible()
+    expect(screen.getByText(/email, and conversation prompt/i)).toBeVisible()
+    expect(screen.getByText('Your notes stay private')).toBeVisible()
+  })
+
+  it('limits comma-separated profile interests to ten nonempty trimmed tags', async () => {
+    const user = userEvent.setup()
+    const { actions } = renderIdentity({ profile: PROFILE, screen: 'settings' })
+    const interests = screen.getByLabelText('Interests')
+
+    await user.clear(interests)
+    await user.type(interests, ' one, two, , three, four, five, six, seven, eight, nine, ten, eleven ')
+    await user.click(screen.getByRole('button', { name: 'Save profile' }))
+
+    expect(actions.saveProfile).toHaveBeenCalledWith(expect.objectContaining({
+      profileTags: ['one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten'],
+    }))
+  })
+
+  it('closes Profile through the controller and clears visible drafts before sign-out settles', async () => {
+    const user = userEvent.setup()
+    const signOut = deferred<void>()
+    const { actions, container } = renderIdentity({
+      actions: { signOut: vi.fn(() => signOut.promise) },
+      email: 'private@example.test',
+      profile: PROFILE,
+      screen: 'settings',
+    })
+
+    await user.type(screen.getByLabelText('Conversation prompt'), ' six-digit-like 246810')
+    await user.click(screen.getByRole('button', { name: 'Close profile' }))
+    expect(actions.closeProfile).toHaveBeenCalledOnce()
+
+    await user.click(screen.getByRole('button', { name: 'Sign out' }))
+    expect(actions.signOut).toHaveBeenCalledOnce()
+    expect(screen.queryByRole('form', { name: 'Profile details' })).toBeNull()
+    expect(container).not.toHaveTextContent('Gauravi')
+    expect(container).not.toHaveTextContent('246810')
+    expect(screen.getByText('Signing out…')).toBeVisible()
+
+    signOut.resolve()
+  })
+
+  it('synchronously discards profile drafts on clearVersion and principal replacement', async () => {
+    const user = userEvent.setup()
+    const { container, store } = renderIdentity({ profile: PROFILE, screen: 'settings' })
+
+    await user.clear(screen.getByLabelText('Conversation prompt'))
+    await user.type(screen.getByLabelText('Conversation prompt'), 'old principal secret')
+    act(() => store.clearPrivate())
+
+    expect(screen.getByLabelText('Conversation prompt')).toHaveValue('')
+    expect(container).not.toHaveTextContent('old principal secret')
+    expect(container.innerHTML).not.toContain('old principal secret')
+
+    act(() => {
+      store.views.renderAuth({
+        email: 'new@example.test',
+        profile: {
+          ...PROFILE,
+          id: 'attendee-2',
+          displayName: 'New Principal',
+          firstName: 'New',
+          lastName: 'Principal',
+          conversationPrompt: 'new prompt',
+        },
+        clearSensitive: true,
+      })
+    })
+    expect(screen.getByLabelText('First name')).toHaveValue('New')
+    expect(screen.getByLabelText('Conversation prompt')).toHaveValue('new prompt')
+    expect(container).not.toHaveTextContent('old principal secret')
+  })
+
+  it('finishes onboarding with the profile contract and keeps every label persistent', async () => {
+    const user = userEvent.setup()
+    const { actions } = renderIdentity({ profile: PROFILE, screen: 'onboard' })
+
+    expect(screen.getByLabelText('First name')).toBeVisible()
+    expect(screen.getByLabelText('Last name')).toBeVisible()
+    expect(screen.getByLabelText('LinkedIn profile URL')).toBeVisible()
+    await user.click(screen.getByRole('button', { name: 'Create my badge' }))
+
+    expect(actions.finishOnboarding).toHaveBeenCalledWith({
+      firstName: 'Gauravi',
+      lastName: 'Linjara',
+      jobTitle: 'Product designer',
+      company: '',
+      location: '',
+      linkedinUrl: 'https://www.linkedin.com/in/gauravi',
+      profileTags: ['product design', 'UI strategist'],
+      conversationPrompt: '',
+    })
+  })
+
+  it('wires every identity recovery screen to its approved controller action', async () => {
+    const user = userEvent.setup()
+    const notFound = renderIdentity({ screen: 'notfound' })
+    await user.click(screen.getByRole('button', { name: 'Try another email' }))
+    expect(notFound.actions.route).toHaveBeenCalledWith('signin')
+    notFound.unmount()
+
+    const teaser = renderIdentity({ screen: 'qrteaser' })
+    await user.click(screen.getByRole('button', { name: 'Continue to save' }))
+    expect(teaser.actions.route).toHaveBeenCalledWith('signin')
+    teaser.unmount()
+
+    const expired = renderIdentity({ email: 'person@example.test', screen: 'autherror' })
+    await user.click(screen.getByRole('button', { name: 'Send a new code' }))
+    expect(expired.actions.requestOtp).toHaveBeenCalledWith('person@example.test')
+    expired.unmount()
+
+    const connecting = renderIdentity({ screen: 'connecting' })
+    await user.click(screen.getByRole('button', { name: 'Finish connection now' }))
+    expect(connecting.actions.retryPendingScan).toHaveBeenCalledOnce()
+    connecting.unmount()
+
+    const network = renderIdentity({ screen: 'networkerror' })
+    const networkScreen = screen.getByTestId('screen-networkerror')
+    await user.click(within(networkScreen).getByRole('button', { name: 'Try again' }))
+    expect(network.actions.retryPendingScan).toHaveBeenCalledOnce()
+    expect(networkScreen).not.toHaveTextContent(/localStorage|offline queue/i)
+  })
+})

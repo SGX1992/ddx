@@ -1,0 +1,153 @@
+import { useRef, useState } from 'react'
+
+import { DdxButton } from '../components/ddx/ddx-button'
+import { DdxField } from '../components/ddx/ddx-field'
+import { DdxWordmark } from '../components/ddx/ddx-wordmark'
+import { SafeAreaPage } from '../components/ddx/safe-area-page'
+import { EventLens } from '../components/ddx/surfaces'
+import type { ScreenComponentProps } from './screen-registry'
+
+type SignInScreenProps = Pick<ScreenComponentProps, 'actions' | 'headingRef' | 'id' | 'view'>
+
+function SignInScreen({ actions, headingRef, id, view }: SignInScreenProps) {
+  const clearVersion = view.auth.clearVersion
+  const [emailDraft, setEmailDraft] = useState(() => ({
+    clearVersion,
+    email: view.auth.email,
+  }))
+  const requestAttempt = useRef(0)
+  const observedClearVersion = useRef(clearVersion)
+  const [pendingEmail, setPendingEmail] = useState<string | null>(null)
+  const email = emailDraft.clearVersion === clearVersion ? emailDraft.email : ''
+
+  if (observedClearVersion.current !== clearVersion) {
+    observedClearVersion.current = clearVersion
+    requestAttempt.current += 1
+  }
+
+  if (emailDraft.clearVersion !== clearVersion) {
+    setEmailDraft({ clearVersion, email: '' })
+  }
+
+  const authenticated = view.auth.profile !== null
+  const requestPending = pendingEmail === email.trim() && pendingEmail !== null
+
+  return (
+    <EventLens
+      aria-hidden="false"
+      className="min-h-dvh"
+      data-testid={`screen-${id}`}
+      id={id}
+    >
+      <SafeAreaPage data-testid="active-safe-area">
+        <div
+          className="mx-auto flex min-h-dvh w-full max-w-md flex-col px-5 pb-16 pt-6"
+          data-testid="active-layout"
+        >
+          <header className="flex min-h-11 items-center justify-between gap-4">
+            <DdxWordmark />
+            <span className="rounded-full border border-white/20 px-3 py-2 text-xs font-bold">
+              San Diego ’26
+            </span>
+          </header>
+          <div className="my-auto grid gap-6 py-12">
+            <div>
+              <p className="text-xs font-extrabold uppercase tracking-[0.16em] text-white/70">
+                DDX Connect
+              </p>
+              <h1
+                className="mt-3 text-5xl font-extrabold leading-[0.9] tracking-[-0.055em]"
+                ref={headingRef}
+                tabIndex={-1}
+              >
+                Collect
+                <br />
+                the room.
+                <span className="ddx-editorial mt-3 block text-2xl text-primary">
+                  San Diego ’26
+                </span>
+              </h1>
+              <p className="mt-5 max-w-sm text-sm leading-relaxed text-white/75">
+                Enter the email on your DDX registration to make your badge and keep every
+                conversation in one place.
+              </p>
+            </div>
+
+            {authenticated ? (
+              <section className="rounded-[var(--radius-lg)] bg-background p-5 text-foreground">
+                <p className="text-sm font-extrabold">You’re already signed in</p>
+                <p className="mt-2 text-sm leading-relaxed text-muted-foreground">
+                  Open your Profile to manage your DDX badge. Sign-in controls stay unavailable
+                  while this session is active.
+                </p>
+                <DdxButton
+                  className="mt-4 w-full"
+                  onClick={() => void actions.openProfile()}
+                  type="button"
+                >
+                  Open profile
+                </DdxButton>
+              </section>
+            ) : (
+              <form
+                className="grid gap-3 rounded-[var(--radius-lg)] bg-background p-4 text-foreground"
+                onSubmit={(event) => {
+                  event.preventDefault()
+                  const submittedEmail = email.trim()
+                  if (!submittedEmail || requestPending || view.loading) return
+                  const attempt = ++requestAttempt.current
+                  setPendingEmail(submittedEmail)
+                  try {
+                    void Promise.resolve(actions.requestOtp(submittedEmail))
+                      .catch(() => undefined)
+                      .finally(() => {
+                        if (attempt === requestAttempt.current) setPendingEmail(null)
+                      })
+                  } catch {
+                    if (attempt === requestAttempt.current) setPendingEmail(null)
+                  }
+                }}
+              >
+                <DdxField
+                  autoComplete="email"
+                  disabled={view.loading}
+                  id="registration-email"
+                  label="Registration email"
+                  name="registration-email"
+                  onChange={(event) => {
+                    setEmailDraft({ clearVersion, email: event.target.value })
+                  }}
+                  placeholder="you@studio.com"
+                  type="email"
+                  value={email}
+                />
+                <DdxButton
+                  className="w-full"
+                  disabled={view.loading || requestPending || email.trim().length === 0}
+                  type="submit"
+                >
+                  {requestPending ? 'Sending code…' : 'Continue'}
+                </DdxButton>
+                <DdxButton
+                  className="w-full"
+                  onClick={() => void actions.route('notfound')}
+                  type="button"
+                  variant="secondary"
+                >
+                  Ticket booked under someone else’s name?
+                </DdxButton>
+                <p className="text-center text-xs leading-relaxed text-muted-foreground">
+                  We’ll email a six-digit code and sign-in link. No password needed.
+                </p>
+              </form>
+            )}
+          </div>
+          <p className="text-xs font-bold text-white/55">DDX San Diego · Sept 17</p>
+        </div>
+      </SafeAreaPage>
+    </EventLens>
+  )
+}
+
+export { SignInScreen }
+export type { SignInScreenProps }

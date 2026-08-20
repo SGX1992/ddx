@@ -4,7 +4,14 @@ import type { ScreenId } from '../../state.js'
 import type { DdxActions } from '../actions'
 import type { ControllerBridge } from '../controller-bridge'
 import type { DdxViewSnapshot } from '../model'
+import { AuthErrorScreen, ConnectingScreen, NetworkErrorScreen } from './auth-recovery-screens'
+import { NotFoundScreen } from './not-found-screen'
+import { OnboardScreen } from './onboard-screen'
 import { PlaceholderScreen } from './placeholder-screen'
+import { QrTeaserScreen } from './qr-teaser-screen'
+import { SentScreen } from './sent-screen'
+import { SettingsScreen } from './settings-screen'
+import { SignInScreen } from './signin-screen'
 
 export type ScreenComponentProps = {
   actions: DdxActions
@@ -17,36 +24,20 @@ export type ScreenComponentProps = {
 type ScreenComponent = ComponentType<ScreenComponentProps>
 
 export const SCREEN_COMPONENTS = {
-  signin: ({ headingRef, id }) => (
-    <PlaceholderScreen heading="Collect the room" headingRef={headingRef} id={id} surface="event" />
-  ),
-  sent: ({ headingRef, id }) => (
-    <PlaceholderScreen heading="Enter your code" headingRef={headingRef} id={id} surface="utility" />
-  ),
-  notfound: ({ headingRef, id }) => (
-    <PlaceholderScreen heading="Not on the guest list yet" headingRef={headingRef} id={id} surface="utility" />
-  ),
-  qrteaser: ({ headingRef, id }) => (
-    <PlaceholderScreen heading="You met a DDX attendee" headingRef={headingRef} id={id} surface="event" />
-  ),
-  connecting: ({ headingRef, id }) => (
-    <PlaceholderScreen heading="Saving your connection" headingRef={headingRef} id={id} surface="event" />
-  ),
-  autherror: ({ headingRef, id }) => (
-    <PlaceholderScreen heading="That code expired" headingRef={headingRef} id={id} surface="event" />
-  ),
-  networkerror: ({ headingRef, id }) => (
-    <PlaceholderScreen heading="Couldn’t save yet" headingRef={headingRef} id={id} surface="event" />
-  ),
+  signin: SignInScreen,
+  sent: SentScreen,
+  notfound: NotFoundScreen,
+  qrteaser: QrTeaserScreen,
+  connecting: ConnectingScreen,
+  autherror: AuthErrorScreen,
+  networkerror: NetworkErrorScreen,
   qrerror: ({ headingRef, id }) => (
     <PlaceholderScreen heading="That isn’t a DDX badge" headingRef={headingRef} id={id} surface="event" />
   ),
   camdenied: ({ headingRef, id }) => (
     <PlaceholderScreen heading="Camera access is off" headingRef={headingRef} id={id} surface="event" />
   ),
-  onboard: ({ headingRef, id }) => (
-    <PlaceholderScreen heading="This is your badge" headingRef={headingRef} id={id} surface="utility" />
-  ),
+  onboard: OnboardScreen,
   camperm: ({ headingRef, id }) => (
     <PlaceholderScreen heading="Use your camera to read a DDX badge" headingRef={headingRef} id={id} surface="utility" />
   ),
@@ -74,7 +65,5 @@ export const SCREEN_COMPONENTS = {
   detail: ({ headingRef, id }) => (
     <PlaceholderScreen heading="Connection" headingRef={headingRef} id={id} surface="utility" />
   ),
-  settings: ({ headingRef, id }) => (
-    <PlaceholderScreen heading="Profile" headingRef={headingRef} id={id} surface="utility" />
-  ),
+  settings: SettingsScreen,
 } satisfies Record<ScreenId, ScreenComponent>
