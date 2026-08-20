@@ -276,6 +276,7 @@ export function createAppController(options = {}) {
   let currentEmail = '';
   let otpRequestAttemptId = 0;
   let otpRequestInFlight = null;
+  let otpVerifyAttemptId = 0;
   let cachedError = null;
   let scanner = null;
   let scannerStart = null;
@@ -539,6 +540,7 @@ export function createAppController(options = {}) {
     currentEmail = '';
     otpRequestAttemptId += 1;
     otpRequestInFlight = null;
+    otpVerifyAttemptId += 1;
     cachedError = null;
     sponsorMode = false;
     sponsorConsent = false;
@@ -670,14 +672,26 @@ export function createAppController(options = {}) {
     };
   }
 
-  async function loadPrincipal(session, { principalChanged = false } = {}) {
+  function isOtpVerifyAttemptCurrent(attemptId) {
+    return !destroyed && attemptId === otpVerifyAttemptId;
+  }
+
+  async function loadPrincipal(
+    session,
+    { principalChanged = false, verifyAttemptId = null } = {},
+  ) {
+    const verifyIsCurrent = () => (
+      verifyAttemptId === null || isOtpVerifyAttemptCurrent(verifyAttemptId)
+    );
+    if (!verifyIsCurrent()) return;
     const loadGeneration = ++generation;
+    if (!verifyIsCurrent()) return;
     currentPrincipalId = canonicalId(session.user?.id);
     fullSession = session;
     currentEmail = requiredText(session.user?.email);
 
     if (principalChanged) await Promise.resolve();
-    if (destroyed || loadGeneration !== generation) return;
+    if (destroyed || loadGeneration !== generation || !verifyIsCurrent()) return;
     store.setState({
       session: { authenticated: true, userId: currentPrincipalId },
       loading: true,
@@ -700,7 +714,7 @@ export function createAppController(options = {}) {
         data.loadSponsorContext(),
         data.loadDirectory?.(eventId) ?? Promise.resolve([]),
       ]);
-      if (destroyed || loadGeneration !== generation) return;
+      if (destroyed || loadGeneration !== generation || !verifyIsCurrent()) return;
 
       const viewModels = updateViewMaps(
         eventContext,
@@ -726,18 +740,20 @@ export function createAppController(options = {}) {
         syncState: 'synced',
         error: null,
       });
-      if (resumableScan && !destroyed && loadGeneration === generation) {
+      if (resumableScan && !destroyed && loadGeneration === generation && verifyIsCurrent()) {
         await handleScanPayload(resumableScan.payload);
       }
     } catch (error) {
-      if (destroyed || loadGeneration !== generation) return;
+      if (destroyed || loadGeneration !== generation || !verifyIsCurrent()) return;
       showFailure(error, {
         screen: toUiError(error).code === 'SESSION_EXPIRED' ? 'signin' : null,
       });
     }
   }
 
-  async function handleAuthStateChange(_event, session) {
+  async function handleAuthStateChange(_event, session, { verifyAttemptId = null } = {}) {
+    if (verifyAttemptId === null) otpVerifyAttemptId += 1;
+    else if (!isOtpVerifyAttemptCurrent(verifyAttemptId)) return null;
     const nextPrincipalId = canonicalId(session?.user?.id ?? null);
     if (!session || !nextPrincipalId) {
       clearPrivateData();
@@ -746,15 +762,17 @@ export function createAppController(options = {}) {
     otpRequestAttemptId += 1;
     if (currentPrincipalId && currentPrincipalId !== nextPrincipalId) {
       clearPrivateData();
+      if (verifyAttemptId !== null) return null;
       return loadPrincipal(session, { principalChanged: true });
     }
     if (currentPrincipalId === nextPrincipalId && store.getState().event) {
+      if (verifyAttemptId !== null && !isOtpVerifyAttemptCurrent(verifyAttemptId)) return null;
       fullSession = session;
       currentEmail = requiredText(session.user?.email);
       renderState();
       return;
     }
-    return loadPrincipal(session);
+    return loadPrincipal(session, { verifyAttemptId });
   }
 
   function canRequestOtp() {
@@ -769,6 +787,7 @@ export function createAppController(options = {}) {
       return null;
     }
     if (otpRequestInFlight?.email === normalizedEmail) return otpRequestInFlight.promise;
+    otpVerifyAttemptId += 1;
     const attemptId = ++otpRequestAttemptId;
     const promise = (async () => {
       try {
@@ -803,24 +822,36 @@ export function createAppController(options = {}) {
   }
 
   async function verifyOtp(email, code) {
+    if (!canRequestOtp()) return null;
+    const attemptId = ++otpVerifyAttemptId;
     const normalizedEmail = requiredText(email || currentEmail);
     const token = requiredText(code);
     if (!/^\d{6}$/.test(token)) {
+      if (!isOtpVerifyAttemptCurrent(attemptId)) return null;
       cachedError = {
         code: 'OTP_INVALID',
         title: 'Code not recognized',
         message: 'Enter all six digits and try again.',
         retryable: true,
       };
+      if (!isOtpVerifyAttemptCurrent(attemptId)) return null;
       store.setState({ error: projectError(cachedError) });
       return null;
     }
     try {
       const result = await auth.verifyEmailOtp(normalizedEmail, token);
-      if (result?.session) await handleAuthStateChange('SIGNED_IN', result.session);
+      if (!isOtpVerifyAttemptCurrent(attemptId)) return null;
+      if (result?.session) {
+        await handleAuthStateChange('SIGNED_IN', result.session, {
+          verifyAttemptId: attemptId,
+        });
+      }
+      if (!isOtpVerifyAttemptCurrent(attemptId)) return null;
       return result;
     } catch (error) {
+      if (!isOtpVerifyAttemptCurrent(attemptId)) return null;
       const uiError = showFailure(error);
+      if (!isOtpVerifyAttemptCurrent(attemptId)) return null;
       if (uiError.code === 'OTP_EXPIRED' || uiError.code === 'OTP_INVALID') {
         store.route('autherror');
       }
@@ -1604,6 +1635,7 @@ export function createAppController(options = {}) {
     generation += 1;
     otpRequestAttemptId += 1;
     otpRequestInFlight = null;
+    otpVerifyAttemptId += 1;
     stopCamera();
     clearNoteTimers();
     authUnsubscribe?.();

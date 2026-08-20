@@ -2127,7 +2127,7 @@ for (const outcome of ['saved', 'error']) {
 
 async function createOtpAttemptHarness(
   onRequest,
-  { initialSession = null, dataOverrides = {} } = {},
+  { initialSession = null, dataOverrides = {}, onVerify = async () => null } = {},
 ) {
   const document = new FakeDocument();
   const signin = new FakeElement('section', document);
@@ -2173,7 +2173,10 @@ async function createOtpAttemptHarness(
         requests.push(value);
         return onRequest(value);
       },
-      async verifyEmailOtp(value, token) { verifies.push([value, token]); },
+      async verifyEmailOtp(value, token) {
+        verifies.push([value, token]);
+        return onVerify(value, token);
+      },
       async signOut() {},
     },
     data: completeServices(dataOverrides), views: viewsModule.createViews(document),
@@ -2197,6 +2200,170 @@ async function createOtpAttemptHarness(
     verifies,
   };
 }
+
+test('a stale OTP verification success cannot replace the fully loaded latest principal', async () => {
+  const verificationA = deferred();
+  const verificationB = deferred();
+  const emailA = 'verify-a@example.com';
+  const emailB = 'verify-b@example.com';
+  const tokenA = '123456';
+  const tokenB = '654321';
+  const harness = await createOtpAttemptHarness(
+    async () => null,
+    {
+      onVerify(email) {
+        return email === emailA ? verificationA.promise : verificationB.promise;
+      },
+    },
+  );
+
+  const pendingA = harness.controller.verifyOtp(emailA, tokenA);
+  const pendingB = harness.controller.verifyOtp(emailB, tokenB);
+  verificationB.resolve({
+    session: { user: { id: SECOND_USER_ID, email: emailB } },
+  });
+  await pendingB;
+  const latestState = harness.controller.getState();
+  assert.equal(latestState.session.userId, SECOND_USER_ID);
+  assert.equal(latestState.screen, 'home');
+
+  verificationA.resolve({
+    session: { user: { id: USER_ID, email: emailA } },
+  });
+
+  assert.equal(await pendingA, null);
+  assert.strictEqual(harness.controller.getState(), latestState);
+  assert.equal(harness.controller.getState().session.userId, SECOND_USER_ID);
+  assert.equal(harness.controller.getState().screen, 'home');
+  assert.equal(harness.controller.getState().error, null);
+  assert.equal(harness.email.value, emailB);
+  assert.equal(harness.sentEmail.textContent, emailB);
+});
+
+test('a stale OTP verification failure cannot attach autherror after the latest success', async () => {
+  const verificationA = deferred();
+  const verificationB = deferred();
+  const emailA = 'failure-a@example.com';
+  const emailB = 'success-b@example.com';
+  const harness = await createOtpAttemptHarness(
+    async () => null,
+    {
+      onVerify(email) {
+        return email === emailA ? verificationA.promise : verificationB.promise;
+      },
+    },
+  );
+
+  const pendingA = harness.controller.verifyOtp(emailA, '112233');
+  const pendingB = harness.controller.verifyOtp(emailB, '445566');
+  verificationB.resolve({
+    session: { user: { id: SECOND_USER_ID, email: emailB } },
+  });
+  await pendingB;
+  const latestState = harness.controller.getState();
+
+  verificationA.reject(Object.assign(new Error('stale invalid token detail'), {
+    code: 'otp_expired',
+  }));
+
+  assert.equal(await pendingA, null);
+  assert.strictEqual(harness.controller.getState(), latestState);
+  assert.equal(harness.controller.getState().screen, 'home');
+  assert.equal(harness.controller.getState().error, null);
+  assert.equal(harness.errorPanel.hidden, true);
+});
+
+test('rapid OTP verifications commit only the latest attempt despite out-of-order settlements', async () => {
+  const verificationA = deferred();
+  const verificationB = deferred();
+  const verificationC = deferred();
+  const attempts = new Map([
+    ['verify-a@example.com', verificationA.promise],
+    ['verify-b@example.com', verificationB.promise],
+    ['verify-c@example.com', verificationC.promise],
+  ]);
+  const harness = await createOtpAttemptHarness(
+    async () => null,
+    { onVerify: (email) => attempts.get(email) },
+  );
+
+  const pendingA = harness.controller.verifyOtp('verify-a@example.com', '123456');
+  const pendingB = harness.controller.verifyOtp('verify-b@example.com', '234567');
+  const pendingC = harness.controller.verifyOtp('verify-c@example.com', '345678');
+  verificationB.resolve({ session: { user: { id: USER_ID, email: 'verify-b@example.com' } } });
+  verificationA.reject(Object.assign(new Error('stale A failure'), { code: 'otp_expired' }));
+  assert.deepEqual(await Promise.all([pendingA, pendingB]), [null, null]);
+  assert.equal(harness.controller.getState().screen, 'signin');
+  assert.equal(harness.controller.getState().error, null);
+
+  verificationC.resolve({
+    session: { user: { id: SECOND_USER_ID, email: 'verify-c@example.com' } },
+  });
+  const latestResult = await pendingC;
+
+  assert.equal(latestResult.session.user.id, SECOND_USER_ID);
+  assert.equal(harness.controller.getState().session.userId, SECOND_USER_ID);
+  assert.equal(harness.controller.getState().screen, 'home');
+  assert.equal(harness.controller.getState().error, null);
+});
+
+for (const boundary of ['sign-out', 'principal-clear', 'destroy']) {
+  for (const settlement of ['success', 'rejection']) {
+    test(`a late OTP verification ${settlement} after ${boundary} is inert`, async () => {
+      const verification = deferred();
+      const email = `${boundary}-${settlement}@example.com`;
+      const harness = await createOtpAttemptHarness(
+        async () => null,
+        { onVerify: () => verification.promise },
+      );
+      const pending = harness.controller.verifyOtp(email, '987654');
+
+      if (boundary === 'sign-out') await harness.controller.signOut();
+      else if (boundary === 'principal-clear') {
+        await harness.controller.handleAuthStateChange('SIGNED_OUT', null);
+      } else harness.controller.destroy();
+      const boundaryState = harness.controller.getState();
+
+      if (settlement === 'success') {
+        verification.resolve({ session: { user: { id: USER_ID, email } } });
+      } else {
+        verification.reject(Object.assign(new Error('private stale failure'), {
+          code: 'otp_expired',
+        }));
+      }
+
+      assert.equal(await pending, null);
+      assert.strictEqual(harness.controller.getState(), boundaryState);
+      assert.equal(harness.controller.getState().screen, 'signin');
+      assert.equal(harness.controller.getState().error, null);
+      assert.equal(JSON.stringify(harness.controller.getState()).includes(email), false);
+    });
+  }
+}
+
+test('a new OTP request invalidates a pending verification for the replaced pairing', async () => {
+  const verification = deferred();
+  const oldEmail = 'old-pairing@example.com';
+  const newEmail = 'new-pairing@example.com';
+  const harness = await createOtpAttemptHarness(
+    async (email) => ({ issued: email }),
+    { onVerify: () => verification.promise },
+  );
+
+  const pendingVerification = harness.controller.verifyOtp(oldEmail, '567890');
+  await harness.controller.requestOtp(newEmail);
+  const pairingState = harness.controller.getState();
+  verification.reject(Object.assign(new Error('replaced pairing failure'), {
+    code: 'otp_expired',
+  }));
+
+  assert.equal(await pendingVerification, null);
+  assert.strictEqual(harness.controller.getState(), pairingState);
+  assert.equal(harness.controller.getState().screen, 'sent');
+  assert.equal(harness.controller.getState().error, null);
+  assert.equal(harness.email.value, newEmail);
+  assert.equal(harness.sentEmail.textContent, newEmail);
+});
 
 function enterOtp(otp, token) {
   otp.forEach((input, index) => {

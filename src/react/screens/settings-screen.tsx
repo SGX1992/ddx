@@ -44,7 +44,7 @@ function SettingsScreen({ actions, headingRef, id, view }: SettingsScreenProps) 
               >
                 Profile
               </h1>
-              <p className="mt-2 text-xs text-muted-foreground">
+              <p className="mt-2 text-xs text-foreground">
                 What people see when you connect
               </p>
             </div>
@@ -74,7 +74,7 @@ function SettingsScreen({ actions, headingRef, id, view }: SettingsScreenProps) 
                   profile={view.auth.profile}
                   submitLabel="Save profile"
                 />
-                <p className="text-center text-xs text-muted-foreground">
+                <p className="text-center text-xs text-foreground">
                   Updates your badge for new connections
                 </p>
               </section>

@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react'
+import { useLayoutEffect, useReducer, useRef } from 'react'
 
 import { Input } from '@/components/ui/input'
 import { cn } from '@/lib/utils'
@@ -21,24 +21,39 @@ function OtpInput({
   submitting = false,
 }: OtpInputProps) {
   const resetKey = `${clearVersion}:${resetVersion}`
-  const [draft, setDraft] = useState(() => ({ code: '', resetKey }))
-  const lastAutoSubmission = useRef('')
-  const resetPending = draft.resetKey !== resetKey
-  const activeCode = resetPending ? '' : draft.code
+  const draft = useRef({ code: '', resetKey })
+  const autoSubmitted = useRef(false)
+  const [, redraw] = useReducer((version: number) => version + 1, 0)
+  const interactionDisabled = disabled || submitting
+  const resetPending = draft.current.resetKey !== resetKey
 
   if (resetPending) {
-    lastAutoSubmission.current = ''
-    setDraft({ code: '', resetKey })
+    draft.current.code = ''
+    draft.current.resetKey = resetKey
+    autoSubmitted.current = false
   }
+  const activeCode = draft.current.code
+
+  useLayoutEffect(() => () => {
+    draft.current.code = ''
+    draft.current.resetKey = ''
+    autoSubmitted.current = false
+  }, [])
 
   const submit = (code: string, force = false) => {
-    if (!/^\d{6}$/.test(code) || disabled) return
-    const submissionKey = `${resetKey}:${code}`
-    if (!force && lastAutoSubmission.current === submissionKey) return
-    lastAutoSubmission.current = submissionKey
+    if (!/^\d{6}$/.test(code) || interactionDisabled) return
+    if (!force && autoSubmitted.current) return
+    autoSubmitted.current = true
     try {
       void Promise.resolve(onSubmit(code)).catch(() => undefined)
     } catch {}
+  }
+
+  const updateCode = (code: string) => {
+    draft.current.code = code
+    if (code.length < 6) autoSubmitted.current = false
+    redraw()
+    if (code.length === 6) submit(code)
   }
 
   return (
@@ -56,23 +71,19 @@ function OtpInput({
           aria-describedby="verification-code-help"
           autoComplete="one-time-code"
           className="absolute inset-0 z-10 size-full min-h-14 cursor-text border-0 bg-transparent opacity-[0.01] caret-transparent shadow-none focus-visible:outline-none focus-visible:ring-0"
-          disabled={disabled}
+          disabled={interactionDisabled}
           id="verification-code"
           inputMode="numeric"
           maxLength={6}
           onChange={(event) => {
             const nextCode = event.target.value.replace(/\D/g, '').slice(0, 6)
-            if (nextCode.length < 6) lastAutoSubmission.current = ''
-            setDraft({ code: nextCode, resetKey })
-            if (nextCode.length === 6) submit(nextCode)
+            updateCode(nextCode)
           }}
           onPaste={(event) => {
             const pastedCode = event.clipboardData.getData('text').replace(/\D/g, '').slice(0, 6)
             if (!pastedCode) return
             event.preventDefault()
-            if (pastedCode.length < 6) lastAutoSubmission.current = ''
-            setDraft({ code: pastedCode, resetKey })
-            if (pastedCode.length === 6) submit(pastedCode)
+            updateCode(pastedCode)
           }}
           pattern="[0-9]*"
           type="text"
@@ -97,7 +108,7 @@ function OtpInput({
           )
         })}
       </div>
-      <p className="text-xs leading-relaxed text-muted-foreground" id="verification-code-help">
+      <p className="text-xs leading-relaxed text-foreground" id="verification-code-help">
         Enter the newest six-digit code from your email.
       </p>
       <DdxButton

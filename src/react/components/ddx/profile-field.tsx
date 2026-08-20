@@ -58,7 +58,7 @@ function ProfileField({
         ) : icon}
       </IconFrame>
       <div className="min-w-0">
-        <label className="block text-xs font-bold text-muted-foreground" htmlFor={name}>
+        <label className="block text-xs font-bold text-foreground" htmlFor={name}>
           {label}
         </label>
         {multiline ? (
@@ -92,7 +92,7 @@ function ProfileField({
           />
         )}
         {description ? (
-          <p className="pb-1 text-xs leading-relaxed text-muted-foreground" id={descriptionId}>
+          <p className="pb-1 text-xs leading-relaxed text-foreground" id={descriptionId}>
             {description}
           </p>
         ) : null}

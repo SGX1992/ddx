@@ -22,6 +22,18 @@ type IdentityOptions = {
   screen?: ScreenId
 }
 
+type ReactFiber = {
+  alternate?: ReactFiber | null
+  elementType?: { name?: string } | null
+  memoizedState?: ReactHook | null
+  return?: ReactFiber | null
+}
+
+type ReactHook = {
+  memoizedState?: unknown
+  next?: ReactHook | null
+}
+
 const PROFILE: ProfileView = {
   id: 'attendee-1',
   displayName: 'Gauravi Linjara',
@@ -44,6 +56,55 @@ function deferred<T>(): Deferred<T> {
     reject = nextReject
   })
   return { promise, reject, resolve }
+}
+
+function componentFiber(element: Element, componentName: string): ReactFiber {
+  const fiberKey = Object.getOwnPropertyNames(element)
+    .find((property) => property.startsWith('__reactFiber$'))
+  let fiber = fiberKey
+    ? (element as unknown as Record<string, ReactFiber>)[fiberKey]
+    : null
+  while (fiber && fiber.elementType?.name !== componentName) fiber = fiber.return ?? null
+  if (!fiber) throw new Error(`${componentName} fiber is unavailable`)
+  return fiber
+}
+
+function countHookSecretCopies(fiber: ReactFiber, secret: string): number {
+  const visited = new Set<unknown>()
+  let copies = 0
+  const inspect = (value: unknown) => {
+    if (typeof value === 'string') {
+      if (value.includes(secret)) copies += 1
+      return
+    }
+    if (!value || typeof value !== 'object' || visited.has(value)) return
+    visited.add(value)
+    for (const descriptor of Object.values(Object.getOwnPropertyDescriptors(value))) {
+      if ('value' in descriptor) inspect(descriptor.value)
+    }
+  }
+  for (const candidate of [fiber, fiber.alternate]) {
+    let hook = candidate?.memoizedState
+    while (hook) {
+      inspect(hook.memoizedState)
+      hook = hook.next
+    }
+  }
+  return copies
+}
+
+function contrastRatio(foreground: string, background: string): number {
+  const luminance = (hex: string) => {
+    const channels = hex.match(/[\da-f]{2}/gi)?.map((channel) => Number.parseInt(channel, 16) / 255)
+    if (!channels || channels.length !== 3) throw new Error(`Invalid color: ${hex}`)
+    const [red, green, blue] = channels.map((channel) => (
+      channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4
+    ))
+    return 0.2126 * red + 0.7152 * green + 0.0722 * blue
+  }
+  const lighter = Math.max(luminance(foreground), luminance(background))
+  const darker = Math.min(luminance(foreground), luminance(background))
+  return (lighter + 0.05) / (darker + 0.05)
 }
 
 function renderIdentity({
@@ -223,6 +284,93 @@ describe('DDX identity flows', () => {
     })
     expect(code).toHaveValue('')
     expect(container.innerHTML).not.toContain('987654')
+  })
+
+  it('keeps one active OTP copy and removes all hook residue on clear and unmount', async () => {
+    const user = userEvent.setup()
+    const verification = deferred<unknown>()
+    const verifyOtp = vi.fn(() => verification.promise)
+    const rendered = renderIdentity({
+      actions: { verifyOtp },
+      email: 'person@example.test',
+      screen: 'sent',
+    })
+    const code = screen.getByLabelText('Verification code')
+
+    await user.type(code, '123456')
+    const activeFiber = componentFiber(code, 'OtpInput')
+    expect(countHookSecretCopies(activeFiber, '123456')).toBe(1)
+    expect(code).toBeDisabled()
+    fireEvent.change(code, { target: { value: '123456' } })
+    expect(verifyOtp).toHaveBeenCalledTimes(1)
+
+    act(() => rendered.store.clearPrivate())
+    expect(code).toHaveValue('')
+    expect(countHookSecretCopies(componentFiber(code, 'OtpInput'), '123456')).toBe(0)
+
+    act(() => {
+      rendered.store.views.renderAuth({
+        email: 'next@example.test',
+        profile: null,
+        clearSensitive: true,
+      })
+    })
+    const nextCode = screen.getByLabelText('Verification code')
+    await user.type(nextCode, '654321')
+    const unmountedFiber = componentFiber(nextCode, 'OtpInput')
+    rendered.unmount()
+    expect(countHookSecretCopies(unmountedFiber, '654321')).toBe(0)
+
+    verification.resolve(null)
+  })
+
+  it('uses accessible Ink for essential normal-size copy on Warm Paper', () => {
+    expect(contrastRatio('#72726D', '#F3F2ED')).toBeLessThan(4.5)
+    expect(contrastRatio('#11110F', '#F3F2ED')).toBeGreaterThanOrEqual(4.5)
+
+    const sent = renderIdentity({ email: 'person@example.test', screen: 'sent' })
+    for (const copy of [
+      screen.getByText('Enter the newest six-digit code from your email.'),
+      screen.getByText('We sent a six-digit code to'),
+      screen.getByText('Didn’t get it?'),
+    ]) expect(copy).toHaveClass('text-foreground')
+    sent.unmount()
+
+    const onboard = renderIdentity({ profile: PROFILE, screen: 'onboard' })
+    expect(screen.getByText(/Tell people who you are/)).toHaveClass('text-foreground')
+    expect(screen.getByText('You can change these details later.')).toHaveClass('text-foreground')
+    onboard.unmount()
+
+    const settings = renderIdentity({ profile: PROFILE, screen: 'settings' })
+    for (const copy of [
+      screen.getByText('What people see when you connect'),
+      screen.getByText('Comma-separated and searchable'),
+      screen.getByText(/Attendees see your name/),
+      screen.getByText('Updates your badge for new connections'),
+    ]) expect(copy).toHaveClass('text-foreground')
+    expect(screen.getByText('First name', { selector: 'label' })).toHaveClass('text-foreground')
+    settings.unmount()
+
+    const notFound = renderIdentity({ screen: 'notfound' })
+    for (const copy of [
+      screen.getByText(/Try the email used for your DDX ticket/),
+      screen.getByText(/Your pending connection will still be here/),
+      screen.getByText(/The welcome desk can add you/),
+    ]) expect(copy).toHaveClass('text-foreground')
+    notFound.unmount()
+
+    const teaser = renderIdentity({ screen: 'qrteaser' })
+    expect(screen.getByText('Badge recognized')).toHaveClass('text-foreground')
+    expect(screen.getByText(/finish saving this person after verification/))
+      .toHaveClass('text-foreground')
+    teaser.unmount()
+
+    const signedOut = renderIdentity({ screen: 'signin' })
+    expect(screen.getByText(/We’ll email a six-digit code/)).toHaveClass('text-foreground')
+    signedOut.unmount()
+
+    renderIdentity({ profile: PROFILE, screen: 'signin' })
+    expect(screen.getByText(/Open your Profile to manage/)).toHaveClass('text-foreground')
   })
 
   it('clears OTP only after the active resend succeeds and keeps rejected attempts private', async () => {

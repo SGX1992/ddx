@@ -56,7 +56,7 @@ function OnboardScreen({ actions, headingRef, id, view }: OnboardScreenProps) {
             </div>
           </div>
 
-          <p className="my-6 text-sm leading-relaxed text-muted-foreground">
+          <p className="my-6 text-sm leading-relaxed text-foreground">
             Tell people who you are and what you care about. Your email stays private until you
             connect.
           </p>
@@ -68,7 +68,7 @@ function OnboardScreen({ actions, headingRef, id, view }: OnboardScreenProps) {
             profile={profile}
             submitLabel="Create my badge"
           />
-          <p className="mt-3 text-center text-xs text-muted-foreground">
+          <p className="mt-3 text-center text-xs text-foreground">
             You can change these details later.
           </p>
         </div>

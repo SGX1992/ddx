@@ -66,7 +66,7 @@ function SentScreen({ actions, headingRef, id, view }: SentScreenProps) {
               >
                 Enter your <span className="ddx-editorial">code</span>
               </h1>
-              <p className="mt-4 text-sm text-muted-foreground">We sent a six-digit code to</p>
+              <p className="mt-4 text-sm text-foreground">We sent a six-digit code to</p>
               <div className="mt-2 flex min-h-11 flex-wrap items-center justify-center gap-2">
                 <b className="break-all text-sm">{email || 'your email'}</b>
                 <button
@@ -114,8 +114,8 @@ function SentScreen({ actions, headingRef, id, view }: SentScreenProps) {
               />
             </div>
 
-            <div className="flex min-h-11 items-center justify-center gap-2 text-sm text-muted-foreground">
-              <span>Didn’t get it?</span>
+            <div className="flex min-h-11 items-center justify-center gap-2 text-sm">
+              <span className="text-foreground">Didn’t get it?</span>
               <button
                 className="min-h-11 rounded-[var(--radius-sm)] px-3 font-extrabold text-foreground underline underline-offset-4 disabled:opacity-50"
                 disabled={view.loading || resendPending || !email}

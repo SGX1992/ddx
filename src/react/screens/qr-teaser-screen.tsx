@@ -53,12 +53,12 @@ function QrTeaserScreen({ actions, headingRef, id }: QrTeaserScreenProps) {
               </span>
               <div>
                 <b className="block">DDX attendee</b>
-                <span className="text-xs text-muted-foreground">Badge recognized</span>
+                <span className="text-xs text-foreground">Badge recognized</span>
               </div>
             </div>
             <div className="rounded-[var(--radius-md)] bg-card p-4 text-sm leading-relaxed">
               <b className="block">Your scan is held safely</b>
-              <span className="text-muted-foreground">
+              <span className="text-foreground">
                 Continue and we’ll finish saving this person after verification.
               </span>
             </div>

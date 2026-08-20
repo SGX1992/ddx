@@ -45,19 +45,19 @@ function NotFoundScreen({ actions, headingRef, id }: NotFoundScreenProps) {
                 Not on the <span className="ddx-editorial">guest list yet</span>
               </h1>
             </div>
-            <p className="text-sm leading-relaxed text-muted-foreground">
+            <p className="text-sm leading-relaxed text-foreground">
               Try the email used for your DDX ticket, or ask the welcome desk for help.
             </p>
             <div className="rounded-[var(--radius-md)] bg-card p-4 text-left text-sm leading-relaxed">
               <b className="block">Nothing was lost</b>
-              <span className="text-muted-foreground">
+              <span className="text-foreground">
                 Your pending connection will still be here when you return.
               </span>
             </div>
             <DdxButton className="w-full" onClick={() => void actions.route('signin')} type="button">
               Try another email
             </DdxButton>
-            <p className="text-xs text-muted-foreground">
+            <p className="text-xs text-foreground">
               At the event? The welcome desk can add you to the list.
             </p>
           </div>

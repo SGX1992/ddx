@@ -263,7 +263,7 @@ function PrivacyRow({
       <IconFrame className="bg-foreground/[0.06]">{icon}</IconFrame>
       <div className="pt-0.5 text-sm leading-relaxed">
         <b className="block font-extrabold">{title}</b>
-        <p className="mt-1 text-xs text-muted-foreground">{children}</p>
+        <p className="mt-1 text-xs text-foreground">{children}</p>
       </div>
     </div>
   )

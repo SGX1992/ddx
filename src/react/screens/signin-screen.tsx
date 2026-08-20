@@ -76,7 +76,7 @@ function SignInScreen({ actions, headingRef, id, view }: SignInScreenProps) {
             {authenticated ? (
               <section className="rounded-[var(--radius-lg)] bg-background p-5 text-foreground">
                 <p className="text-sm font-extrabold">You’re already signed in</p>
-                <p className="mt-2 text-sm leading-relaxed text-muted-foreground">
+                <p className="mt-2 text-sm leading-relaxed text-foreground">
                   Open your Profile to manage your DDX badge. Sign-in controls stay unavailable
                   while this session is active.
                 </p>
@@ -136,7 +136,7 @@ function SignInScreen({ actions, headingRef, id, view }: SignInScreenProps) {
                 >
                   Ticket booked under someone else’s name?
                 </DdxButton>
-                <p className="text-center text-xs leading-relaxed text-muted-foreground">
+                <p className="text-center text-xs leading-relaxed text-foreground">
                   We’ll email a six-digit code and sign-in link. No password needed.
                 </p>
               </form>
