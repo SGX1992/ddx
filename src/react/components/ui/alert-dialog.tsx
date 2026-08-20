@@ -19,7 +19,10 @@ function AlertDialogTrigger({
   return (
     <AlertDialogPrimitive.Trigger
       data-slot="alert-dialog-trigger"
-      className={cn(className, "min-h-11 min-w-11")}
+      className={cn(
+        className,
+        "inline-flex min-h-11 min-w-11 items-center justify-center"
+      )}
       {...props}
     />
   )

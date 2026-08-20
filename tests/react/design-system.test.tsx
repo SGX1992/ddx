@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import '@testing-library/jest-dom/vitest'
 import { cleanup, render, screen } from '@testing-library/react'
+import { compile } from 'tailwindcss'
 import { afterEach, describe, expect, it } from 'vitest'
 
 import { DdxButton } from '@/components/ddx/ddx-button'
@@ -61,6 +62,56 @@ function contrastRatio(first: string, second: string) {
     (left, right) => right - left,
   )
   return (lighter + 0.05) / (darker + 0.05)
+}
+
+async function compileElementClasses(element: HTMLElement) {
+  const compiler = await compile(`
+    @theme {
+      --spacing: 4px;
+      --color-primary: #FFF200;
+      --color-primary-foreground: #11110F;
+      --color-background: #F3F2ED;
+      --color-accent: #FFFEFA;
+      --color-accent-foreground: #11110F;
+      --color-input: #72726D;
+    }
+    @tailwind utilities;
+  `)
+
+  return compiler.build(element.className.split(/\s+/).filter(Boolean))
+}
+
+function compiledPixels(css: string, property: string) {
+  const literal = css.match(new RegExp(`${property}:\\s*([\\d.]+)px;`))?.[1]
+  if (literal) return Number(literal)
+
+  const spacing = css.match(/--spacing:\s*([\d.]+)px;/)?.[1]
+  if (spacing && new RegExp(`${property}:\\s*var\\(--spacing\\);`).test(css)) {
+    return Number(spacing)
+  }
+
+  const multiplier = css.match(
+    new RegExp(`${property}:\\s*calc\\(var\\(--spacing\\) \\* ([\\d.]+)\\);`),
+  )?.[1]
+
+  if (!spacing || !multiplier) throw new Error(`Missing compiled ${property}`)
+  return Number(spacing) * Number(multiplier)
+}
+
+function optionalCompiledPixels(css: string, property: string) {
+  try {
+    return compiledPixels(css, property)
+  } catch {
+    return 0
+  }
+}
+
+async function expectCompiled44pxTarget(element: HTMLElement) {
+  const css = await compileElementClasses(element)
+
+  expect(css).toMatch(/display:\s*inline-flex;/)
+  expect(compiledPixels(css, 'min-height')).toBeGreaterThanOrEqual(44)
+  expect(compiledPixels(css, 'min-width')).toBeGreaterThanOrEqual(44)
 }
 
 describe('DDX component system', () => {
@@ -333,6 +384,155 @@ describe('DDX interactive target boundary', () => {
     )
     for (const name of ['Save connection', 'Cancel']) {
       expect(screen.getByRole('button', { name })).toHaveClass('min-h-11', 'min-w-11')
+    }
+  })
+
+  it('keeps real asChild anchors in the 44px layout and hit-test flow', async () => {
+    render(
+      <>
+        <Button asChild>
+          <a data-testid="button-link" href="#button">
+            Button link
+          </a>
+        </Button>
+        <DdxButton asChild>
+          <a data-testid="ddx-button-link" href="#ddx-button">
+            DDX button link
+          </a>
+        </DdxButton>
+        <Toggle asChild>
+          <a data-testid="toggle-link" href="#toggle">
+            Toggle link
+          </a>
+        </Toggle>
+        <Tabs defaultValue="agenda-link">
+          <TabsList>
+            <TabsTrigger asChild value="agenda-link">
+              <a data-testid="tab-link" href="#agenda-link">
+                Agenda link
+              </a>
+            </TabsTrigger>
+          </TabsList>
+        </Tabs>
+        <Dialog>
+          <DialogTrigger asChild>
+            <a data-testid="dialog-trigger-link" href="#dialog-trigger">
+              Open details
+            </a>
+          </DialogTrigger>
+          <DialogClose asChild>
+            <a data-testid="dialog-close-link" href="#dialog-close">
+              Dismiss details
+            </a>
+          </DialogClose>
+        </Dialog>
+        <AlertDialog open>
+          <AlertDialogTrigger asChild>
+            <a data-testid="alert-trigger-link" href="#alert-trigger">
+              Open confirmation
+            </a>
+          </AlertDialogTrigger>
+          <AlertDialogContent>
+            <AlertDialogTitle>Confirm connection</AlertDialogTitle>
+            <AlertDialogDescription>This action saves the connection.</AlertDialogDescription>
+            <AlertDialogAction asChild>
+              <a data-testid="alert-action-link" href="#alert-action">
+                Save connection
+              </a>
+            </AlertDialogAction>
+            <AlertDialogCancel asChild>
+              <a data-testid="alert-cancel-link" href="#alert-cancel">
+                Cancel
+              </a>
+            </AlertDialogCancel>
+          </AlertDialogContent>
+        </AlertDialog>
+      </>,
+    )
+
+    for (const testId of [
+      'button-link',
+      'ddx-button-link',
+      'toggle-link',
+      'tab-link',
+      'dialog-trigger-link',
+      'dialog-close-link',
+      'alert-trigger-link',
+      'alert-action-link',
+      'alert-cancel-link',
+    ]) {
+      await expectCompiled44pxTarget(screen.getByTestId(testId))
+    }
+  })
+
+  it('compiles compact Button and Toggle paint inside non-overlapping 44px roots', async () => {
+    render(
+      <>
+        <Button aria-label="Extra-small button" size="xs" />
+        <Button aria-label="Small button" size="sm" />
+        <Button aria-label="Default button" size="default" />
+        <Button aria-label="Large button" size="lg" />
+        <Button aria-label="Extra-small icon" size="icon-xs" />
+        <Button aria-label="Small icon" size="icon-sm" />
+        <Button aria-label="Default icon" size="icon" />
+        <Button aria-label="Large icon" size="icon-lg" />
+        <Toggle aria-label="Small toggle" size="sm" variant="outline" />
+        <Toggle aria-label="Default toggle" size="default" variant="outline" />
+        <Toggle aria-label="Large toggle" size="lg" variant="outline" />
+      </>,
+    )
+
+    const expectedPaint = [
+      ['Extra-small button', 24],
+      ['Small button', 32],
+      ['Default button', 36],
+      ['Large button', 40],
+      ['Extra-small icon', 24],
+      ['Small icon', 32],
+      ['Default icon', 36],
+      ['Large icon', 40],
+      ['Small toggle', 32],
+      ['Default toggle', 36],
+      ['Large toggle', 40],
+    ] as const
+
+    for (const [name, expectedPaintHeight] of expectedPaint) {
+      const element = screen.getByRole('button', { name })
+      const css = await compileElementClasses(element)
+      const targetHeight = compiledPixels(css, 'min-height')
+      const blockInset =
+        optionalCompiledPixels(css, 'inset-block') || optionalCompiledPixels(css, 'inset')
+
+      expect(targetHeight).toBeGreaterThanOrEqual(44)
+      expect(targetHeight - blockInset * 2).toBe(expectedPaintHeight)
+      expect(css).toMatch(/::before\s*{[^}]*pointer-events:\s*none;/s)
+
+      const rootPaintClasses = element.className
+        .split(/\s+/)
+        .filter((className) =>
+          /^(?:bg-(?!transparent)|border(?:-|$)|shadow(?:-|$))/.test(className),
+        )
+      expect(rootPaintClasses).toEqual([])
+      expect(css).toMatch(
+        name.endsWith('toggle')
+          ? /::before\s*{[^}]*border-(?:style|width):/s
+          : /::before\s*{[^}]*background-color:/s,
+      )
+    }
+
+    for (const [name, expectedPaintWidth] of [
+      ['Extra-small icon', 24],
+      ['Small icon', 32],
+      ['Default icon', 36],
+      ['Large icon', 40],
+    ] as const) {
+      const css = await compileElementClasses(screen.getByRole('button', { name }))
+      const targetWidth = compiledPixels(css, 'min-width')
+      const inlineInset =
+        optionalCompiledPixels(css, 'inset-inline') || optionalCompiledPixels(css, 'inset')
+
+      expect(targetWidth).toBeGreaterThanOrEqual(44)
+      expect(targetWidth - inlineInset * 2).toBe(expectedPaintWidth)
     }
   })
 })

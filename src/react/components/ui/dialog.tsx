@@ -18,7 +18,10 @@ function DialogTrigger({
   return (
     <DialogPrimitive.Trigger
       data-slot="dialog-trigger"
-      className={cn(className, "min-h-11 min-w-11")}
+      className={cn(
+        className,
+        "inline-flex min-h-11 min-w-11 items-center justify-center"
+      )}
       {...props}
     />
   )
@@ -37,7 +40,10 @@ function DialogClose({
   return (
     <DialogPrimitive.Close
       data-slot="dialog-close"
-      className={cn(className, "min-h-11 min-w-11")}
+      className={cn(
+        className,
+        "inline-flex min-h-11 min-w-11 items-center justify-center"
+      )}
       {...props}
     />
   )
