@@ -3,15 +3,22 @@ function unwrap(result) {
   return result?.data;
 }
 
-function normalizedEmail(value) {
-  return typeof value === 'string' ? value.trim().toLowerCase() : '';
-}
-
 function sessionCredentials(session) {
   const accessToken = typeof session?.access_token === 'string' ? session.access_token : '';
   const refreshToken = typeof session?.refresh_token === 'string' ? session.refresh_token : '';
   if (!accessToken || !refreshToken) return null;
   return { access_token: accessToken, refresh_token: refreshToken };
+}
+
+function sameCredentials(left, right) {
+  return Boolean(left && right
+    && left.access_token === right.access_token
+    && left.refresh_token === right.refresh_token);
+}
+
+function sameSessionIdentity(left, right) {
+  if (left === right && left !== null) return true;
+  return sameCredentials(sessionCredentials(left), sessionCredentials(right));
 }
 
 export function createAuthRedirectUrl(locationObject) {
@@ -24,43 +31,287 @@ export function createAuthRedirectUrl(locationObject) {
 }
 
 export function createAuthService(client, { emailRedirectTo = null } = {}) {
-  const pendingVerifications = new Map();
-  let committedSession = null;
-  let committedRevision = 0;
+  const sessionEvents = new Set([
+    'INITIAL_SESSION',
+    'SIGNED_IN',
+    'TOKEN_REFRESHED',
+    'USER_UPDATED',
+  ]);
+  const verificationRecords = new Set();
+  const eventBuffer = [];
+  let activeRawVerifications = 0;
+  let activeReconciliationScope = null;
+  let activeSignOutScope = null;
+  let authCallback = null;
+  let draining = false;
+  let eventSequence = 0;
+  let reconciliationDepth = 0;
+  let storageRevision = 0;
+  let authorityRevision = 0;
+  let rollbackCredentials = null;
+  let drainTail = Promise.resolve();
   let reconciliationTail = Promise.resolve();
-  const callbackSuppressions = new Set();
+  let reconciliationScopeId = 0;
+  let signOutScopeId = 0;
 
-  function commitSession(session) {
-    committedSession = session ?? null;
-    committedRevision += 1;
+  function deferred() {
+    let resolve;
+    const promise = new Promise((nextResolve) => { resolve = nextResolve; });
+    return { promise, resolve };
   }
 
-  function currentAuthoritySession() {
-    for (const record of pendingVerifications.values()) {
-      if (record.callbackPending && record.operation.isCurrent()) {
-        return record.callbackSession;
+  function setRollbackCredentials(credentials) {
+    const nextCredentials = credentials
+      ? { ...credentials }
+      : null;
+    if (
+      (!rollbackCredentials && !nextCredentials)
+      || sameCredentials(rollbackCredentials, nextCredentials)
+    ) return;
+    rollbackCredentials = nextCredentials;
+    authorityRevision += 1;
+  }
+
+  function maybeClearRollbackCredentials() {
+    if (verificationRecords.size === 0 && reconciliationDepth === 0) {
+      setRollbackCredentials(null);
+    }
+  }
+
+  function rememberAcceptedAuthority(event, session) {
+    if (event === 'SIGNED_OUT') {
+      setRollbackCredentials(null);
+      return;
+    }
+    if (!session) return;
+    setRollbackCredentials(verificationRecords.size > 0 || reconciliationDepth > 0
+      ? sessionCredentials(session)
+      : null);
+  }
+
+  function completeRecord(record, accepted = false, error = null) {
+    if (record.callbackComplete) return;
+    record.callbackComplete = true;
+    record.callbackObserved = record.resultSession !== null;
+    record.callbackAccepted = accepted === true && record.operation.isCurrent();
+    record.callbackError = error;
+    record.completion.resolve();
+  }
+
+  function queueEvent(event, session) {
+    const entry = {
+      claimed: false,
+      event,
+      record: null,
+      reconciliationScope: activeReconciliationScope,
+      signOutScope: activeSignOutScope,
+      sequence: ++eventSequence,
+      session,
+      suppressed: false,
+    };
+    eventBuffer.push(entry);
+    return entry;
+  }
+
+  function queueBarrier(record) {
+    eventBuffer.push({
+      barrier: record,
+      claimed: true,
+      reconciliationScope: activeReconciliationScope,
+      sequence: ++eventSequence,
+      suppressed: false,
+    });
+  }
+
+  function assignRecordEvent(record) {
+    if (!record.rawSettled || record.eventAssigned || record.callbackComplete) return;
+    record.eventAssigned = true;
+    if (!record.resultSession) {
+      queueBarrier(record);
+      return;
+    }
+    let entry = eventBuffer.find((candidate) => (
+      !candidate.barrier
+      && !candidate.claimed
+      && !candidate.suppressed
+      && sessionEvents.has(candidate.event)
+      && sameSessionIdentity(candidate.session, record.resultSession)
+    ));
+    if (!entry) {
+      entry = queueEvent('SIGNED_IN', record.resultSession);
+      entry.synthetic = true;
+    }
+    entry.claimed = true;
+    if (!record.operation.isCurrent()) {
+      entry.suppressed = true;
+      completeRecord(record, false);
+      return;
+    }
+    entry.record = record;
+  }
+
+  function assignSettledRecords() {
+    for (const record of verificationRecords) assignRecordEvent(record);
+  }
+
+  async function dispatchEvent(entry) {
+    const record = entry.record;
+    if (record && !record.operation.isCurrent()) {
+      completeRecord(record, false);
+      return false;
+    }
+    const credentials = sessionCredentials(entry.session);
+    const previousRollback = rollbackCredentials ? { ...rollbackCredentials } : null;
+    if (credentials && verificationRecords.size > 0) setRollbackCredentials(credentials);
+    let accepted = false;
+    let callbackError = null;
+    try {
+      if (authCallback) {
+        accepted = await authCallback(entry.event, entry.session, record ? {
+          verifyOperation: record.operation,
+        } : null);
+      }
+    } catch (error) {
+      callbackError = error;
+    }
+    const authoritative = accepted === true && (!record || record.operation.isCurrent());
+    if (authoritative) rememberAcceptedAuthority(entry.event, entry.session);
+    else setRollbackCredentials(previousRollback);
+    if (record) completeRecord(record, authoritative, callbackError);
+    return authoritative;
+  }
+
+  async function drainBufferedEvents() {
+    draining = true;
+    try {
+      assignSettledRecords();
+      while (eventBuffer.length > 0) {
+        let entryIndex = 0;
+        if (reconciliationDepth > 0) {
+          entryIndex = eventBuffer.findIndex((candidate) => (
+            candidate.suppressed || candidate.barrier || candidate.record
+          ));
+          if (entryIndex < 0) break;
+        }
+        const entry = eventBuffer[entryIndex];
+        if (entry.suppressed) {
+          eventBuffer.splice(entryIndex, 1);
+          if (entry.record) completeRecord(entry.record, false);
+          continue;
+        }
+        if (entry.barrier) {
+          eventBuffer.splice(entryIndex, 1);
+          completeRecord(entry.barrier, false);
+          continue;
+        }
+        if (!entry.record && (activeRawVerifications > 0 || activeSignOutScope !== null)) break;
+        eventBuffer.splice(entryIndex, 1);
+        await dispatchEvent(entry);
+        assignSettledRecords();
+      }
+    } finally {
+      draining = false;
+    }
+  }
+
+  function requestDrain() {
+    const pending = drainTail.catch(() => undefined).then(drainBufferedEvents);
+    drainTail = pending.catch(() => undefined);
+    return pending;
+  }
+
+  function markRestoreEvents(scope, restoredSession, requestedCredentials) {
+    for (const entry of eventBuffer) {
+      if (entry.reconciliationScope !== scope || entry.barrier) continue;
+      const matchesSession = restoredSession && sameSessionIdentity(entry.session, restoredSession);
+      const matchesRequest = requestedCredentials
+        && sameCredentials(sessionCredentials(entry.session), requestedCredentials);
+      if (sessionEvents.has(entry.event) && (matchesSession || matchesRequest)) {
+        entry.suppressed = true;
       }
     }
-    return committedSession;
+  }
+
+  function markOneSignedOut(scope, minimumSequence, scopeKey = 'reconciliationScope') {
+    const entry = eventBuffer.find((candidate) => (
+      candidate[scopeKey] === scope
+      && candidate.sequence > minimumSequence
+      && candidate.event === 'SIGNED_OUT'
+      && !candidate.suppressed
+    ));
+    if (entry) entry.suppressed = true;
+  }
+
+  async function clearLocalAuth(scope) {
+    const startSequence = eventSequence;
+    let clearError = null;
+    try {
+      unwrap(await client.auth.signOut({ scope: 'local' }));
+    } catch (error) {
+      clearError = error;
+    } finally {
+      storageRevision += 1;
+      markOneSignedOut(scope, startSequence);
+    }
+    return clearError;
   }
 
   function reconcileStaleVerification() {
     const reconcile = async () => {
-      let observedRevision;
-      do {
-        observedRevision = committedRevision;
-        const credentials = sessionCredentials(currentAuthoritySession());
-        const suppression = credentials
-          ? { event: 'SIGNED_IN', accessToken: credentials.access_token }
-          : { event: 'SIGNED_OUT', accessToken: null };
-        callbackSuppressions.add(suppression);
-        try {
-          if (credentials) unwrap(await client.auth.setSession(credentials));
-          else unwrap(await client.auth.signOut({ scope: 'local' }));
-        } finally {
-          callbackSuppressions.delete(suppression);
-        }
-      } while (observedRevision !== committedRevision);
+      const scope = ++reconciliationScopeId;
+      reconciliationDepth += 1;
+      activeReconciliationScope = scope;
+      try {
+        let authorityRevisionAtStart;
+        do {
+          authorityRevisionAtStart = authorityRevision;
+          const requestedCredentials = rollbackCredentials
+            ? { ...rollbackCredentials }
+            : null;
+          if (!requestedCredentials) {
+            const clearError = await clearLocalAuth(scope);
+            if (clearError) throw clearError;
+            continue;
+          }
+
+          let restoreError = null;
+          let restoredSession = null;
+          try {
+            const restored = unwrap(await client.auth.setSession(requestedCredentials));
+            restoredSession = restored?.session ?? null;
+            if (!sessionCredentials(restoredSession)) {
+              restoreError = new Error('Auth session restoration returned no session');
+            }
+          } catch (error) {
+            restoreError = error;
+          } finally {
+            storageRevision += 1;
+            markRestoreEvents(scope, restoredSession, requestedCredentials);
+          }
+
+          if (!restoreError) {
+            if (rollbackCredentials) {
+              setRollbackCredentials(sessionCredentials(restoredSession));
+            }
+            continue;
+          }
+
+          const clearError = await clearLocalAuth(scope);
+          setRollbackCredentials(null);
+          if (clearError) {
+            throw new AggregateError(
+              [restoreError, clearError],
+              'Auth session restoration and local cleanup failed',
+            );
+          }
+          throw restoreError;
+        } while (authorityRevisionAtStart !== authorityRevision);
+      } finally {
+        activeReconciliationScope = null;
+        reconciliationDepth -= 1;
+        maybeClearRollbackCredentials();
+        void requestDrain();
+      }
     };
     const pending = reconciliationTail.catch(() => undefined).then(reconcile);
     reconciliationTail = pending.catch(() => undefined);
@@ -68,25 +319,60 @@ export function createAuthService(client, { emailRedirectTo = null } = {}) {
   }
 
   async function runEmailOtpVerification(email, token, operation = null) {
-    const emailKey = normalizedEmail(email);
-    const record = operation ? {
+    if (!operation) {
+      return unwrap(await client.auth.verifyOtp({ email, token, type: 'email' }));
+    }
+
+    const completion = deferred();
+    const record = {
       callbackAccepted: false,
+      callbackComplete: false,
+      callbackError: null,
       callbackObserved: false,
-      callbackPending: false,
-      callbackSession: null,
+      completion,
+      eventAssigned: false,
       operation,
-    } : null;
-    if (record) pendingVerifications.set(emailKey, record);
+      rawSettled: false,
+      resultSession: null,
+      storageRevisionAtStart: storageRevision,
+    };
+    verificationRecords.add(record);
+    activeRawVerifications += 1;
+
+    let result = null;
+    let rawError = null;
     try {
-      const result = unwrap(await client.auth.verifyOtp({ email, token, type: 'email' }));
-      if (record && (!operation.isCurrent() || (record.callbackObserved && !record.callbackAccepted))) {
-        await reconcileStaleVerification();
+      try {
+        result = unwrap(await client.auth.verifyOtp({ email, token, type: 'email' }));
+        record.resultSession = result?.session ?? null;
+      } catch (error) {
+        rawError = error;
+      } finally {
+        record.rawSettled = true;
+        record.overlappedReconciliation = reconciliationDepth > 0
+          || storageRevision !== record.storageRevisionAtStart;
+        activeRawVerifications -= 1;
+        assignRecordEvent(record);
+        void requestDrain();
       }
+
+      await completion.promise;
+      if (rawError) throw rawError;
+
+      const current = operation.isCurrent();
+      const needsReconciliation = !current
+        || (record.callbackObserved && !record.callbackAccepted)
+        || (current && record.callbackAccepted && (
+          record.overlappedReconciliation
+          || storageRevision !== record.storageRevisionAtStart
+        ) && reconciliationDepth === 0);
+      if (needsReconciliation) await reconcileStaleVerification();
+      if (record.callbackError) throw record.callbackError;
       return result;
     } finally {
-      if (record && pendingVerifications.get(emailKey) === record) {
-        pendingVerifications.delete(emailKey);
-      }
+      record.resultSession = null;
+      verificationRecords.delete(record);
+      maybeClearRollbackCredentials();
     }
   }
 
@@ -109,56 +395,50 @@ export function createAuthService(client, { emailRedirectTo = null } = {}) {
     },
 
     async getSession() {
-      const session = unwrap(await client.auth.getSession())?.session ?? null;
-      commitSession(session);
-      return session;
+      return unwrap(await client.auth.getSession())?.session ?? null;
     },
 
     onAuthStateChange(callback) {
+      authCallback = callback;
       const result = client.auth.onAuthStateChange(async (event, session) => {
-        const suppressed = [...callbackSuppressions].find((candidate) => (
-          candidate.event === event
-          && (event !== 'SIGNED_IN' || candidate.accessToken === session?.access_token)
-        ));
-        if (suppressed) {
-          callbackSuppressions.delete(suppressed);
+        if (
+          activeRawVerifications > 0
+          || reconciliationDepth > 0
+          || activeSignOutScope !== null
+          || draining
+          || eventBuffer.length > 0
+        ) {
+          queueEvent(event, session);
+          void requestDrain();
           return false;
         }
-        const record = event === 'SIGNED_IN'
-          ? pendingVerifications.get(normalizedEmail(session?.user?.email)) ?? null
-          : null;
-        if (record && record.operation.isCurrent()) {
-          record.callbackPending = true;
-          record.callbackSession = session;
-          committedRevision += 1;
-        }
-        let accepted;
-        try {
-          accepted = await callback(event, session, record ? {
-            verifyOperation: record.operation,
-          } : null);
-        } finally {
-          if (record) {
-            record.callbackObserved = true;
-            record.callbackAccepted = accepted === true && record.operation.isCurrent();
-            if (record.callbackPending) {
-              record.callbackPending = false;
-              record.callbackSession = null;
-              if (record.callbackAccepted) commitSession(session);
-              else committedRevision += 1;
-            } else if (record.callbackAccepted) commitSession(session);
-          } else if (event === 'SIGNED_OUT') commitSession(null);
-          else if (session) commitSession(session);
-        }
-        return accepted;
+        return dispatchEvent({ event, record: null, session });
       });
       const subscription = result?.data?.subscription;
-      return () => subscription?.unsubscribe();
+      return () => {
+        authCallback = null;
+        setRollbackCredentials(null);
+        for (const entry of eventBuffer.splice(0)) {
+          if (entry.record) completeRecord(entry.record, false);
+          if (entry.barrier) completeRecord(entry.barrier, false);
+        }
+        subscription?.unsubscribe();
+      };
     },
 
     async signOut() {
-      const data = unwrap(await client.auth.signOut());
-      return data;
+      const scope = ++signOutScopeId;
+      const previousScope = activeSignOutScope;
+      const startSequence = eventSequence;
+      activeSignOutScope = scope;
+      try {
+        return unwrap(await client.auth.signOut());
+      } finally {
+        markOneSignedOut(scope, startSequence, 'signOutScope');
+        activeSignOutScope = previousScope;
+        setRollbackCredentials(null);
+        void requestDrain();
+      }
     },
   };
 }

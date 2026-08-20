@@ -2207,7 +2207,13 @@ async function createOtpAttemptHarness(
   };
 }
 
-function createCallbackBeforeReturnAuthClient({ beforeLocalSignOut = null } = {}) {
+function createCallbackBeforeReturnAuthClient({
+  beforeLocalSignOut = null,
+  failLocalSignOut = false,
+  failSetSession = false,
+  onSetSession = null,
+  setSessionEvent = 'SIGNED_IN',
+} = {}) {
   const pending = [];
   const events = [];
   const knownSessions = new Map();
@@ -2256,23 +2262,33 @@ function createCallbackBeforeReturnAuthClient({ beforeLocalSignOut = null } = {}
         if (!session || session.refresh_token !== credentials.refresh_token) {
           return { data: { user: null, session: null }, error: new Error('Unknown session') };
         }
+        if (failSetSession) {
+          events.push(['restore-error', session.user.id]);
+          return { data: { user: null, session: null }, error: new Error('Restore failed') };
+        }
         persistedSession = session;
         events.push(['restore-session', session.user.id]);
-        if (listener) await listener('SIGNED_IN', session);
+        await onSetSession?.(session);
+        if (listener) await listener(setSessionEvent, session);
         return { data: { user: session.user, session }, error: null };
       },
       async signOut(options) {
         if (options?.scope === 'local') await beforeLocalSignOut?.();
+        if (options?.scope === 'local' && failLocalSignOut) {
+          events.push(['sign-out-error', 'local']);
+          return { data: null, error: new Error('Local clear failed') };
+        }
         persistedSession = null;
         events.push(['sign-out', options?.scope ?? 'global']);
         if (listener) await listener('SIGNED_OUT', null);
         return { data: null, error: null };
       },
     },
-    async emitExternal(session) {
+    async emitExternal(session, event = 'SIGNED_IN') {
       knownSessions.set(session.access_token, session);
       persistedSession = session;
-      if (listener) await listener('SIGNED_IN', session);
+      events.push(['persist-external', session.user.id]);
+      if (listener) await listener(event, session);
     },
     events,
     get persistedSession() {
@@ -2388,6 +2404,216 @@ test('an old Supabase callback and return cannot replace the fully loaded latest
   assert.strictEqual(harness.controller.getState(), stateB);
   assert.equal(harness.controller.getState().session.userId, SECOND_USER_ID);
   assert.equal(client.persistedSession.user.id, SECOND_USER_ID);
+});
+
+for (const [label, callbackEmail] of [
+  ['missing', undefined],
+  ['mismatched', 'not-the-request@example.com'],
+]) {
+  test(`opaque verification correlation rejects a stale session with ${label} user email`, async () => {
+    const client = createCallbackBeforeReturnAuthClient();
+    const sessionA = callbackSession(USER_ID, callbackEmail, `opaque-${label}-a`);
+    const sessionB = callbackSession(SECOND_USER_ID, 'opaque-b@example.com', `opaque-${label}-b`);
+    let eventLoads = 0;
+    const harness = await createOtpAttemptHarness(
+      async () => null,
+      {
+        authOverride: createAuthService(client),
+        dataOverrides: {
+          async loadEventContext() {
+            eventLoads += 1;
+            return completeServices().loadEventContext();
+          },
+        },
+      },
+    );
+
+    const pendingA = harness.controller.verifyOtp('opaque-a@example.com', '131313');
+    const pendingB = harness.controller.verifyOtp(sessionB.user.email, '242424');
+    client.resolve('242424', sessionB);
+    assert.strictEqual((await pendingB).session, sessionB);
+    const stateB = harness.controller.getState();
+
+    client.resolve('131313', sessionA);
+    assert.equal(await pendingA, null);
+
+    assert.strictEqual(harness.controller.getState(), stateB);
+    assert.equal(harness.controller.getState().session.userId, SECOND_USER_ID);
+    assert.equal(client.persistedSession.user.id, SECOND_USER_ID);
+    assert.equal(eventLoads, 1);
+  });
+}
+
+test('a genuine external session during a verification wait is delivered in event order', async () => {
+  const client = createCallbackBeforeReturnAuthClient();
+  const sessionA = callbackSession(USER_ID, 'waiting-a@example.com', 'waiting-a');
+  const externalB = callbackSession(SECOND_USER_ID, undefined, 'waiting-external-b');
+  const harness = await createOtpAttemptHarness(
+    async () => null,
+    { authOverride: createAuthService(client) },
+  );
+
+  const pendingA = harness.controller.verifyOtp(sessionA.user.email, '353535');
+  await client.emitExternal(externalB);
+  client.resolve('353535', sessionA);
+
+  assert.equal(await pendingA, null);
+  assert.equal(harness.controller.getState().session.userId, SECOND_USER_ID);
+  assert.equal(client.persistedSession.user.id, SECOND_USER_ID);
+  assert.deepEqual(client.events.filter(([event]) => (
+    event === 'persist-external' || event === 'persist-verify'
+  )), [
+    ['persist-external', SECOND_USER_ID],
+    ['persist-verify', USER_ID],
+  ]);
+});
+
+test('failed stale-session restoration clears raw auth locally before returning', async () => {
+  const client = createCallbackBeforeReturnAuthClient({ failSetSession: true });
+  const sessionA = callbackSession(USER_ID, 'restore-fail-a@example.com', 'restore-fail-a');
+  const sessionB = callbackSession(SECOND_USER_ID, 'restore-fail-b@example.com', 'restore-fail-b');
+  const harness = await createOtpAttemptHarness(
+    async () => null,
+    { authOverride: createAuthService(client) },
+  );
+
+  const pendingA = harness.controller.verifyOtp(sessionA.user.email, '464646');
+  const pendingB = harness.controller.verifyOtp(sessionB.user.email, '575757');
+  client.resolve('575757', sessionB);
+  assert.strictEqual((await pendingB).session, sessionB);
+
+  client.resolve('464646', sessionA);
+  assert.equal(await pendingA, null);
+
+  assert.equal(harness.controller.getState().session.userId, SECOND_USER_ID);
+  assert.equal(client.persistedSession, null);
+  assert.deepEqual(client.events.slice(-2), [
+    ['restore-error', SECOND_USER_ID],
+    ['sign-out', 'local'],
+  ]);
+});
+
+test('failed local fail-closed cleanup remains app-inert and reports the exact storage risk', async () => {
+  const client = createCallbackBeforeReturnAuthClient({
+    failLocalSignOut: true,
+    failSetSession: true,
+  });
+  const sessionA = callbackSession(USER_ID, 'clear-fail-a@example.com', 'clear-fail-a');
+  const sessionB = callbackSession(SECOND_USER_ID, 'clear-fail-b@example.com', 'clear-fail-b');
+  const harness = await createOtpAttemptHarness(
+    async () => null,
+    { authOverride: createAuthService(client) },
+  );
+
+  const pendingA = harness.controller.verifyOtp(sessionA.user.email, '686868');
+  const pendingB = harness.controller.verifyOtp(sessionB.user.email, '797979');
+  client.resolve('797979', sessionB);
+  assert.strictEqual((await pendingB).session, sessionB);
+
+  client.resolve('686868', sessionA);
+  assert.equal(await pendingA, null);
+
+  assert.equal(harness.controller.getState().session.userId, SECOND_USER_ID);
+  assert.equal(client.persistedSession.user.id, USER_ID);
+  assert.deepEqual(client.events.slice(-2), [
+    ['restore-error', SECOND_USER_ID],
+    ['sign-out-error', 'local'],
+  ]);
+});
+
+test('TOKEN_REFRESHED from restoration cannot invalidate the latest loading verification', async () => {
+  const restoreStarted = deferred();
+  const client = createCallbackBeforeReturnAuthClient({
+    onSetSession() {
+      restoreStarted.resolve();
+    },
+    setSessionEvent: 'TOKEN_REFRESHED',
+  });
+  const latestLoadStarted = deferred();
+  const latestEventLoad = deferred();
+  const eventContext = await completeServices().loadEventContext();
+  const sessionA = callbackSession(USER_ID, 'refresh-a@example.com', 'refresh-a');
+  const sessionB = callbackSession(SECOND_USER_ID, 'refresh-b@example.com', 'refresh-b');
+  let eventLoads = 0;
+  const harness = await createOtpAttemptHarness(
+    async () => null,
+    {
+      authOverride: createAuthService(client),
+      dataOverrides: {
+        async loadEventContext() {
+          eventLoads += 1;
+          latestLoadStarted.resolve();
+          return latestEventLoad.promise;
+        },
+      },
+    },
+  );
+
+  const pendingA = harness.controller.verifyOtp(sessionA.user.email, '808080');
+  const pendingB = harness.controller.verifyOtp(sessionB.user.email, '909090');
+  client.resolve('909090', sessionB);
+  await latestLoadStarted.promise;
+  client.resolve('808080', sessionA);
+  await restoreStarted.promise;
+  latestEventLoad.resolve(eventContext);
+
+  assert.equal(await pendingA, null);
+  assert.strictEqual((await pendingB).session, sessionB);
+  assert.equal(harness.controller.getState().session.userId, SECOND_USER_ID);
+  assert.equal(client.persistedSession.user.id, SECOND_USER_ID);
+  assert.equal(eventLoads, 1);
+});
+
+test('quiescent auth drops rollback credentials before a later stale verification', async () => {
+  const client = createCallbackBeforeReturnAuthClient();
+  const auth = createAuthService(client);
+  const callbackEvents = [];
+  auth.onAuthStateChange((event, session, context) => {
+    callbackEvents.push([event, session?.user?.id ?? null]);
+    return context?.verifyOperation ? context.verifyOperation.isCurrent() : true;
+  });
+  const priorSession = callbackSession(SECOND_USER_ID, 'quiescent@example.com', 'quiescent');
+  await client.emitExternal(priorSession);
+
+  const staleSession = callbackSession(USER_ID, 'later-stale@example.com', 'later-stale');
+  const staleOperation = { isCurrent: () => false };
+  const pending = auth.verifyEmailOtpForOperation(
+    staleSession.user.email,
+    '919191',
+    staleOperation,
+  );
+  client.resolve('919191', staleSession);
+  await pending;
+
+  assert.equal(client.events.some(([event, userId]) => (
+    event === 'restore-session' && userId === SECOND_USER_ID
+  )), false);
+  assert.equal(client.persistedSession, null);
+  const laterExternal = callbackSession(SECOND_USER_ID, 'later-external@example.com', 'later-external');
+  await client.emitExternal(laterExternal);
+  assert.deepEqual(callbackEvents.at(-1), ['SIGNED_IN', SECOND_USER_ID]);
+  assert.equal(client.persistedSession.user.id, SECOND_USER_ID);
+});
+
+test('destroy drops rollback credentials before a late stale verification settles', async () => {
+  const client = createCallbackBeforeReturnAuthClient();
+  const sessionA = callbackSession(USER_ID, 'destroy-retention-a@example.com', 'destroy-retention-a');
+  const externalB = callbackSession(SECOND_USER_ID, 'destroy-retention-b@example.com', 'destroy-retention-b');
+  const harness = await createOtpAttemptHarness(
+    async () => null,
+    { authOverride: createAuthService(client) },
+  );
+
+  const pendingA = harness.controller.verifyOtp(sessionA.user.email, '929292');
+  await client.emitExternal(externalB);
+  harness.controller.destroy();
+  client.resolve('929292', sessionA);
+
+  assert.equal(await pendingA, null);
+  assert.equal(client.events.some(([event, userId]) => (
+    event === 'restore-session' && userId === SECOND_USER_ID
+  )), false);
+  assert.equal(client.persistedSession, null);
 });
 
 test('stale-session reconciliation cannot suppress a newer verification callback', async () => {
