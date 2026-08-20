@@ -1,0 +1,55 @@
+import { useLayoutEffect, useRef, useSyncExternalStore } from 'react'
+
+import type { ScreenId } from '../state.js'
+import { BottomNavigation } from './components/ddx/bottom-navigation'
+import { GlobalError } from './components/ddx/global-error'
+import { ReviewDialog } from './components/ddx/review-dialog'
+import { Toaster } from './components/ui/sonner'
+import type { ControllerBridge } from './controller-bridge'
+import { SCREEN_COMPONENTS } from './screens/screen-registry'
+
+const NAVIGATION_SCREENS = new Set<ScreenId>([
+  'event',
+  'agenda',
+  'home',
+  'list',
+  'detail',
+  'settings',
+])
+
+export function App({ bridge }: { bridge: ControllerBridge }) {
+  const view = useSyncExternalStore(
+    bridge.store.subscribe,
+    bridge.store.getSnapshot,
+    bridge.store.getSnapshot,
+  )
+  const headingRef = useRef<HTMLHeadingElement>(null)
+  const focusedScreen = useRef<ScreenId | null>(null)
+  const Screen = SCREEN_COMPONENTS[view.screen]
+
+  useLayoutEffect(() => {
+    if (focusedScreen.current === view.screen) return
+    focusedScreen.current = view.screen
+    headingRef.current?.focus()
+  }, [view.screen])
+
+  return (
+    <div data-react-ddx>
+      <Screen
+        actions={bridge.actions}
+        bridge={bridge}
+        headingRef={headingRef}
+        id={view.screen}
+        view={view}
+      />
+      {NAVIGATION_SCREENS.has(view.screen) ? (
+        <BottomNavigation actions={bridge.actions} screen={view.screen} />
+      ) : null}
+      <GlobalError error={view.error} onRetry={() => void bridge.actions.route('signin')} />
+      {view.reviewMode ? (
+        <ReviewDialog actions={bridge.actions} open={view.reviewMenuOpen} />
+      ) : null}
+      <Toaster position="bottom-center" />
+    </div>
+  )
+}
