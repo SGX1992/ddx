@@ -13,10 +13,15 @@ function AlertDialog({
 }
 
 function AlertDialogTrigger({
+  className,
   ...props
 }: React.ComponentProps<typeof AlertDialogPrimitive.Trigger>) {
   return (
-    <AlertDialogPrimitive.Trigger data-slot="alert-dialog-trigger" {...props} />
+    <AlertDialogPrimitive.Trigger
+      data-slot="alert-dialog-trigger"
+      className={cn(className, "min-h-11 min-w-11")}
+      {...props}
+    />
   )
 }
 
@@ -155,7 +160,7 @@ function AlertDialogAction({
     <Button variant={variant} size={size} asChild>
       <AlertDialogPrimitive.Action
         data-slot="alert-dialog-action"
-        className={cn(className)}
+        className={cn(className, "min-h-11 min-w-11")}
         {...props}
       />
     </Button>
@@ -173,7 +178,7 @@ function AlertDialogCancel({
     <Button variant={variant} size={size} asChild>
       <AlertDialogPrimitive.Cancel
         data-slot="alert-dialog-cancel"
-        className={cn(className)}
+        className={cn(className, "min-h-11 min-w-11")}
         {...props}
       />
     </Button>

@@ -72,8 +72,9 @@ body {
 }
 
 :focus-visible {
-  outline: 3px solid var(--ddx-yellow);
-  outline-offset: 3px;
+  outline: 3px solid var(--ddx-ink) !important;
+  outline-offset: 3px !important;
+  box-shadow: 0 0 0 6px var(--ddx-yellow) !important;
 }
 
 .safe-area-page {

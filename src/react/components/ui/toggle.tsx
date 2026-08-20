@@ -36,7 +36,10 @@ function Toggle({
   return (
     <TogglePrimitive.Root
       data-slot="toggle"
-      className={cn(toggleVariants({ variant, size, className }))}
+      className={cn(
+        toggleVariants({ variant, size, className }),
+        "min-h-11 min-w-11"
+      )}
       {...props}
     />
   )
