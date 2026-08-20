@@ -411,6 +411,8 @@ svg.ic{width:19px;height:19px;stroke:currentColor;stroke-width:2;fill:none;strok
 #event h2{font-size:34px}
 .hubcard{all:unset;box-sizing:border-box;width:calc(100% - 40px);margin:16px 20px 0;background:#111;border:1px solid var(--line);border-radius:var(--r2);padding:16px;display:flex;align-items:center;gap:16px;cursor:pointer;font-family:var(--sans);color:#fff;text-align:left;touch-action:manipulation;transition:background .15s,transform .12s ease-out}
 .hubcard:active{background:#161616;transform:scale(.99)}
+.hubcard.is-unavailable,.hubcard[aria-disabled="true"]{opacity:.46;cursor:default}
+.hubcard.is-unavailable:active,.hubcard[aria-disabled="true"]:active{background:#111;transform:none}
 .hubcard .ico{width:44px;height:44px;border-radius:var(--r1);background:rgba(255,242,4,.1);display:flex;align-items:center;justify-content:center;flex-shrink:0}
 .hubcard .ico svg{width:20px;height:20px;stroke:var(--yellow);stroke-width:1.9;fill:none;stroke-linecap:round;stroke-linejoin:round}
 .hubcard .tx{flex:1;min-width:0}
@@ -557,8 +559,6 @@ button.inforow{width:100%;border:0;background:transparent;color:inherit;font:inh
 #settings .head{padding:64px 20px 8px}
 #settings h2{font-size:36px}
 #settings .form{padding:8px 20px calc(var(--tab-clearance) + 72px)!important}
-.profiledock{position:absolute;left:0;right:0;bottom:72px;z-index:89;padding:28px 20px 12px;background:linear-gradient(transparent,#000 30%)}
-.profiledock .btn{padding-block:14px}
 .signout{margin-top:24px;text-align:center}
 .signout button{all:unset;box-sizing:border-box;cursor:pointer;display:inline-flex;align-items:center;min-height:44px;color:var(--mut2);font-size:13.5px;font-weight:600;font-family:var(--sans);letter-spacing:.04em;border-bottom:1px solid var(--line2);padding:8px}
 .review-states-button{all:unset;box-sizing:border-box;cursor:pointer;width:100%;min-height:56px;padding:14px 16px;display:flex;align-items:center;justify-content:space-between;gap:16px;color:var(--ink);font:700 14px var(--sans);touch-action:manipulation}
@@ -649,7 +649,7 @@ button.inforow{width:100%;border:0;background:transparent;color:inherit;font:inh
 .identity-card{margin-top:22px;padding:15px;border-radius:18px;background:var(--surface-white);box-shadow:0 8px 24px rgba(17,17,15,.05)}
 .optional-group{margin-top:18px;border-radius:18px;overflow:hidden;background:var(--surface-white);box-shadow:0 6px 18px rgba(17,17,15,.045)}
 .optional-row{min-height:65px;padding:12px 14px;display:flex;align-items:flex-start;gap:12px;border-bottom:1px solid rgba(17,17,15,.08);cursor:text}
-.optional-row:last-child{border-bottom:0}.optional-icon{width:34px;height:34px;border-radius:11px;background:#111;color:var(--yellow);display:grid;place-items:center;flex:0 0 auto;font-weight:800}.optional-copy{display:block;flex:1;min-width:0}.optional-row b{display:block;font-size:14px}.optional-row span{display:block;color:var(--muted);font-size:12px;line-height:1.35;margin-top:2px}.optional-input{width:100%;min-height:36px;margin-top:7px;padding:7px 0;border:0;border-bottom:1px solid rgba(17,17,15,.16);outline:none;background:transparent;color:var(--ink);font:500 14px var(--sans)}.optional-input:focus{border-bottom-color:var(--ink)}
+.optional-row:last-child{border-bottom:0}.optional-icon{width:36px;height:36px;border-radius:11px;background:#111;color:var(--yellow);display:grid;place-items:center;flex:0 0 36px;overflow:hidden;line-height:0}.optional-row>.optional-icon{display:grid;place-items:center;margin-top:0;color:var(--yellow)}.optional-icon svg{width:18px;height:18px;stroke:currentColor;stroke-width:1.9;fill:none;stroke-linecap:round;stroke-linejoin:round}.optional-icon .icon-dot{fill:currentColor;stroke:none}.optional-copy{display:block;flex:1;min-width:0}.optional-copy>b{display:block;font-size:14px}.optional-copy>span{display:block;color:var(--muted);font-size:12px;line-height:1.35;margin-top:2px}.optional-input{width:100%;min-height:36px;margin-top:7px;padding:7px 0;border:0;border-bottom:1px solid rgba(17,17,15,.16);outline:none;background:transparent;color:var(--ink);font:500 14px var(--sans)}.optional-input:focus{border-bottom-color:var(--ink)}
 
 /* ====== EVENT LENS HUB ====== */
 .icon-button{all:unset;box-sizing:border-box;cursor:pointer;display:grid;place-items:center;width:44px;height:44px;border-radius:50%;font:800 13px var(--sans);touch-action:manipulation}
@@ -664,16 +664,17 @@ button.inforow{width:100%;border:0;background:transparent;color:inherit;font:inh
 .scan-explainer{font-size:13.5px;line-height:1.5;color:var(--muted);text-align:center;margin:16px auto 0;max-width:300px}.scan-explainer b{color:var(--ink)}
 .hub-sheet .walletbtn{display:flex;margin:16px auto 0}
 .hub-head{display:flex;align-items:center;justify-content:space-between;gap:16px}
-.event-meta{margin:18px 20px 0;padding:16px;border:1px solid var(--line);border-radius:18px;background:#111;display:grid;grid-template-columns:1fr 1fr;gap:14px}.event-meta small{display:block;color:var(--mut2);font-size:12px;margin-bottom:4px}.event-meta b{font-size:14px}
+.event-meta{margin:12px 20px 0;padding:12px;border:1px solid var(--line);border-radius:14px;background:#111;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:12px}.event-meta small{display:block;color:var(--mut2);font-size:12px;margin-bottom:2px}.event-meta b{display:block;font-size:13px;line-height:1.25;overflow-wrap:anywhere}
 #agenda .scroll{padding-top:112px}.agenda-search{margin-top:8px}.agenda-search input{background:#101010}.agenda-controls .filterbar{position:static;background:transparent;border-bottom:0;padding:12px 20px 6px}
 .utility-surface .pagehead h2,.utility-surface .person .info b{color:var(--ink)}.utility-surface .pagehead .sub,.utility-surface .person .info span,.utility-surface .daylabel{color:var(--muted)}
 .utility-surface .search input{background:var(--surface-white);color:var(--ink);border-color:rgba(17,17,15,.1)}.utility-surface .search input:focus{background:#fff;border-color:var(--ink)}
 .utility-surface .search svg{stroke:var(--muted)}
 .utility-surface .person{width:calc(100% - 40px);border-bottom:1px solid rgba(17,17,15,.07);border-radius:0;margin:0 20px;padding:14px 0}.utility-surface .person .avatar{background:#111;color:var(--yellow)}.utility-surface .person .info .note,.utility-surface .person time{color:#7c7c76}
 .utility-surface .emptywrap p{color:var(--muted)}
-.utility-surface .profiledock{background:linear-gradient(transparent,var(--warm-paper) 30%)}
-.profile-groups{padding:6px 20px 148px}.profile-group{margin-top:14px;border-radius:18px;overflow:hidden;background:var(--surface-white);box-shadow:0 6px 20px rgba(17,17,15,.05)}.profile-group-title{padding:16px 4px 7px;color:#686862;font-size:12px;font-weight:800;letter-spacing:.11em;text-transform:uppercase}
-.profile-row{min-height:66px;padding:13px 15px;border-bottom:1px solid rgba(17,17,15,.08);display:flex;align-items:center;gap:13px}.profile-row:last-child{border-bottom:0}.profile-row .optional-icon{width:36px;height:36px}.profile-row label{display:block;font-size:12px;font-weight:700;color:var(--muted);margin-bottom:4px}.profile-row input{width:100%;min-height:44px;border:0;outline:0;background:transparent;color:var(--ink);font:600 14px var(--sans)}.profile-row input:focus-visible{outline:2px solid var(--ink);outline-offset:2px;border-radius:4px}.profile-row .copy{font-size:13px;line-height:1.45}.profile-row .copy b{display:block;font-size:14px}.profile-row .copy span{display:block;color:var(--muted);margin-top:3px}
+.directory-section{margin-top:22px;padding-bottom:8px}.directory-head{display:flex;align-items:end;justify-content:space-between;gap:16px;padding:0 20px 6px}.directory-head h3{font-size:18px;letter-spacing:-.03em}.directory-head span{font-size:11px;color:var(--muted);text-align:right}.directory-person{margin:8px 20px;padding:11px 12px;background:var(--surface-white);border:1px solid rgba(17,17,15,.07);border-radius:16px;box-shadow:0 5px 18px rgba(20,20,18,.045);display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:10px}.directory-identity{display:flex;align-items:center;gap:10px;min-width:0}.directory-identity .avatar{width:40px;height:40px;background:#111;color:var(--yellow);flex:0 0 40px;font-size:13px}.directory-info{min-width:0}.directory-info b{display:block;font-size:14.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.directory-info span{display:block;margin-top:1px;color:var(--muted);font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.directory-info .directory-location{color:#92918b;font-size:11px}.directory-tags{display:flex;gap:6px;flex-wrap:wrap;margin-top:10px}.directory-tags span{padding:5px 9px;border-radius:999px;background:#eeede8;color:#53524d;font-size:10.5px;font-weight:700}.directory-actions{display:flex;align-items:center;justify-content:flex-end;gap:7px;margin-top:0}.directory-actions a,.directory-actions button,.directory-status{min-height:44px;box-sizing:border-box;border-radius:12px;padding:9px 13px;display:inline-flex;align-items:center;justify-content:center;font:700 12px var(--sans);text-decoration:none}.directory-linkedin{width:44px;padding:0!important;color:#0a66c2;background:#e8f2fc}.directory-linkedin svg{width:18px;height:18px;fill:currentColor}.directory-primary{border:0;background:#111;color:#fff}.directory-secondary{border:1px solid rgba(17,17,15,.13);background:transparent;color:var(--ink)}.directory-secondary:disabled{color:#77766f}.directory-status{color:#4a4944;background:#eeede8}.directory-actions:has([data-action="respond-connection"]){grid-column:1/-1}.directory-empty{margin:8px 20px 0;padding:16px;border-radius:16px;background:rgba(255,255,255,.55);color:var(--muted);font-size:12.5px;line-height:1.45}
+.profile-pagehead{align-items:center;justify-content:flex-start;gap:14px;padding-bottom:16px}.profile-back{all:unset;box-sizing:border-box;cursor:pointer;width:44px;height:44px;flex:0 0 44px;border-radius:50%;display:grid;place-items:center;background:#111;color:#fff;touch-action:manipulation}.profile-back svg{width:19px;height:19px;fill:none;stroke:currentColor;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round}.profile-heading{min-width:0}.profile-kicker{display:block;margin-bottom:4px;color:#6d6d67;font-size:11px;font-weight:800;letter-spacing:.14em;text-transform:uppercase}.profile-pagehead .sub{font-size:12.5px}
+.profile-groups{padding:0 20px max(28px,env(safe-area-inset-bottom))}.profile-group{margin-top:6px;border:1px solid rgba(17,17,15,.07);border-radius:18px;overflow:hidden;background:var(--surface-white);box-shadow:0 7px 22px rgba(17,17,15,.045)}.profile-group-title{padding:14px 4px 5px;color:#686862;font-size:12px;font-weight:800;letter-spacing:.11em;text-transform:uppercase}
+.profile-row{min-height:62px;padding:8px 12px;border-bottom:1px solid rgba(17,17,15,.075);transition:background .16s,box-shadow .16s}.profile-row:last-child{border-bottom:0}.profile-row:focus-within{background:#f7f6f1;box-shadow:inset 3px 0 0 var(--yellow)}.profile-field{display:grid;grid-template-columns:32px minmax(0,1fr);align-items:center;gap:10px}.profile-field-icon{width:32px;height:32px;border-radius:10px;display:grid;place-items:center;background:#eeede8;color:#111;align-self:center;transition:background .16s,color .16s}.profile-field-icon svg{width:17px;height:17px;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}.profile-field-icon[data-field-icon="linkedin"]{background:#e8f2fc;color:#0a66c2}.profile-field-icon[data-field-icon="linkedin"] svg{width:18px;height:18px;fill:currentColor;stroke:none}.profile-field-icon .icon-dot{fill:currentColor;stroke:none}.profile-row:focus-within .profile-field-icon{background:#111;color:var(--yellow)}.profile-row:focus-within .profile-field-icon[data-field-icon="linkedin"]{background:#0a66c2;color:#fff}.profile-field-body{min-width:0}.profile-row label{display:block;font-size:12px;font-weight:700;color:var(--muted);margin-bottom:0}.profile-row input{display:block;width:100%;min-width:0;min-height:44px;padding:2px 0;border:0;outline:0;background:transparent;color:var(--ink);font:650 14px var(--sans);text-overflow:ellipsis}.profile-row input::placeholder{color:#aaa9a2;font-weight:500}.profile-row input:focus-visible{outline:0;box-shadow:inset 0 -2px 0 var(--ink);border-radius:0}.profile-row input[readonly]{min-height:32px;padding-bottom:0;color:#74746e;cursor:not-allowed}.profile-field-note{display:block;margin-top:0;color:#92918b;font-size:12px;line-height:1.3}.profile-save{position:static;padding:12px 0 2px}.profile-save .btn{min-height:48px;border-radius:16px;padding-block:12px}.profile-save-note{display:block;margin-top:7px;color:#7b7a74;font-size:12px;line-height:1.35;text-align:center}.profile-sharing{box-shadow:none}.profile-share-row{display:grid;grid-template-columns:28px minmax(0,1fr);align-items:start;gap:10px;padding:12px}.profile-share-icon{width:28px;height:28px;border-radius:9px;display:grid;place-items:center;background:#eeede8;color:#111}.profile-share-icon svg{width:15px;height:15px;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}.profile-share-row .copy{font-size:12.5px;line-height:1.4}.profile-share-row .copy b{display:block;font-size:13.5px}.profile-share-row .copy span{display:block;color:var(--muted);margin-top:2px}
 .agenda-date{font-size:12px;color:var(--mut)}
 .config-error-panel{position:absolute;z-index:95;left:16px;right:16px;bottom:max(92px,calc(env(safe-area-inset-bottom) + 74px));margin:0;padding:14px 16px;border:1px solid rgba(17,17,15,.16);border-radius:var(--r2);background:var(--surface-white);box-shadow:0 12px 34px rgba(0,0,0,.22);color:var(--ink);text-align:left}.config-error-panel b{display:block;font-size:14px}.config-error-panel p{margin-top:4px;color:var(--muted);font-size:13px;line-height:1.45}
 .loading-hook{display:flex;align-items:center;justify-content:center;gap:9px;min-height:44px;color:var(--muted);font-size:13px;font-weight:650}.loading-hook .spin{width:16px;height:16px}
@@ -844,14 +845,16 @@ button.inforow{width:100%;border:0;background:transparent;color:inherit;font:inh
       <span class="eyebrow rv">Found on the guest list</span>
       <h2 class="entry-title rv">This is your<em>badge</em></h2>
       <div class="identity-card rv"><div class="identity-line"><div class="avatar" data-bind="current-user-initials">•</div><div><b data-bind="current-user-name">Your badge</b><span data-bind="current-user-role">Complete your profile</span></div></div></div>
-      <p class="entry-copy rv">What do you do? These details are optional and help new connections find a useful place to begin.</p>
+      <p class="entry-copy rv">Tell people who you are and what you care about. Your email stays private until you connect.</p>
       <div class="optional-group rv">
-        <label class="optional-row" for="onboard-name"><span class="optional-icon">Aa</span><span class="optional-copy"><b>Display name</b><span>The name printed on your badge</span><input class="optional-input" id="onboard-name" type="text" data-profile-field="displayName" data-value="profile-display-name" autocomplete="name" aria-label="Display name"></span></label>
-        <label class="optional-row" for="onboard-role"><span class="optional-icon">✦</span><span class="optional-copy"><b>Title</b><span>Optional · what you do</span><input class="optional-input" id="onboard-role" type="text" data-profile-field="jobTitle" data-value="profile-job-title" autocomplete="organization-title" aria-label="Title"></span></label>
-        <label class="optional-row" for="onboard-company"><span class="optional-icon">⌂</span><span class="optional-copy"><b>Company</b><span>Optional · where you work</span><input class="optional-input" id="onboard-company" type="text" data-profile-field="company" data-value="profile-company" autocomplete="organization" aria-label="Company"></span></label>
-        <label class="optional-row" for="onboard-avatar"><span class="optional-icon">◎</span><span class="optional-copy"><b>Avatar URL</b><span>Optional · a secure profile image URL</span><input class="optional-input" id="onboard-avatar" type="url" data-profile-field="avatarUrl" data-value="profile-avatar-url" autocomplete="url" aria-label="Avatar URL"></span></label>
-        <label class="optional-row" for="linkedin"><span class="optional-icon">in</span><span class="optional-copy"><b>LinkedIn</b><span>Read-only · managed with your registration</span><input class="optional-input" id="linkedin" type="url" data-value="profile-linkedin-url" value="" autocomplete="url" aria-label="LinkedIn profile URL" readonly></span></label>
-        <label class="optional-row" for="conversation-prompt"><span class="optional-icon">?</span><span class="optional-copy"><b>Conversation prompt</b><span>Optional · a useful place to begin</span><input class="optional-input" id="conversation-prompt" type="text" data-profile-field="conversationPrompt" data-value="profile-conversation-prompt" value="" aria-label="Conversation prompt"></span></label>
+        <label class="optional-row" for="onboard-first-name"><span class="optional-icon" data-field-icon="person" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="3"/><path d="M5.5 20a6.5 6.5 0 0 1 13 0"/></svg></span><span class="optional-copy"><b>First name</b><span>Required · printed on your badge</span><input class="optional-input" id="onboard-first-name" type="text" data-profile-field="firstName" data-value="profile-first-name" autocomplete="given-name" aria-label="First name" required></span></label>
+        <label class="optional-row" for="onboard-last-name"><span class="optional-icon" data-field-icon="person" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="3"/><path d="M5.5 20a6.5 6.5 0 0 1 13 0"/></svg></span><span class="optional-copy"><b>Last name</b><span>Required · printed on your badge</span><input class="optional-input" id="onboard-last-name" type="text" data-profile-field="lastName" data-value="profile-last-name" autocomplete="family-name" aria-label="Last name" required></span></label>
+        <label class="optional-row" for="onboard-role"><span class="optional-icon" data-field-icon="briefcase" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M9 7V5.5A1.5 1.5 0 0 1 10.5 4h3A1.5 1.5 0 0 1 15 5.5V7"/><rect x="3" y="7" width="18" height="13" rx="2"/><path d="M3 12h18M10 12v2h4v-2"/></svg></span><span class="optional-copy"><b>Title</b><span>Optional · what you do</span><input class="optional-input" id="onboard-role" type="text" data-profile-field="jobTitle" data-value="profile-job-title" autocomplete="organization-title" aria-label="Title"></span></label>
+        <label class="optional-row" for="onboard-company"><span class="optional-icon" data-field-icon="building" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 21V4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v17M16 9h3a1 1 0 0 1 1 1v11M8 7h1M12 7h1M8 11h1M12 11h1M8 15h1M12 15h1M3 21h18"/></svg></span><span class="optional-copy"><b>Company</b><span>Optional · where you work</span><input class="optional-input" id="onboard-company" type="text" data-profile-field="company" data-value="profile-company" autocomplete="organization" aria-label="Company"></span></label>
+        <label class="optional-row" for="onboard-location"><span class="optional-icon" data-field-icon="pin" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M20 10c0 5-8 12-8 12S4 15 4 10a8 8 0 1 1 16 0Z"/><circle cx="12" cy="10" r="2.5"/></svg></span><span class="optional-copy"><b>Location</b><span>Optional · city or region</span><input class="optional-input" id="onboard-location" type="text" data-profile-field="location" data-value="profile-location" autocomplete="address-level2" aria-label="Location"></span></label>
+        <label class="optional-row" for="linkedin"><span class="optional-icon" data-field-icon="linkedin" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="4"/><path d="M8 10v7M8 7v.01M12 17v-4a3 3 0 0 1 6 0v4M12 10v7"/></svg></span><span class="optional-copy"><b>LinkedIn</b><span>Optional · shown on your public event profile</span><input class="optional-input" id="linkedin" type="url" data-profile-field="linkedinUrl" data-value="profile-linkedin-url" autocomplete="url" aria-label="LinkedIn profile URL" placeholder="linkedin.com/in/you"></span></label>
+        <label class="optional-row" for="onboard-tags"><span class="optional-icon" data-field-icon="tags" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M20 13 13 20l-9-9V4h7Z"/><circle cx="8" cy="8" r="1"/></svg></span><span class="optional-copy"><b>Interests</b><span>Comma-separated · searchable by attendees</span><input class="optional-input" id="onboard-tags" type="text" data-profile-field="profileTags" data-value="profile-tags" aria-label="Interests" placeholder="product design, UI strategy"></span></label>
+        <label class="optional-row" for="conversation-prompt"><span class="optional-icon" data-field-icon="conversation" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M21 11.5a8 8 0 0 1-8.5 8 8.7 8.7 0 0 1-3.7-.8L3 21l1.7-4.7A8 8 0 1 1 21 11.5Z"/><circle class="icon-dot" cx="8" cy="11" r="1"/><circle class="icon-dot" cx="12" cy="11" r="1"/><circle class="icon-dot" cx="16" cy="11" r="1"/></svg></span><span class="optional-copy"><b>Conversation prompt</b><span>Optional · a useful place to begin</span><input class="optional-input" id="conversation-prompt" type="text" data-profile-field="conversationPrompt" data-value="profile-conversation-prompt" value="" aria-label="Conversation prompt"></span></label>
       </div>
       <button class="primary-action rv" data-action="finish-onboarding" data-disable-while-loading>Create my badge</button>
       <p class="finehint rv">You can change these details later.</p>
@@ -942,28 +945,35 @@ button.inforow{width:100%;border:0;background:transparent;color:inherit;font:inh
         <div><small>Timezone</small><b data-bind="event-timezone">Local time</b></div>
       </div>
 
-      <button type="button" class="hubcard rv" data-action="route" data-route="agenda" aria-label="Open next session in agenda" style="border-color:rgba(255,242,4,.3);background:linear-gradient(160deg,#1A1808,#0F0F0C)">
-        <div class="ico"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="17" rx="2"/><path d="M8 2v4M16 2v4M3 10h18"/></svg></div>
-        <div class="tx"><b>Next session · <span data-bind="next-session-time">Agenda</span></b><span><span data-bind="next-session-title">Open the full agenda</span> · <span data-bind="next-session-location"></span></span></div>
-        <svg class="chev" viewBox="0 0 24 24"><path d="m9 18 6-6-6-6"/></svg>
-      </button>
-      <button type="button" class="hubcard rv" data-action="route" data-route="agenda" aria-label="Open full agenda">
+      <a class="hubcard rv" data-event-link="agenda" aria-label="Open the DDX agenda">
         <div class="ico"><svg viewBox="0 0 24 24"><path d="M8 6h13M8 12h13M8 18h13M3 6v.01M3 12v.01M3 18v.01"/></svg></div>
-        <div class="tx"><b>Full agenda</b><span><span data-bind="agenda-count">0</span> sessions</span></div>
+        <div class="tx"><b>Agenda</b><span>See the latest schedule on DDX</span></div>
         <svg class="chev" viewBox="0 0 24 24"><path d="m9 18 6-6-6-6"/></svg>
-      </button>
+      </a>
 
-      <div class="hubcard rv">
+      <a class="hubcard rv" data-event-link="maps" aria-label="Find the venue in Google Maps">
+        <div class="ico"><svg viewBox="0 0 24 24"><path d="M20 10c0 5-8 12-8 12S4 15 4 10a8 8 0 1 1 16 0Z"/><circle cx="12" cy="10" r="2.5"/></svg></div>
+        <div class="tx"><b>Find the venue</b><span>Open directions in Google Maps</span></div>
+        <svg class="chev" viewBox="0 0 24 24"><path d="m9 18 6-6-6-6"/></svg>
+      </a>
+
+      <a class="hubcard rv" data-event-link="venue-map" aria-label="Open the venue map">
         <div class="ico"><svg viewBox="0 0 24 24"><path d="m9 3 6 3 6-3v15l-6 3-6-3-6 3V6z"/><path d="M9 3v15M15 6v15"/></svg></div>
         <div class="tx"><b>Venue map</b><span><span data-bind="event-venue">Event venue</span> · stages, workshops, food</span></div>
         <svg class="chev" viewBox="0 0 24 24"><path d="m9 18 6-6-6-6"/></svg>
-      </div>
+      </a>
 
-      <button type="button" class="hubcard rv" data-action="toast" data-message="Ask the welcome desk for the venue Wi-Fi" aria-label="Venue Wi-Fi help">
+      <button type="button" class="hubcard rv" data-action="copy-wifi" aria-label="Copy the venue Wi-Fi password">
         <div class="ico"><svg viewBox="0 0 24 24"><path d="M5 12.5a10 10 0 0 1 14 0M2 9a15 15 0 0 1 20 0M8.5 16a5 5 0 0 1 7 0"/><path d="M12 20v.01"/></svg></div>
-        <div class="tx"><b>Venue Wi-Fi</b><span>Tap for connection help</span></div>
+        <div class="tx"><b>Venue Wi-Fi</b><span data-bind="wifi-name">Network details coming soon</span><span data-bind="wifi-help">Password unavailable</span></div>
         <svg class="chev" viewBox="0 0 24 24"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg>
       </button>
+
+      <a class="hubcard rv" data-event-link="whatsapp" aria-label="Open the DDX WhatsApp group">
+        <div class="ico"><svg viewBox="0 0 24 24"><path d="M20 11.5a8 8 0 0 1-11.8 7L3 20l1.5-5A8 8 0 1 1 20 11.5Z"/><path d="M8.5 8.5c.6 2.7 2.3 4.4 5 5"/></svg></div>
+        <div class="tx"><b>WhatsApp group</b><span>Join event updates and conversations</span></div>
+        <svg class="chev" viewBox="0 0 24 24"><path d="m9 18 6-6-6-6"/></svg>
+      </a>
 
       <div class="sponsorblock rv">
         <div class="shead"><b>Partners</b><span>Tap to visit</span></div>
@@ -1090,9 +1100,9 @@ button.inforow{width:100%;border:0;background:transparent;color:inherit;font:inh
         <button class="icon-button profile-entry" aria-label="Open profile" data-action="open-profile" data-origin="list" data-bind="current-user-initials">•</button>
       </div>
       <div class="search rv" data-bind="people-search">
-        <label class="sr-only" for="people-search">Search your people</label>
+        <label class="sr-only" for="people-search">Search attendees by name, role, company, or interests</label>
         <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
-        <input id="people-search" placeholder="Search your people" data-action="search-connections">
+        <input id="people-search" placeholder="Search people and interests" data-action="search-connections" maxlength="80">
       </div>
       <div id="peoplelist" data-bind="people-list-wrap">
         <div class="daylabel"><span data-bind="event-name">Your DDX event</span> · <span data-bind="event-date">Event date</span></div>
@@ -1105,6 +1115,11 @@ button.inforow{width:100%;border:0;background:transparent;color:inherit;font:inh
           <div id="scan-first-cta" data-bind="scan-first-cta" style="margin-top:24px"><button class="btn btn-y" style="display:inline-flex" data-action="start-camera">Scan your first badge →</button></div>
         </div>
       </div>
+      <section class="directory-section rv" data-bind="directory-section" hidden aria-labelledby="directory-title">
+        <div class="directory-head"><h3 id="directory-title">Discover attendees</h3><span data-bind="directory-count">0 attendees to discover</span></div>
+        <div data-list="directory"></div>
+        <p class="directory-empty" data-bind="directory-empty" hidden>No attendees match this search.</p>
+      </section>
     </div>
     <div class="tabbar" data-tab="list"></div>
   </section>
@@ -1152,32 +1167,34 @@ button.inforow{width:100%;border:0;background:transparent;color:inherit;font:inh
   <!-- ================= SETTINGS ================= -->
   <section class="screen utility-surface" id="settings">
     <div class="scroll">
-      <div class="pagehead">
-        <div class="rv"><h2>Profile</h2><span class="sub">Your badge and sharing details</span></div>
-        <button class="icon-button profile-entry" aria-label="Close profile" data-action="close-profile">×</button>
+      <div class="pagehead profile-pagehead">
+        <button class="profile-back" aria-label="Close profile" data-action="close-profile"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 18-6-6 6-6"/></svg></button>
+        <div class="profile-heading rv"><span class="profile-kicker">Your DDX badge</span><h2>Profile</h2><span class="sub">What people see when you connect</span></div>
       </div>
       <div class="profile-groups">
         <div class="profile-group-title rv">Identity</div>
-        <div class="profile-group rv">
-          <div class="profile-row"><span class="optional-icon" data-bind="current-user-initials">•</span><div style="flex:1"><label for="profile-name">Full name</label><input id="profile-name" data-profile-field="displayName" data-value="profile-display-name" autocomplete="name"></div></div>
-          <div class="profile-row"><span class="optional-icon">✦</span><div style="flex:1"><label for="profile-role">Role</label><input id="profile-role" data-profile-field="jobTitle" data-value="profile-job-title" autocomplete="organization-title"></div></div>
-          <div class="profile-row"><span class="optional-icon">⌂</span><div style="flex:1"><label for="profile-company">Company</label><input id="profile-company" data-profile-field="company" data-value="profile-company" autocomplete="organization"></div></div>
-          <div class="profile-row"><span class="optional-icon">◎</span><div style="flex:1"><label for="profile-avatar">Avatar URL</label><input id="profile-avatar" type="url" data-profile-field="avatarUrl" data-value="profile-avatar-url" autocomplete="url"></div></div>
-          <div class="profile-row"><span class="optional-icon">in</span><div style="flex:1"><label for="profile-linkedin">LinkedIn</label><input id="profile-linkedin" type="url" data-value="profile-linkedin-url" value="" readonly aria-readonly="true"></div></div>
-          <div class="profile-row"><span class="optional-icon">?</span><div style="flex:1"><label for="icebreaker">Conversation prompt</label><input id="icebreaker" data-profile-field="conversationPrompt" data-value="profile-conversation-prompt"></div></div>
+        <div class="profile-group profile-fields rv">
+          <div class="profile-row profile-field"><span class="profile-field-icon" data-field-icon="person" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="3"/><path d="M5.5 20a6.5 6.5 0 0 1 13 0"/></svg></span><div class="profile-field-body"><label for="profile-first-name">First name</label><input id="profile-first-name" data-profile-field="firstName" data-value="profile-first-name" autocomplete="given-name" placeholder="Your first name" required></div></div>
+          <div class="profile-row profile-field"><span class="profile-field-icon" data-field-icon="person" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="3"/><path d="M5.5 20a6.5 6.5 0 0 1 13 0"/></svg></span><div class="profile-field-body"><label for="profile-last-name">Last name</label><input id="profile-last-name" data-profile-field="lastName" data-value="profile-last-name" autocomplete="family-name" placeholder="Your last name" required></div></div>
+          <div class="profile-row profile-field"><span class="profile-field-icon" data-field-icon="briefcase" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M9 7V5.5A1.5 1.5 0 0 1 10.5 4h3A1.5 1.5 0 0 1 15 5.5V7"/><rect x="3" y="7" width="18" height="13" rx="2"/><path d="M3 12h18M10 12v2h4v-2"/></svg></span><div class="profile-field-body"><label for="profile-role">Role</label><input id="profile-role" data-profile-field="jobTitle" data-value="profile-job-title" autocomplete="organization-title" placeholder="Add role"></div></div>
+          <div class="profile-row profile-field"><span class="profile-field-icon" data-field-icon="building" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 21V4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v17M16 9h3a1 1 0 0 1 1 1v11M8 7h1M12 7h1M8 11h1M12 11h1M8 15h1M12 15h1M3 21h18"/></svg></span><div class="profile-field-body"><label for="profile-company">Company</label><input id="profile-company" data-profile-field="company" data-value="profile-company" autocomplete="organization" placeholder="Add company"></div></div>
+          <div class="profile-row profile-field"><span class="profile-field-icon" data-field-icon="pin" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M20 10c0 5-8 12-8 12S4 15 4 10a8 8 0 1 1 16 0Z"/><circle cx="12" cy="10" r="2.5"/></svg></span><div class="profile-field-body"><label for="profile-location">Location</label><input id="profile-location" data-profile-field="location" data-value="profile-location" autocomplete="address-level2" placeholder="Add city or region"></div></div>
+          <div class="profile-row profile-field"><span class="profile-field-icon" data-field-icon="linkedin" aria-hidden="true"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M20.45 20.45h-3.55v-5.57c0-1.33-.03-3.04-1.85-3.04-1.86 0-2.14 1.45-2.14 2.94v5.67H9.36V9h3.41v1.56h.05c.47-.9 1.63-1.85 3.36-1.85 3.6 0 4.27 2.37 4.27 5.45v6.29zM5.34 7.43a2.06 2.06 0 1 1 0-4.12 2.06 2.06 0 0 1 0 4.12zM7.12 20.45H3.56V9h3.56v11.45z"/></svg></span><div class="profile-field-body"><label for="profile-linkedin">LinkedIn</label><input id="profile-linkedin" type="url" data-profile-field="linkedinUrl" data-value="profile-linkedin-url" autocomplete="url" placeholder="linkedin.com/in/you"></div></div>
+          <div class="profile-row profile-field"><span class="profile-field-icon" data-field-icon="tags" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M20 13 13 20l-9-9V4h7Z"/><circle cx="8" cy="8" r="1"/></svg></span><div class="profile-field-body"><label for="profile-tags">Interests</label><input id="profile-tags" data-profile-field="profileTags" data-value="profile-tags" placeholder="product design, UI strategy" aria-describedby="profile-tags-help"><span class="profile-field-note" id="profile-tags-help">Comma-separated and searchable</span></div></div>
+          <div class="profile-row profile-field"><span class="profile-field-icon" data-field-icon="conversation" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M21 11.5a8 8 0 0 1-8.5 8 8.7 8.7 0 0 1-3.7-.8L3 21l1.7-4.7A8 8 0 1 1 21 11.5Z"/><circle class="icon-dot" cx="8" cy="11" r="1"/><circle class="icon-dot" cx="12" cy="11" r="1"/><circle class="icon-dot" cx="16" cy="11" r="1"/></svg></span><div class="profile-field-body"><label for="icebreaker">Conversation prompt</label><input id="icebreaker" data-profile-field="conversationPrompt" data-value="profile-conversation-prompt" placeholder="Add a conversation starter"></div></div>
         </div>
+        <div class="profile-save rv"><button class="btn btn-y btn-block" data-action="save-profile" data-disable-while-loading>Save profile</button><span class="profile-save-note">Updates your badge for new connections</span></div>
         <div class="profile-group-title rv">What others receive</div>
-        <div class="profile-group rv">
-          <div class="profile-row"><span class="optional-icon">@</span><div class="copy"><b>Your email</b><span>People you connect with can use it to follow up.</span></div></div>
-          <div class="profile-row"><span class="optional-icon">in</span><div class="copy"><b>Your LinkedIn and prompt</b><span>Only details on this page are shared. Private notes and tags stay with you.</span></div></div>
-          <div class="profile-row"><span class="optional-icon">⌁</span><div class="copy"><b>The moment you met</b><span>Both of you receive the event, time, and session context.</span></div></div>
+        <div class="profile-group profile-sharing rv">
+          <div class="profile-row profile-share-row"><span class="profile-share-icon" data-field-icon="sharing" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="8" cy="8" r="3"/><path d="M3.5 19a4.5 4.5 0 0 1 9 0M16 11v6M13 14h6"/></svg></span><div class="copy"><b>Before you connect</b><span>Attendees see your name, company, location, and LinkedIn. Role and interests can match a search but stay off the card.</span></div></div>
+          <div class="profile-row profile-share-row"><span class="profile-share-icon" data-field-icon="email" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m4 7 8 6 8-6"/></svg></span><div class="copy"><b>After you connect</b><span>Your role, interests, email, and conversation prompt become available to that person.</span></div></div>
+          <div class="profile-row profile-share-row"><span class="profile-share-icon" data-field-icon="moment" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><path d="M12 8v4l3 2"/></svg></span><div class="copy"><b>Your notes stay private</b><span>Only you can see the notes and follow-up tags you save about someone.</span></div></div>
         </div>
         <div class="profile-group-title rv" data-review-only hidden>Prototype review</div>
         <div class="profile-group rv" data-review-only hidden><button type="button" class="review-states-button" data-action="open-review-menu">Review states <span aria-hidden="true">↗</span></button></div>
         <div class="signout rv"><button data-action="sign-out">Sign out</button></div>
       </div>
     </div>
-    <div class="profiledock"><button class="btn btn-y btn-block" data-action="save-profile" data-disable-while-loading>Save profile</button></div>
   </section>
 
   <div id="scenariomenu" role="dialog" aria-modal="true" aria-labelledby="scenario-title" tabindex="-1" hidden class="scenario-overlay" data-review-only data-review-dialog>

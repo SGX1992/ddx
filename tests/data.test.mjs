@@ -2,10 +2,10 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createDataService } from '../src/data.js';
 
-const EVENT_COLUMNS = 'event_id,event_slug,event_name,starts_at,ends_at,timezone,venue,city,event_status,registration_id,attendee_id,badge_number,qr_token,attendee_type,checked_in_at,display_name,job_title,company,avatar_url,conversation_prompt';
+const EVENT_COLUMNS = 'event_id,event_slug,event_name,starts_at,ends_at,timezone,venue,city,event_status,registration_id,attendee_id,badge_number,qr_token,attendee_type,checked_in_at,display_name,first_name,last_name,job_title,company,location,avatar_url,conversation_prompt,profile_tags';
 const AGENDA_COLUMNS = 'id,event_id,title,description,starts_at,ends_at,location,track,speaker_names';
-const CONNECTION_COLUMNS = 'connection_id,event_id,connected_at,attendee_id,display_name,job_title,company,avatar_url,conversation_prompt,email,phone,linkedin_url,note_id,note,tags,note_updated_at';
-const PROFILE_COLUMNS = 'id,display_name,job_title,company,avatar_url,conversation_prompt';
+const CONNECTION_COLUMNS = 'connection_id,event_id,connected_at,attendee_id,display_name,first_name,last_name,job_title,company,location,avatar_url,conversation_prompt,profile_tags,email,phone,linkedin_url,note_id,note,tags,note_updated_at';
+const PROFILE_COLUMNS = 'id,display_name,first_name,last_name,job_title,company,location,avatar_url,conversation_prompt,tags';
 const SELF_CONTACT_COLUMNS = 'linkedin_url';
 const SPONSOR_COLUMNS = 'sponsor_id,event_id,event_name,sponsor_slug,sponsor_name,description,logo_url,membership_id,membership_role,lead_count';
 const LEAD_COLUMNS = 'id,sponsor_id,attendee_id,consent_status,captured_at';
@@ -33,6 +33,10 @@ function fakeClient(responses) {
   const calls = [];
   return {
     calls,
+    rpc(name, args) {
+      calls.push(['rpc', name, args]);
+      return Promise.resolve(responses.shift());
+    },
     from(table) {
       calls.push(['from', table]);
       return new FakeQuery(responses, calls);
@@ -52,8 +56,9 @@ function eventRow(overrides = {}) {
     event_status: 'active', registration_id: 'registration-1', attendee_id: 'owner-a',
     badge_number: 'DDX-001', qr_token: 'abcdefghijklmnopqrstuvwxyz123456',
     attendee_type: 'attendee', checked_in_at: null, display_name: 'Ari Chen',
-    job_title: 'Designer', company: 'Northstar', avatar_url: null,
-    conversation_prompt: 'Ask me about systems.', ...overrides,
+    first_name: 'Ari', last_name: 'Chen', job_title: 'Designer', company: 'Northstar',
+    location: 'San Diego', avatar_url: null, conversation_prompt: 'Ask me about systems.',
+    profile_tags: ['product design', 'design systems'], ...overrides,
   };
 }
 
@@ -66,8 +71,10 @@ function normalizedContext(row, linkedinUrl = null) {
     },
     attendee: {
       id: row.attendee_id, displayName: row.display_name, jobTitle: row.job_title,
-      company: row.company, avatarUrl: row.avatar_url,
-      conversationPrompt: row.conversation_prompt, linkedinUrl,
+      firstName: row.first_name, lastName: row.last_name, company: row.company,
+      location: row.location, avatarUrl: row.avatar_url,
+      conversationPrompt: row.conversation_prompt, profileTags: row.profile_tags,
+      linkedinUrl,
     },
     registration: {
       id: row.registration_id, badgeNumber: row.badge_number, qrToken: row.qr_token,
@@ -162,7 +169,8 @@ test('loadConnections emits the exact owner-view read and normalizes rows', asyn
   const row = {
     connection_id: 'connection-1', event_id: 'event-1', connected_at: '2026-08-13T12:00:00Z',
     attendee_id: 'attendee-2', display_name: 'Maya Patel', job_title: 'Researcher', company: 'DDX',
-    avatar_url: null, conversation_prompt: 'Ask about field work.', email: 'maya@example.com',
+    first_name: 'Maya', last_name: 'Patel', location: 'San Diego', avatar_url: null,
+    conversation_prompt: 'Ask about field work.', profile_tags: ['research', 'AI'], email: 'maya@example.com',
     phone: null, linkedin_url: 'https://linkedin.com/in/maya', note_id: 'note-1', note: 'Follow up',
     tags: ['research'], note_updated_at: '2026-08-13T12:30:00Z',
   };
@@ -170,7 +178,9 @@ test('loadConnections emits the exact owner-view read and normalizes rows', asyn
   assert.deepEqual(await service(client).loadConnections(), [{
     connectionId: 'connection-1', eventId: 'event-1', connectedAt: '2026-08-13T12:00:00Z',
     attendeeId: 'attendee-2', displayName: 'Maya Patel', jobTitle: 'Researcher', company: 'DDX',
-    avatarUrl: null, conversationPrompt: 'Ask about field work.', email: 'maya@example.com', phone: null,
+    firstName: 'Maya', lastName: 'Patel', location: 'San Diego', avatarUrl: null,
+    conversationPrompt: 'Ask about field work.', profileTags: ['research', 'AI'],
+    email: 'maya@example.com', phone: null,
     linkedinUrl: 'https://linkedin.com/in/maya', noteId: 'note-1', note: 'Follow up', tags: ['research'],
     noteUpdatedAt: '2026-08-13T12:30:00Z',
   }]);
@@ -211,7 +221,109 @@ test('updateProfile resolves the current owner on every mutation and emits exact
 
 test('updateProfile rejects fields outside the browser grant before any query', async () => {
   const client = fakeClient([]);
-  await assert.rejects(service(client).updateProfile({ linkedinUrl: 'https://linkedin.com/in/ari' }), /Unsupported profile field/);
+  await assert.rejects(service(client).updateProfile({ email: 'private@example.com' }), /Unsupported profile field/);
+  assert.deepEqual(client.calls, []);
+});
+
+test('updateProfile writes the approved identity, discovery tags, and self LinkedIn fields', async () => {
+  const profile = {
+    id: 'owner-a', display_name: 'Ari Chen', first_name: 'Ari', last_name: 'Chen',
+    job_title: 'Product designer', company: 'DDX', location: 'San Diego', avatar_url: null,
+    conversation_prompt: 'Ask me about systems.', tags: ['product design', 'design systems'],
+  };
+  const client = fakeClient([
+    { data: { attendee_id: 'owner-a' }, error: null },
+    { data: profile, error: null },
+    { data: { linkedin_url: 'https://www.linkedin.com/in/ari-chen' }, error: null },
+  ]);
+
+  assert.deepEqual(await service(client).updateProfile({
+    firstName: 'Ari',
+    lastName: 'Chen',
+    jobTitle: 'Product designer',
+    company: 'DDX',
+    location: 'San Diego',
+    profileTags: ['product design', 'design systems'],
+    conversationPrompt: 'Ask me about systems.',
+    linkedinUrl: 'https://www.linkedin.com/in/ari-chen',
+  }), {
+    id: 'owner-a', displayName: 'Ari Chen', firstName: 'Ari', lastName: 'Chen',
+    jobTitle: 'Product designer', company: 'DDX', location: 'San Diego', avatarUrl: null,
+    conversationPrompt: 'Ask me about systems.', profileTags: ['product design', 'design systems'],
+    linkedinUrl: 'https://www.linkedin.com/in/ari-chen',
+  });
+  assert.deepEqual(client.calls, [
+    ...activeContextCalls('attendee_id'),
+    ['from', 'attendee_profiles'],
+    ['update', {
+      first_name: 'Ari', last_name: 'Chen', job_title: 'Product designer', company: 'DDX',
+      location: 'San Diego', tags: ['product design', 'design systems'],
+      conversation_prompt: 'Ask me about systems.', display_name: 'Ari Chen',
+    }],
+    ['eq', 'id', 'owner-a'], ['select', PROFILE_COLUMNS], ['single'],
+    ['from', 'attendee_contacts'],
+    ['update', { linkedin_url: 'https://www.linkedin.com/in/ari-chen' }],
+    ['eq', 'attendee_id', 'owner-a'], ['select', SELF_CONTACT_COLUMNS], ['single'],
+  ]);
+});
+
+test('loadDirectory returns only the approved public attendee and request fields', async () => {
+  const client = fakeClient([{ data: [{
+    attendee_id: 'attendee-2', display_name: 'Maya Chen', company: 'Dscout',
+    location: 'San Diego', linkedin_url: 'https://www.linkedin.com/in/maya', connection_id: null,
+    request_id: 'request-1', request_status: 'pending', request_direction: 'incoming',
+  }], error: null }]);
+
+  assert.deepEqual(await service(client).loadDirectory('event-1', 'AI agents'), [{
+    attendeeId: 'attendee-2', displayName: 'Maya Chen', company: 'Dscout',
+    location: 'San Diego', linkedinUrl: 'https://www.linkedin.com/in/maya',
+    connectionId: null, requestId: 'request-1', requestStatus: 'pending',
+    requestDirection: 'incoming',
+  }]);
+  assert.deepEqual(client.calls, [[
+    'rpc', 'search_event_directory', {
+      target_event_id: 'event-1', search_query: 'AI agents',
+    },
+  ]]);
+});
+
+test('loadDirectory bounds attendee-authored search text before the RPC', async () => {
+  const client = fakeClient([{ data: [], error: null }]);
+  await service(client).loadDirectory('event-1', `  ${'a'.repeat(120)}  `);
+  assert.deepEqual(client.calls, [[
+    'rpc', 'search_event_directory', {
+      target_event_id: 'event-1', search_query: 'a'.repeat(80),
+    },
+  ]]);
+});
+
+test('connection request mutations use only protected database functions', async () => {
+  const client = fakeClient([
+    { data: { request_id: 'request-1', status: 'pending', connection_id: null }, error: null },
+    { data: { request_id: 'request-1', status: 'accepted', connection_id: 'connection-1' }, error: null },
+  ]);
+  assert.deepEqual(await service(client).requestConnection('event-1', 'attendee-2'), {
+    requestId: 'request-1', status: 'pending', connectionId: null,
+  });
+  assert.deepEqual(await service(client).respondToConnectionRequest('request-1', 'accepted'), {
+    requestId: 'request-1', status: 'accepted', connectionId: 'connection-1',
+  });
+  assert.deepEqual(client.calls, [
+    ['rpc', 'send_connect_request', {
+      target_event_id: 'event-1', target_attendee_id: 'attendee-2',
+    }],
+    ['rpc', 'respond_connect_request', {
+      target_request_id: 'request-1', decision: 'accepted',
+    }],
+  ]);
+});
+
+test('connection request responses reject unsupported decisions before network access', async () => {
+  const client = fakeClient([]);
+  await assert.rejects(
+    service(client).respondToConnectionRequest('request-1', 'blocked'),
+    /Unsupported connection decision/,
+  );
   assert.deepEqual(client.calls, []);
 });
 

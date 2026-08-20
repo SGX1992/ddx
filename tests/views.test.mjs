@@ -175,6 +175,7 @@ const SPONSOR_ID = '88888888-8888-4888-8888-888888888888';
 const MEMBER_ID = '99999999-9999-4999-8999-999999999999';
 const SECOND_CONNECTION_ID = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaab';
 const SECOND_PERSON_ID = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
+const REQUEST_ID = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc';
 const SCAN_PAYLOAD = 'ddx://connect/v1/abcdefghijklmnopqrstuvwxyz123456';
 
 function deferred() {
@@ -276,6 +277,7 @@ function completeServices(overrides = {}) {
         noteUpdatedAt: null,
       }];
     },
+    async loadDirectory() { return []; },
     async loadSponsorContext() {
       return {
         sponsor: {
@@ -292,11 +294,68 @@ function completeServices(overrides = {}) {
       };
     },
     async updateProfile(patch) { return { ...eventContext.attendee, ...patch }; },
+    async requestConnection() {},
+    async respondToConnectionRequest() {},
     async upsertConnectionNote() {},
     async recordSponsorLead() {},
     ...overrides,
   };
 }
+
+test('event hub exposes only configured external links and an explicit Wi-Fi copy state', () => {
+  assert.equal(typeof viewsModule.createViews, 'function');
+  const documentObject = new FakeDocument();
+  const agendaPrimary = new FakeElement('a', documentObject);
+  const agendaSecondary = new FakeElement('a', documentObject);
+  const maps = new FakeElement('a', documentObject);
+  const venueMap = new FakeElement('a', documentObject);
+  const whatsapp = new FakeElement('a', documentObject);
+  const wifiButton = new FakeElement('button', documentObject);
+  const wifiName = new FakeElement('span', documentObject);
+  const wifiHelp = new FakeElement('span', documentObject);
+  documentObject.register('[data-event-link="agenda"]', agendaPrimary, agendaSecondary);
+  documentObject.register('[data-event-link="maps"]', maps);
+  documentObject.register('[data-event-link="venue-map"]', venueMap);
+  documentObject.register('[data-event-link="whatsapp"]', whatsapp);
+  documentObject.register('[data-action="copy-wifi"]', wifiButton);
+  documentObject.register('[data-bind="wifi-name"]', wifiName);
+  documentObject.register('[data-bind="wifi-help"]', wifiHelp);
+  const views = viewsModule.createViews(documentObject);
+
+  assert.equal(typeof views.renderEventHub, 'function');
+  views.renderEventHub({
+    agendaUrl: 'https://www.ddxconference.com/sandiego-agenda',
+    mapsUrl: 'https://maps.google.com/?q=Park%20%26%20Market',
+    venueMapUrl: null,
+    whatsappUrl: 'https://chat.whatsapp.com/example',
+    wifiName: 'Park & Market Guest',
+    wifiPassword: 'DDX guest 2026!',
+  });
+
+  for (const agenda of [agendaPrimary, agendaSecondary]) {
+    assert.equal(agenda.getAttribute('href'), 'https://www.ddxconference.com/sandiego-agenda');
+    assert.equal(agenda.getAttribute('target'), '_blank');
+    assert.equal(agenda.getAttribute('rel'), 'noopener noreferrer');
+    assert.equal(agenda.getAttribute('aria-disabled'), 'false');
+  }
+  assert.equal(maps.getAttribute('href'), 'https://maps.google.com/?q=Park%20%26%20Market');
+  assert.equal(whatsapp.getAttribute('href'), 'https://chat.whatsapp.com/example');
+  assert.equal(venueMap.getAttribute('href'), null);
+  assert.equal(venueMap.getAttribute('aria-disabled'), 'true');
+  assert.equal(venueMap.classList.contains('is-unavailable'), true);
+  assert.equal(wifiButton.disabled, false);
+  assert.equal(wifiName.textContent, 'Park & Market Guest');
+  assert.equal(wifiHelp.textContent, 'Tap to copy password');
+
+  views.renderEventHub({});
+  assert.equal(agendaPrimary.getAttribute('href'), null);
+  assert.equal(agendaPrimary.getAttribute('target'), null);
+  assert.equal(agendaPrimary.getAttribute('rel'), null);
+  assert.equal(agendaPrimary.getAttribute('aria-disabled'), 'true');
+  assert.equal(wifiButton.disabled, true);
+  assert.equal(wifiName.textContent, 'Venue Wi-Fi');
+  assert.equal(wifiHelp.textContent, 'Password coming soon');
+});
 
 function viewSpy() {
   const calls = [];
@@ -306,8 +365,10 @@ function viewSpy() {
     showScreen: record('showScreen'),
     renderAuth: record('renderAuth'),
     renderEvent: record('renderEvent'),
+    renderEventHub: record('renderEventHub'),
     renderAgenda: record('renderAgenda'),
     renderConnections: record('renderConnections'),
+    renderDirectory: record('renderDirectory'),
     renderPerson: record('renderPerson'),
     renderMyQr: record('renderMyQr'),
     renderSponsor: record('renderSponsor'),
@@ -329,7 +390,7 @@ test('createViews exposes the complete live view contract', () => {
   const views = viewsModule.createViews(new FakeDocument());
   for (const method of [
     'showScreen', 'renderAuth', 'renderEvent', 'renderAgenda',
-    'renderConnections', 'renderPerson', 'renderMyQr', 'renderSponsor',
+    'renderConnections', 'renderDirectory', 'renderPerson', 'renderMyQr', 'renderSponsor',
     'setLoading', 'showError',
   ]) {
     assert.equal(typeof views[method], 'function', `${method} should be a view function`);
@@ -370,6 +431,88 @@ test('views assign attendee-authored values with textContent and DOM nodes', () 
     document.innerHtmlWrites.every((value) => !value.includes(unsafeName)),
     'attendee-authored text must never be interpolated into innerHTML',
   );
+});
+
+test('People search matches public identity and discovery tags but never email', () => {
+  const document = new FakeDocument();
+  const connectionList = new FakeElement('div', document);
+  document.register('[data-list="connections"]', connectionList);
+  document.register('[data-bind="people-count"]', new FakeElement('span', document));
+  document.register('[data-bind="people-list-wrap"]', new FakeElement('div', document));
+  document.register('[data-bind="people-empty"]', new FakeElement('div', document));
+  document.register('[data-bind="people-search"]', new FakeElement('div', document));
+  document.register('[data-bind="scan-first-cta"]', new FakeElement('div', document));
+  const views = viewsModule.createViews(document);
+  const rows = [{
+    connectionId: CONNECTION_ID,
+    displayName: 'Maya Chen',
+    firstName: 'Maya',
+    lastName: 'Chen',
+    jobTitle: 'Research lead',
+    company: 'Dscout',
+    location: 'San Diego',
+    profileTags: ['diary studies', 'AI agents'],
+    email: 'private-search@example.com',
+    connectedAt: '2026-09-17T17:31:00.000Z',
+    note: 'Private note should not drive discovery',
+    tags: ['private follow-up'],
+  }];
+
+  for (const query of ['maya', 'research lead', 'dscout', 'AI agents']) {
+    views.renderConnections(rows, { query });
+    assert.equal(connectionList.children.length, 1, `${query} should match public discovery data`);
+  }
+  for (const query of ['private-search@example.com', 'Private note', 'private follow-up']) {
+    views.renderConnections(rows, { query });
+    assert.equal(connectionList.children.length, 0, `${query} must not be a discovery search field`);
+  }
+});
+
+test('attendee directory renders only public fields with request and response actions', () => {
+  const document = new FakeDocument();
+  const list = new FakeElement('div', document);
+  const section = new FakeElement('section', document);
+  const empty = new FakeElement('p', document);
+  const count = new FakeElement('span', document);
+  document.register('[data-list="directory"]', list);
+  document.register('[data-bind="directory-section"]', section);
+  document.register('[data-bind="directory-empty"]', empty);
+  document.register('[data-bind="directory-count"]', count);
+  const views = viewsModule.createViews(document);
+  const base = {
+    firstName: 'Maya', lastName: 'Chen', displayName: 'Maya Chen',
+    jobTitle: 'Research lead', company: 'Dscout', location: 'San Diego',
+    linkedinUrl: 'https://www.linkedin.com/in/maya',
+    profileTags: ['research', 'AI agents'], connectionId: null,
+  };
+  views.renderDirectory([
+    { ...base, attendeeId: PERSON_ID, requestId: null, requestStatus: null, requestDirection: null },
+    { ...base, attendeeId: SECOND_PERSON_ID, displayName: 'Jo Rivera', requestId: 'request-2', requestStatus: 'pending', requestDirection: 'incoming' },
+  ], { query: 'AI agents' });
+
+  assert.equal(section.hidden, false);
+  assert.equal(empty.hidden, true);
+  assert.equal(count.textContent, '2 attendees to discover');
+  assert.equal(list.children.length, 2);
+  assert.ok(!list.textContent.includes('email'));
+  assert.ok(!list.textContent.includes('Research lead'), 'role is search-only before connection');
+  assert.ok(!list.textContent.includes('AI agents'), 'interests are search-only before connection');
+  const actions = list.children.flatMap((card) => card.children).flatMap((child) => child.children ?? [])
+    .filter((element) => element.dataset?.action);
+  assert.ok(actions.some((element) => element.dataset.action === 'request-connection' && element.dataset.attendeeId === PERSON_ID));
+  assert.ok(actions.some((element) => element.dataset.action === 'respond-connection' && element.dataset.decision === 'accepted'));
+  assert.ok(actions.some((element) => element.dataset.action === 'respond-connection' && element.dataset.decision === 'declined'));
+  const linkedinLink = list.children[0].children[1].children[0];
+  assert.equal(linkedinLink.tagName, 'A');
+  assert.equal(linkedinLink.children[0].tagName, 'SVG');
+  assert.equal(linkedinLink.children[0].getAttribute('aria-hidden'), 'true');
+  assert.equal(linkedinLink.textContent, 'LinkedIn');
+
+  views.renderDirectory([{ ...base, attendeeId: PERSON_ID, email: 'hidden@example.com' }], {
+    query: 'hidden@example.com',
+  });
+  assert.equal(list.children.length, 1, 'the view trusts the protected server-side search result');
+  assert.ok(!list.textContent.includes('hidden@example.com'), 'email must never render in the directory');
 });
 
 test('review mode reveals review controls without opening the review dialog', () => {
@@ -501,6 +644,120 @@ test('controller hydrates only identity and status projections into state', asyn
   );
 });
 
+test('controller renders configured event utilities and copies only the configured Wi-Fi password', async () => {
+  const documentObject = new FakeDocument();
+  const views = viewSpy();
+  const clipboardWrites = [];
+  const session = { user: { id: USER_ID, email: 'ari@example.com' } };
+  const eventHub = {
+    agendaUrl: 'https://www.ddxconference.com/sandiego-agenda',
+    mapsUrl: null,
+    venueMapUrl: null,
+    whatsappUrl: null,
+    wifiName: 'Park & Market Guest',
+    wifiPassword: 'DDX guest 2026!',
+  };
+  const controller = appModule.createAppController({
+    document: documentObject,
+    location: { hash: '#event', search: '' },
+    window: {
+      addEventListener() {},
+      removeEventListener() {},
+      navigator: { clipboard: { async writeText(value) { clipboardWrites.push(value); } } },
+    },
+    config: { isDevelopment: false },
+    eventHub,
+    client: {},
+    auth: {
+      async getSession() { return session; },
+      onAuthStateChange() { return () => {}; },
+      async requestOtp() {}, async verifyEmailOtp() {}, async signOut() {},
+    },
+    data: completeServices(),
+    views,
+    offlineQueue: { list: () => [], enqueue() {}, removeTerminal() {}, clear() {} },
+    renderQr: async () => {},
+  });
+
+  await controller.start();
+  assert.ok(views.calls.some(([name, value]) => name === 'renderEventHub' && value === eventHub));
+  const copy = new FakeElement('button', documentObject);
+  copy.dataset.action = 'copy-wifi';
+  await documentObject.emit('click', { target: copy });
+  await Promise.resolve();
+  assert.deepEqual(clipboardWrites, ['DDX guest 2026!']);
+  assert.ok(views.calls.some(([name, message]) => name === 'showToast' && message === 'Wi-Fi password copied ✓'));
+});
+
+test('controller loads attendee discovery and completes request and accept actions', async () => {
+  const documentObject = new FakeDocument();
+  const views = viewSpy();
+  const calls = [];
+  const directory = [{
+    attendeeId: SECOND_PERSON_ID, displayName: 'Jo Rivera', company: 'Studio',
+    location: 'San Diego', linkedinUrl: null, connectionId: null, requestId: null,
+    requestStatus: null, requestDirection: null,
+  }];
+  const controller = appModule.createAppController({
+    document: documentObject,
+    location: { hash: '#list', search: '' },
+    window: { addEventListener() {}, removeEventListener() {} },
+    config: { isDevelopment: false }, client: {},
+    auth: {
+      async getSession() { return { user: { id: USER_ID, email: 'ari@example.com' } }; },
+      onAuthStateChange() { return () => {}; },
+      async requestOtp() {}, async verifyEmailOtp() {}, async signOut() {},
+    },
+    data: completeServices({
+      async loadDirectory(eventId, query = '') {
+        calls.push(['loadDirectory', eventId, query]);
+        return directory;
+      },
+      async requestConnection(eventId, attendeeId) {
+        calls.push(['requestConnection', eventId, attendeeId]);
+        return { requestId: REQUEST_ID, status: 'pending', connectionId: null };
+      },
+      async respondToConnectionRequest(requestId, decision) {
+        calls.push(['respondToConnectionRequest', requestId, decision]);
+        return { requestId, status: decision, connectionId: CONNECTION_ID };
+      },
+    }),
+    views,
+    offlineQueue: { list: () => [], enqueue() {}, removeTerminal() {}, clear() {} },
+    renderQr: async () => {},
+  });
+  await controller.start();
+  assert.ok(views.calls.some(([name, rows]) => name === 'renderDirectory'
+    && rows.some((row) => row.attendeeId === SECOND_PERSON_ID)));
+
+  const search = new FakeElement('input', documentObject);
+  search.dataset.action = 'search-connections';
+  search.value = 'service design';
+  await documentObject.emit('input', { target: search });
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  assert.ok(calls.some((call) => call[0] === 'loadDirectory'
+    && call[1] === EVENT_ID && call[2] === 'service design'));
+
+  const requestButton = new FakeElement('button', documentObject);
+  requestButton.dataset.action = 'request-connection';
+  requestButton.dataset.attendeeId = SECOND_PERSON_ID;
+  await documentObject.emit('click', { target: requestButton });
+
+  const acceptButton = new FakeElement('button', documentObject);
+  acceptButton.dataset.action = 'respond-connection';
+  acceptButton.dataset.requestId = REQUEST_ID;
+  acceptButton.dataset.decision = 'accepted';
+  await documentObject.emit('click', { target: acceptButton });
+
+  assert.deepEqual(calls.filter(([name]) => name !== 'loadDirectory'), [
+    ['requestConnection', EVENT_ID, SECOND_PERSON_ID],
+    ['respondToConnectionRequest', REQUEST_ID, 'accepted'],
+  ]);
+  assert.ok(calls.filter(([name]) => name === 'loadDirectory').length >= 3);
+  assert.ok(views.calls.some(([name, message]) => name === 'showToast' && message === 'Connection request sent ✓'));
+  assert.ok(views.calls.some(([name, message]) => name === 'showToast' && message === 'Connection accepted ✓'));
+});
+
 test('principal changes clear rendered private data synchronously before reloading', async () => {
   assert.equal(typeof appModule.createAppController, 'function');
   const views = viewSpy();
@@ -581,7 +838,7 @@ test('an in-flight scan cannot repopulate private data after sign-out', async ()
   assert.deepEqual(connectionRenders.at(-1)?.[1], []);
 });
 
-test('OTP and profile actions use the real adapters without writing LinkedIn', async () => {
+test('OTP and profile actions use the real adapters with approved discovery fields', async () => {
   assert.equal(typeof appModule.createAppController, 'function');
   const calls = [];
   const auth = {
@@ -592,7 +849,10 @@ test('OTP and profile actions use the real adapters without writing LinkedIn', a
     async signOut() {},
   };
   const data = completeServices({
-    async updateProfile(patch) { calls.push(['updateProfile', patch]); return { id: ATTENDEE_ID, ...patch }; },
+    async updateProfile(patch) {
+      calls.push(['updateProfile', patch]);
+      return { id: ATTENDEE_ID, displayName: 'Tester Example', avatarUrl: null, ...patch };
+    },
   });
   const controller = appModule.createAppController({
     document: new FakeDocument(),
@@ -605,15 +865,17 @@ test('OTP and profile actions use the real adapters without writing LinkedIn', a
   await controller.requestOtp('tester@example.com');
   await controller.verifyOtp('tester@example.com', '123456');
   await controller.saveProfile({
-    displayName: 'Tester', jobTitle: 'Designer', company: 'DDX', avatarUrl: '',
+    firstName: 'Tester', lastName: 'Example', jobTitle: 'Designer', company: 'DDX',
+    location: 'San Diego', profileTags: 'product design, prototyping',
     conversationPrompt: 'Ask about testing.', linkedinUrl: 'https://linkedin.com/in/tester',
   });
   assert.deepEqual(calls, [
     ['requestOtp', 'tester@example.com'],
     ['verifyEmailOtp', 'tester@example.com', '123456'],
     ['updateProfile', {
-      displayName: 'Tester', jobTitle: 'Designer', company: 'DDX', avatarUrl: null,
-      conversationPrompt: 'Ask about testing.',
+      firstName: 'Tester', lastName: 'Example', jobTitle: 'Designer', company: 'DDX',
+      location: 'San Diego', linkedinUrl: 'https://linkedin.com/in/tester',
+      profileTags: ['product design', 'prototyping'], conversationPrompt: 'Ask about testing.',
     }],
   ]);
 });
@@ -622,10 +884,13 @@ test('profile submit reads only the fields in the form that triggered the action
   const document = new FakeDocument();
   const submitted = [];
   const values = {
-    displayName: 'Onboarding Name',
+    firstName: 'Onboarding',
+    lastName: 'Name',
     jobTitle: 'Onboarding Title',
     company: 'Onboarding Company',
-    avatarUrl: 'https://example.com/onboarding.png',
+    location: 'San Diego',
+    linkedinUrl: 'https://linkedin.com/in/onboarding',
+    profileTags: 'product design, UI strategy',
     conversationPrompt: 'Onboarding prompt',
   };
   const onboardingFields = Object.entries(values).map(([field, value]) => {
@@ -673,7 +938,10 @@ test('profile submit reads only the fields in the form that triggered the action
   await controller.start();
   await document.emit('click', { target: submit });
 
-  assert.deepEqual(submitted, [values]);
+  assert.deepEqual(submitted, [{
+    ...values,
+    profileTags: ['product design', 'UI strategy'],
+  }]);
 });
 
 test('a persisted offline scan is restored and retried through the live adapter', async () => {
@@ -1125,7 +1393,7 @@ test('a signed-out cold scan keeps raw payload only in controller memory and res
   assert.equal(controller.getState().screen, 'qrerror');
 }, { timeout: 2_000 });
 
-test('profile saves preserve the exact read-only LinkedIn value without writing it', async () => {
+test('profile saves persist the exact editable LinkedIn value with discovery fields', async () => {
   const views = viewSpy();
   const patches = [];
   const linkedIn = 'https://www.linkedin.com/in/ari';
@@ -1146,7 +1414,7 @@ test('profile saves preserve the exact read-only LinkedIn value without writing 
       async loadEventContext() { return eventContext; },
       async updateProfile(patch) {
         patches.push(patch);
-        return { id: ATTENDEE_ID, ...patch };
+        return { id: ATTENDEE_ID, displayName: 'Ari Updated', avatarUrl: null, ...patch };
       },
     }),
     views,
@@ -1155,13 +1423,15 @@ test('profile saves preserve the exact read-only LinkedIn value without writing 
   });
   await controller.start();
   await controller.saveProfile({
-    displayName: 'Ari Updated', jobTitle: 'Lead', company: 'DDX', avatarUrl: '',
-    conversationPrompt: 'Ask me about systems.', linkedinUrl: 'https://evil.example/write',
+    firstName: 'Ari', lastName: 'Updated', jobTitle: 'Lead', company: 'DDX',
+    location: 'San Diego', profileTags: 'systems, product design',
+    conversationPrompt: 'Ask me about systems.', linkedinUrl: 'https://www.linkedin.com/in/ari-updated',
   });
 
   const latestProfile = views.calls.filter(([name]) => name === 'renderAuth').at(-1)?.[1]?.profile;
-  assert.equal(latestProfile.linkedinUrl, linkedIn);
-  assert.ok(!Object.hasOwn(patches[0], 'linkedinUrl'));
+  assert.equal(latestProfile.linkedinUrl, 'https://www.linkedin.com/in/ari-updated');
+  assert.deepEqual(patches[0].profileTags, ['systems', 'product design']);
+  assert.equal(patches[0].linkedinUrl, 'https://www.linkedin.com/in/ari-updated');
 });
 
 test('the camera adapter INVALID_QR callback routes to controlled invalid recovery', async () => {
@@ -2006,6 +2276,45 @@ test('a rejected changed-email request preserves the issued email and code for v
   await harness.controller.route('sent');
   await clickOtpAction(harness.document, 'verify-otp');
   assert.deepEqual(harness.verifies, [[issuedEmail, token]]);
+});
+
+test('Supabase email rate limits show a safe wait message instead of an unknown failure', async () => {
+  const email = 'rate-limited@example.com';
+  const privateFailure = `email rate limit exceeded for ${email}`;
+  const harness = await createOtpAttemptHarness(async () => {
+    throw Object.assign(new Error(privateFailure), {
+      name: 'AuthApiError',
+      code: 'over_email_send_rate_limit',
+      status: 429,
+    });
+  });
+
+  assert.equal(await harness.controller.requestOtp(email), null);
+  assert.deepEqual(harness.requests, [email]);
+  assert.equal(harness.controller.getState().screen, 'signin');
+  assert.deepEqual(harness.controller.getState().error, {
+    code: 'OTP_RATE_LIMITED',
+    retryable: true,
+  });
+  assert.equal(harness.errorPanel.hidden, false);
+  assert.equal(harness.errorTitle.textContent, 'Sign-in email limit reached');
+  assert.equal(harness.errorMessage.textContent, 'Use the newest sign-in email already sent to you, or try again later.');
+  assert.doesNotMatch(`${harness.errorTitle.textContent} ${harness.errorMessage.textContent}`, /rate-limited@|email rate limit exceeded/i);
+});
+
+test('concurrent requests for the same email share one Supabase OTP attempt', async () => {
+  const request = deferred();
+  const email = 'same@example.com';
+  const harness = await createOtpAttemptHarness(() => request.promise);
+
+  const first = harness.controller.requestOtp(email);
+  const second = harness.controller.requestOtp(email);
+
+  assert.deepEqual(harness.requests, [email]);
+  request.resolve({ issued: true });
+  assert.deepEqual(await Promise.all([first, second]), [{ issued: true }, { issued: true }]);
+  assert.equal(harness.controller.getState().screen, 'sent');
+  assert.equal(harness.sentEmail.textContent, email);
 });
 
 test('a stale A success cannot replace B or clear B digits after B succeeds', async () => {

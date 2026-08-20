@@ -133,6 +133,19 @@ function createTextElement(documentObject, tagName, className, value) {
   return element;
 }
 
+function createLinkedInIcon(documentObject) {
+  const svg = documentObject.createElementNS?.(SVG_NAMESPACE, 'svg')
+    ?? documentObject.createElement('svg');
+  svg.setAttribute('viewBox', '0 0 24 24');
+  svg.setAttribute('aria-hidden', 'true');
+  svg.setAttribute('focusable', 'false');
+  const path = documentObject.createElementNS?.(SVG_NAMESPACE, 'path')
+    ?? documentObject.createElement('path');
+  path.setAttribute('d', 'M20.45 20.45h-3.55v-5.57c0-1.33-.03-3.04-1.85-3.04-1.86 0-2.14 1.45-2.14 2.94v5.67H9.36V9h3.41v1.56h.05c.47-.9 1.63-1.85 3.36-1.85 3.6 0 4.27 2.37 4.27 5.45v6.29zM5.34 7.43a2.06 2.06 0 1 1 0-4.12 2.06 2.06 0 0 1 0 4.12zM7.12 20.45H3.56V9h3.56v11.45z');
+  svg.append(path);
+  return svg;
+}
+
 export function createViews(documentObject) {
   if (!documentObject || typeof documentObject.querySelectorAll !== 'function'
     || typeof documentObject.createElement !== 'function') {
@@ -206,12 +219,14 @@ export function createViews(documentObject) {
     setText('current-user-name', profile?.displayName, 'Your badge');
     setText('current-user-role', roleLine(profile), 'Complete your profile');
     setText('current-user-initials', initials(profile?.displayName));
-    setValue('profile-display-name', profile?.displayName);
+    setValue('profile-first-name', profile?.firstName);
+    setValue('profile-last-name', profile?.lastName);
     setValue('profile-job-title', profile?.jobTitle);
     setValue('profile-company', profile?.company);
-    setValue('profile-avatar-url', profile?.avatarUrl);
+    setValue('profile-location', profile?.location);
     setValue('profile-conversation-prompt', profile?.conversationPrompt);
     setValue('profile-linkedin-url', profile?.linkedinUrl);
+    setValue('profile-tags', Array.isArray(profile?.profileTags) ? profile.profileTags.join(', ') : '');
   }
 
   function renderEvent({ event = null, currentUser = null, nextSession = null, agendaCount = 0 } = {}) {
@@ -230,6 +245,40 @@ export function createViews(documentObject) {
     setText('next-session-title', nextSession?.title, 'Open the full agenda');
     setText('next-session-location', nextSession?.location);
     setText('agenda-count', Number.isSafeInteger(agendaCount) ? agendaCount : 0);
+  }
+
+  function renderEventHub(config = {}) {
+    const links = [
+      ['agenda', config.agendaUrl],
+      ['maps', config.mapsUrl],
+      ['venue-map', config.venueMapUrl],
+      ['whatsapp', config.whatsappUrl],
+    ];
+    for (const [name, value] of links) {
+      const href = safeHttpUrl(value);
+      all(`[data-event-link="${name}"]`).forEach((element) => {
+        const available = Boolean(href?.startsWith('https:'));
+        element.classList.toggle('is-unavailable', !available);
+        element.setAttribute('aria-disabled', String(!available));
+        if (available) {
+          element.setAttribute('href', href);
+          element.setAttribute('target', '_blank');
+          element.setAttribute('rel', 'noopener noreferrer');
+        } else {
+          element.removeAttribute('href');
+          element.removeAttribute('target');
+          element.removeAttribute('rel');
+        }
+      });
+    }
+
+    const hasWifiPassword = typeof config.wifiPassword === 'string' && Boolean(config.wifiPassword);
+    all('[data-action="copy-wifi"]').forEach((element) => {
+      element.disabled = !hasWifiPassword;
+      element.setAttribute('aria-disabled', String(!hasWifiPassword));
+    });
+    setText('wifi-name', config.wifiName, 'Venue Wi-Fi');
+    setText('wifi-help', hasWifiPassword ? 'Tap to copy password' : null, 'Password coming soon');
   }
 
   function renderAgenda(rows = [], { query = '', filter = 'all' } = {}) {
@@ -328,11 +377,11 @@ export function createViews(documentObject) {
     const needle = text(query).trim().toLowerCase();
     const visible = rows.filter((person) => [
       person.displayName,
+      person.firstName,
+      person.lastName,
       person.jobTitle,
       person.company,
-      person.context,
-      person.note,
-      ...(person.tags ?? []),
+      ...(person.profileTags ?? []),
     ].map((value) => text(value)).join(' ').toLowerCase().includes(needle));
     const hasPeople = rows.length > 0;
 
@@ -346,7 +395,7 @@ export function createViews(documentObject) {
       const copy = element.querySelector?.('p');
       if (heading) heading.textContent = hasPeople ? 'No matching people' : 'Your people will land here';
       if (copy) copy.textContent = hasPeople
-        ? 'Try a name, company, session, note, or tag.'
+        ? 'Try a name, role, company, or interest.'
         : "Scan someone's badge and they'll appear with the time — and the session you were both in.";
     });
 
@@ -372,6 +421,96 @@ export function createViews(documentObject) {
       time.dateTime = text(person.connectedAt);
       row.append(avatar, info, time);
       return row;
+    });
+    list.replaceChildren(...nodes);
+  }
+
+  function renderDirectory(rows = [], { query = '', hasConnections = false } = {}) {
+    const list = first('[data-list="directory"]');
+    if (!list) return;
+    const visible = rows;
+
+    all('[data-bind="people-search"]').forEach((element) => {
+      element.hidden = !hasConnections && rows.length === 0;
+    });
+
+    all('[data-bind="directory-section"]').forEach((element) => {
+      element.hidden = rows.length === 0;
+    });
+    all('[data-bind="directory-empty"]').forEach((element) => {
+      element.hidden = visible.length > 0;
+      element.textContent = rows.length > 0
+        ? 'No attendees match this search.'
+        : 'More attendee profiles will appear here as they join.';
+    });
+    setText('directory-count', `${rows.length} ${rows.length === 1 ? 'attendee' : 'attendees'} to discover`);
+
+    const nodes = visible.map((person) => {
+      const card = documentObject.createElement('article');
+      card.className = 'directory-person';
+
+      const identity = documentObject.createElement('div');
+      identity.className = 'directory-identity';
+      const avatar = createTextElement(documentObject, 'div', 'avatar', initials(person.displayName));
+      const info = documentObject.createElement('div');
+      info.className = 'directory-info';
+      info.append(
+        createTextElement(documentObject, 'b', '', person.displayName),
+        createTextElement(documentObject, 'span', '', person.company),
+        createTextElement(documentObject, 'span', 'directory-location', person.location),
+      );
+      identity.append(avatar, info);
+
+      const actions = documentObject.createElement('div');
+      actions.className = 'directory-actions';
+      const linkedin = safeHttpUrl(person.linkedinUrl);
+      if (linkedin) {
+        const link = documentObject.createElement('a');
+        link.className = 'directory-linkedin';
+        link.setAttribute('href', linkedin);
+        link.setAttribute('target', '_blank');
+        link.setAttribute('rel', 'noopener noreferrer');
+        link.setAttribute('aria-label', `Open ${text(person.displayName, 'attendee')} on LinkedIn`);
+        link.append(
+          createLinkedInIcon(documentObject),
+          createTextElement(documentObject, 'span', 'sr-only', 'LinkedIn'),
+        );
+        actions.append(link);
+      }
+
+      if (person.connectionId) {
+        const connected = createTextElement(documentObject, 'span', 'directory-status', 'Connected');
+        actions.append(connected);
+      } else if (person.requestStatus === 'pending' && person.requestDirection === 'incoming') {
+        for (const [decision, label, className] of [
+          ['declined', 'Decline', 'directory-secondary'],
+          ['accepted', 'Accept', 'directory-primary'],
+        ]) {
+          const button = createTextElement(documentObject, 'button', className, label);
+          button.type = 'button';
+          button.dataset.action = 'respond-connection';
+          button.dataset.requestId = text(person.requestId);
+          button.dataset.decision = decision;
+          actions.append(button);
+        }
+      } else if (person.requestStatus === 'pending') {
+        const requested = createTextElement(documentObject, 'button', 'directory-secondary', 'Requested');
+        requested.type = 'button';
+        requested.disabled = true;
+        requested.setAttribute('aria-label', `Connection requested from ${text(person.displayName, 'attendee')}`);
+        actions.append(requested);
+      } else {
+        const connect = createTextElement(documentObject, 'button', 'directory-primary', 'Connect');
+        connect.type = 'button';
+        connect.dataset.action = 'request-connection';
+        connect.dataset.attendeeId = text(person.attendeeId);
+        connect.setAttribute('aria-label', `Request to connect with ${text(person.displayName, 'attendee')}`);
+        actions.append(connect);
+      }
+
+      card.append(identity);
+      card.append(actions);
+      return card;
     });
     list.replaceChildren(...nodes);
   }
@@ -634,8 +773,10 @@ export function createViews(documentObject) {
     showScreen,
     renderAuth,
     renderEvent,
+    renderEventHub,
     renderAgenda,
     renderConnections,
+    renderDirectory,
     renderPerson,
     renderMyQr,
     renderSponsor,

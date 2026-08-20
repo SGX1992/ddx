@@ -2,7 +2,8 @@ const EVENT_CONTEXT_COLUMNS = [
   'event_id', 'event_slug', 'event_name', 'starts_at', 'ends_at', 'timezone',
   'venue', 'city', 'event_status', 'registration_id', 'attendee_id',
   'badge_number', 'qr_token', 'attendee_type', 'checked_in_at', 'display_name',
-  'job_title', 'company', 'avatar_url', 'conversation_prompt',
+  'first_name', 'last_name', 'job_title', 'company', 'location', 'avatar_url',
+  'conversation_prompt', 'profile_tags',
 ].join(',');
 
 const AGENDA_COLUMNS = [
@@ -12,13 +13,14 @@ const AGENDA_COLUMNS = [
 
 const CONNECTION_COLUMNS = [
   'connection_id', 'event_id', 'connected_at', 'attendee_id', 'display_name',
-  'job_title', 'company', 'avatar_url', 'conversation_prompt', 'email', 'phone',
-  'linkedin_url', 'note_id', 'note', 'tags', 'note_updated_at',
+  'first_name', 'last_name', 'job_title', 'company', 'location', 'avatar_url',
+  'conversation_prompt', 'profile_tags', 'email', 'phone', 'linkedin_url',
+  'note_id', 'note', 'tags', 'note_updated_at',
 ].join(',');
 
 const PROFILE_COLUMNS = [
-  'id', 'display_name', 'job_title', 'company', 'avatar_url',
-  'conversation_prompt',
+  'id', 'display_name', 'first_name', 'last_name', 'job_title', 'company',
+  'location', 'avatar_url', 'conversation_prompt', 'tags',
 ].join(',');
 
 const SELF_CONTACT_COLUMNS = 'linkedin_url';
@@ -34,10 +36,18 @@ const LEAD_COLUMNS = [
 
 const PROFILE_FIELD_MAP = Object.freeze({
   displayName: 'display_name',
+  firstName: 'first_name',
+  lastName: 'last_name',
   jobTitle: 'job_title',
   company: 'company',
+  location: 'location',
   avatarUrl: 'avatar_url',
   conversationPrompt: 'conversation_prompt',
+  profileTags: 'tags',
+});
+
+const CONTACT_FIELD_MAP = Object.freeze({
+  linkedinUrl: 'linkedin_url',
 });
 
 function unwrap(result) {
@@ -49,10 +59,14 @@ function normalizeAttendee(row) {
   return {
     id: row.id ?? row.attendee_id,
     displayName: row.display_name,
+    firstName: row.first_name ?? null,
+    lastName: row.last_name ?? null,
     jobTitle: row.job_title,
     company: row.company,
+    location: row.location ?? null,
     avatarUrl: row.avatar_url,
     conversationPrompt: row.conversation_prompt,
+    profileTags: row.profile_tags ?? row.tags ?? [],
   };
 }
 
@@ -104,10 +118,14 @@ function normalizeConnection(row) {
     connectedAt: row.connected_at,
     attendeeId: row.attendee_id,
     displayName: row.display_name,
+    firstName: row.first_name ?? null,
+    lastName: row.last_name ?? null,
     jobTitle: row.job_title,
     company: row.company,
+    location: row.location ?? null,
     avatarUrl: row.avatar_url,
     conversationPrompt: row.conversation_prompt,
+    profileTags: row.profile_tags ?? [],
     email: row.email,
     phone: row.phone,
     linkedinUrl: row.linkedin_url,
@@ -115,6 +133,28 @@ function normalizeConnection(row) {
     note: row.note ?? '',
     tags: row.tags ?? [],
     noteUpdatedAt: row.note_updated_at,
+  };
+}
+
+function normalizeDirectoryAttendee(row) {
+  return {
+    attendeeId: row.attendee_id,
+    displayName: row.display_name,
+    company: row.company,
+    location: row.location,
+    linkedinUrl: row.linkedin_url,
+    connectionId: row.connection_id,
+    requestId: row.request_id,
+    requestStatus: row.request_status,
+    requestDirection: row.request_direction,
+  };
+}
+
+function normalizeRequestOutcome(row) {
+  return {
+    requestId: row.request_id,
+    status: row.status,
+    connectionId: row.connection_id,
   };
 }
 
@@ -221,21 +261,78 @@ export function createDataService(client, { now = () => new Date() } = {}) {
       return (rows ?? []).map(normalizeConnection);
     },
 
+    async loadDirectory(eventId, query = '') {
+      const rows = unwrap(await client.rpc('search_event_directory', {
+        target_event_id: eventId,
+        search_query: typeof query === 'string' ? query.trim().slice(0, 80) : '',
+      }));
+      return (rows ?? []).map(normalizeDirectoryAttendee);
+    },
+
+    async requestConnection(eventId, attendeeId) {
+      const row = unwrap(await client.rpc('send_connect_request', {
+        target_event_id: eventId,
+        target_attendee_id: attendeeId,
+      }));
+      return normalizeRequestOutcome(row);
+    },
+
+    async respondToConnectionRequest(requestId, decision) {
+      if (!['accepted', 'declined'].includes(decision)) {
+        throw new TypeError(`Unsupported connection decision: ${decision}`);
+      }
+      const row = unwrap(await client.rpc('respond_connect_request', {
+        target_request_id: requestId,
+        decision,
+      }));
+      return normalizeRequestOutcome(row);
+    },
+
     async updateProfile(patch) {
       const keys = Object.keys(patch ?? {});
-      const unsupported = keys.find((key) => !Object.hasOwn(PROFILE_FIELD_MAP, key));
+      const unsupported = keys.find((key) => (
+        !Object.hasOwn(PROFILE_FIELD_MAP, key) && !Object.hasOwn(CONTACT_FIELD_MAP, key)
+      ));
       if (unsupported) throw new TypeError(`Unsupported profile field: ${unsupported}`);
       if (keys.length === 0) throw new TypeError('Profile patch must not be empty');
 
-      const update = Object.fromEntries(keys.map((key) => [PROFILE_FIELD_MAP[key], patch[key]]));
+      const profileKeys = keys.filter((key) => Object.hasOwn(PROFILE_FIELD_MAP, key));
+      const contactKeys = keys.filter((key) => Object.hasOwn(CONTACT_FIELD_MAP, key));
+      const update = Object.fromEntries(profileKeys.map((key) => [PROFILE_FIELD_MAP[key], patch[key]]));
+      if (profileKeys.includes('firstName') || profileKeys.includes('lastName')) {
+        const firstName = String(patch.firstName ?? '').trim();
+        const lastName = String(patch.lastName ?? '').trim();
+        if (!firstName || !lastName) throw new TypeError('First and last name are required together');
+        update.first_name = firstName;
+        update.last_name = lastName;
+        update.display_name = `${firstName} ${lastName}`;
+      }
       const attendeeId = await getOwnerAttendeeId();
-      const row = unwrap(await client
-        .from('attendee_profiles')
-        .update(update)
-        .eq('id', attendeeId)
-        .select(PROFILE_COLUMNS)
-        .single());
-      return normalizeAttendee(row);
+      const profileQuery = client.from('attendee_profiles');
+      const row = profileKeys.length > 0
+        ? unwrap(await profileQuery
+          .update(update)
+          .eq('id', attendeeId)
+          .select(PROFILE_COLUMNS)
+          .single())
+        : unwrap(await profileQuery
+          .select(PROFILE_COLUMNS)
+          .eq('id', attendeeId)
+          .single());
+
+      let contact = null;
+      if (contactKeys.length > 0) {
+        const contactUpdate = Object.fromEntries(contactKeys.map((key) => [
+          CONTACT_FIELD_MAP[key], patch[key],
+        ]));
+        contact = unwrap(await client
+          .from('attendee_contacts')
+          .update(contactUpdate)
+          .eq('attendee_id', attendeeId)
+          .select(SELF_CONTACT_COLUMNS)
+          .single());
+      }
+      return { ...normalizeAttendee(row), linkedinUrl: contact?.linkedin_url ?? null };
     },
 
     async upsertConnectionNote(connectionId, note, tags) {

@@ -2,6 +2,48 @@ function configError(message) {
   return Object.assign(new Error(message), { code: 'CONFIG_MISSING' });
 }
 
+const DEFAULT_AGENDA_URL = 'https://www.ddxconference.com/sd-agenda';
+const DEFAULT_MAPS_URL = 'https://maps.app.goo.gl/kp8mMvWGzbiZmq7y5';
+const DEFAULT_WHATSAPP_URL = 'https://chat.whatsapp.com/DCOyhIDPwf74sGdLn7AFjG?s=cl&p=i&ilr=2';
+
+function safeHttpsUrl(value) {
+  if (typeof value !== 'string' || !value || value !== value.trim()) return null;
+  try {
+    const url = new URL(value);
+    return url.protocol === 'https:' && url.hostname && !url.username && !url.password
+      ? url.href
+      : null;
+  } catch {
+    return null;
+  }
+}
+
+function safePublicText(value, maxLength) {
+  if (typeof value !== 'string' || !value || value !== value.trim()
+    || value.length > maxLength || /[\u0000-\u001f\u007f]/.test(value)) return null;
+  return value;
+}
+
+export function readEventHubConfig(env = import.meta.env ?? {}) {
+  const agendaValue = Object.hasOwn(env, 'VITE_DDX_AGENDA_URL')
+    ? env.VITE_DDX_AGENDA_URL
+    : DEFAULT_AGENDA_URL;
+  const mapsValue = Object.hasOwn(env, 'VITE_DDX_MAPS_URL')
+    ? env.VITE_DDX_MAPS_URL
+    : DEFAULT_MAPS_URL;
+  const whatsappValue = Object.hasOwn(env, 'VITE_DDX_WHATSAPP_URL')
+    ? env.VITE_DDX_WHATSAPP_URL
+    : DEFAULT_WHATSAPP_URL;
+  return Object.freeze({
+    agendaUrl: safeHttpsUrl(agendaValue),
+    mapsUrl: safeHttpsUrl(mapsValue),
+    venueMapUrl: safeHttpsUrl(env.VITE_DDX_VENUE_MAP_URL),
+    whatsappUrl: safeHttpsUrl(whatsappValue),
+    wifiName: safePublicText(env.VITE_DDX_WIFI_NAME, 64),
+    wifiPassword: safePublicText(env.VITE_DDX_WIFI_PASSWORD, 128),
+  });
+}
+
 export function validatePublicSupabaseConfig(config) {
   const supabaseUrl = config?.supabaseUrl;
   const publishableKey = config?.publishableKey;

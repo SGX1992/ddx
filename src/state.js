@@ -23,7 +23,7 @@ const AGENDA_STATUSES = new Set(['upcoming', 'live', 'past']);
 const CONNECTION_STATUSES = new Set(['synced', 'pending', 'error']);
 const SPONSOR_ROLES = new Set(['collector', 'manager']);
 const ERROR_CODES = new Set([
-  'CONFIG_MISSING', 'OTP_INVALID', 'OTP_EXPIRED', 'SESSION_EXPIRED', 'NETWORK',
+  'CONFIG_MISSING', 'OTP_INVALID', 'OTP_EXPIRED', 'OTP_RATE_LIMITED', 'SESSION_EXPIRED', 'NETWORK',
   'CAMERA_DENIED', 'FORBIDDEN', 'UNKNOWN', 'INVALID_QR', 'INVALID_QR_RESPONSE',
   'duplicate', 'invalid', 'self',
 ]);

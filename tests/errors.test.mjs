@@ -11,6 +11,11 @@ const cases = [
   [Object.assign(new Error('Supabase configuration is missing'), { code: 'CONFIG_MISSING' }), 'CONFIG_MISSING', false],
   [Object.assign(new Error('The OTP is invalid: 998877'), { code: 'otp_invalid' }), 'OTP_INVALID', true],
   [Object.assign(new Error('The OTP expired: 998877'), { code: 'otp_expired' }), 'OTP_EXPIRED', true],
+  [Object.assign(new Error('email rate limit exceeded'), {
+    name: 'AuthApiError',
+    code: 'over_email_send_rate_limit',
+    status: 429,
+  }), 'OTP_RATE_LIMITED', true],
   [Object.assign(new Error('refresh token expired'), { code: 'refresh_token_not_found' }), 'SESSION_EXPIRED', false],
   [Object.assign(new Error('JWT no longer valid'), { code: 'bad_jwt', status: 401 }), 'SESSION_EXPIRED', false],
   [new TypeError('Failed to fetch https://private.invalid?token=secret'), 'NETWORK', true],

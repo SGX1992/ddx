@@ -14,6 +14,11 @@ const UI_ERRORS = Object.freeze({
     message: 'Request a new sign-in code and try again.',
     retryable: true,
   },
+  OTP_RATE_LIMITED: {
+    title: 'Sign-in email limit reached',
+    message: 'Use the newest sign-in email already sent to you, or try again later.',
+    retryable: true,
+  },
   SESSION_EXPIRED: {
     title: 'Session expired',
     message: 'Sign in again to continue.',
@@ -57,6 +62,11 @@ function classify(error) {
   }
   if (code === 'otp_expired' || /otp expired|code (?:has )?expired/.test(message)) {
     return 'OTP_EXPIRED';
+  }
+  if (code === 'over_email_send_rate_limit'
+    || status === 429
+    || /email rate limit|too many (?:email|otp|sign-in code)/.test(message)) {
+    return 'OTP_RATE_LIMITED';
   }
   if (['session_expired', 'session_not_found', 'refresh_token_not_found', 'invalid_refresh_token', 'jwt_expired', 'bad_jwt'].includes(code)
     || status === 401

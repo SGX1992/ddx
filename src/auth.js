@@ -3,12 +3,23 @@ function unwrap(result) {
   return result?.data;
 }
 
-export function createAuthService(client) {
+export function createAuthRedirectUrl(locationObject) {
+  const origin = locationObject?.origin;
+  const pathname = locationObject?.pathname;
+  if (typeof origin !== 'string' || typeof pathname !== 'string') return null;
+  const url = new URL(pathname, origin);
+  if (url.protocol !== 'http:' && url.protocol !== 'https:') return null;
+  return url.href;
+}
+
+export function createAuthService(client, { emailRedirectTo = null } = {}) {
   return {
     async requestOtp(email) {
+      const options = { shouldCreateUser: true };
+      if (emailRedirectTo) options.emailRedirectTo = emailRedirectTo;
       return unwrap(await client.auth.signInWithOtp({
         email,
-        options: { shouldCreateUser: true },
+        options,
       }));
     },
 

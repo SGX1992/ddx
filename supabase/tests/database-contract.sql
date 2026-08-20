@@ -14,7 +14,8 @@ begin
     'connection_notes',
     'sponsors',
     'sponsor_memberships',
-    'sponsor_leads'
+    'sponsor_leads',
+    'connect_requests'
   ]
   loop
     if to_regclass(format('public.%I', expected_table)) is null then
@@ -287,7 +288,8 @@ begin
     'connection_notes',
     'sponsors',
     'sponsor_memberships',
-    'sponsor_leads'
+    'sponsor_leads',
+    'connect_requests'
   ]
   loop
     if not exists (
@@ -332,7 +334,7 @@ begin
     and policy.tablename in (
       'events', 'agenda_sessions', 'attendee_profiles', 'attendee_contacts',
       'event_attendees', 'connections', 'connection_notes', 'sponsors',
-      'sponsor_memberships', 'sponsor_leads'
+      'sponsor_memberships', 'sponsor_leads', 'connect_requests'
     );
 
   select pg_catalog.array_agg(expected.entry order by expected.entry)
@@ -340,6 +342,7 @@ begin
   from pg_catalog.unnest(array[
     'agenda_sessions|Registered attendees can read their agenda|SELECT|{authenticated}|PERMISSIVE',
     'attendee_contacts|Attendees can read self and connected contacts|SELECT|{authenticated}|PERMISSIVE',
+    'attendee_contacts|Attendees can update their own contact|UPDATE|{authenticated}|PERMISSIVE',
     'attendee_profiles|Attendees can read self and connected profiles|SELECT|{authenticated}|PERMISSIVE',
     'attendee_profiles|Attendees can update their own profile|UPDATE|{authenticated}|PERMISSIVE',
     'connection_notes|Attendees can delete their own connection notes|DELETE|{authenticated}|PERMISSIVE',
@@ -347,6 +350,7 @@ begin
     'connection_notes|Attendees can read their own connection notes|SELECT|{authenticated}|PERMISSIVE',
     'connection_notes|Attendees can update their own connection notes|UPDATE|{authenticated}|PERMISSIVE',
     'connections|Attendees can read participating connections|SELECT|{authenticated}|PERMISSIVE',
+    'connect_requests|Attendees can read participating connect requests|SELECT|{authenticated}|PERMISSIVE',
     'event_attendees|Attendees can read their own registrations|SELECT|{authenticated}|PERMISSIVE',
     'events|Registered attendees can read their events|SELECT|{authenticated}|PERMISSIVE',
     'sponsor_leads|Sponsor members can insert their sponsor leads|INSERT|{authenticated}|PERMISSIVE',
@@ -367,7 +371,7 @@ begin
       and policy.tablename in (
         'events', 'agenda_sessions', 'attendee_profiles', 'attendee_contacts',
         'event_attendees', 'connections', 'connection_notes', 'sponsors',
-        'sponsor_memberships', 'sponsor_leads'
+        'sponsor_memberships', 'sponsor_leads', 'connect_requests'
       )
       and (
         pg_catalog.lower(pg_catalog.btrim(coalesce(policy.qual, ''), '() ')) = 'true'
@@ -462,8 +466,8 @@ begin
     'event_id', 'event_slug', 'event_name', 'starts_at', 'ends_at',
     'timezone', 'venue', 'city', 'event_status', 'registration_id',
     'attendee_id', 'badge_number', 'qr_token', 'attendee_type',
-    'checked_in_at', 'display_name', 'job_title', 'company', 'avatar_url',
-    'conversation_prompt'
+    'checked_in_at', 'display_name', 'first_name', 'last_name', 'job_title',
+    'company', 'location', 'avatar_url', 'conversation_prompt', 'profile_tags'
   ]::text[] then
     raise exception 'database contract: my_event_context exposes an unexpected column shape';
   end if;
@@ -475,9 +479,9 @@ begin
       and table_name = 'my_connections'
   ) <> array[
     'connection_id', 'event_id', 'connected_at', 'attendee_id',
-    'display_name', 'job_title', 'company', 'avatar_url',
-    'conversation_prompt', 'email', 'phone', 'linkedin_url', 'note_id',
-    'note', 'tags', 'note_updated_at'
+    'display_name', 'first_name', 'last_name', 'job_title', 'company',
+    'location', 'avatar_url', 'conversation_prompt', 'profile_tags', 'email',
+    'phone', 'linkedin_url', 'note_id', 'note', 'tags', 'note_updated_at'
   ]::text[] then
     raise exception 'database contract: my_connections exposes an unexpected column shape';
   end if;
@@ -528,7 +532,7 @@ begin
     and relation.relname in (
       'events', 'agenda_sessions', 'attendee_profiles', 'attendee_contacts',
       'event_attendees', 'connections', 'connection_notes', 'sponsors',
-      'sponsor_memberships', 'sponsor_leads', 'my_event_context',
+      'sponsor_memberships', 'sponsor_leads', 'connect_requests', 'my_event_context',
       'my_connections', 'my_sponsor_context'
     )
     and (
@@ -589,7 +593,7 @@ begin
     and relation.relname in (
       'events', 'agenda_sessions', 'attendee_profiles', 'attendee_contacts',
       'event_attendees', 'connections', 'connection_notes', 'sponsors',
-      'sponsor_memberships', 'sponsor_leads', 'my_event_context',
+      'sponsor_memberships', 'sponsor_leads', 'connect_requests', 'my_event_context',
       'my_connections', 'my_sponsor_context'
     )
     and (
@@ -604,11 +608,16 @@ begin
   select pg_catalog.array_agg(expected.entry order by expected.entry)
   into expected_column_acls
   from pg_catalog.unnest(array[
+    'attendee_contacts.linkedin_url|authenticated|UPDATE|false',
     'attendee_profiles.avatar_url|authenticated|UPDATE|false',
     'attendee_profiles.company|authenticated|UPDATE|false',
     'attendee_profiles.conversation_prompt|authenticated|UPDATE|false',
     'attendee_profiles.display_name|authenticated|UPDATE|false',
+    'attendee_profiles.first_name|authenticated|UPDATE|false',
     'attendee_profiles.job_title|authenticated|UPDATE|false',
+    'attendee_profiles.last_name|authenticated|UPDATE|false',
+    'attendee_profiles.location|authenticated|UPDATE|false',
+    'attendee_profiles.tags|authenticated|UPDATE|false',
     'sponsor_leads.attendee_id|authenticated|INSERT|false',
     'sponsor_leads.captured_by_member_attendee_id|authenticated|INSERT|false',
     'sponsor_leads.consent_status|authenticated|INSERT|false',
@@ -664,6 +673,80 @@ begin
 
   if actual_function_acls is distinct from expected_function_acls then
     raise exception 'database contract: private function ACLs differ from the exact PUBLIC/anon/authenticated whitelist (actual %, expected %)',
+      actual_function_acls, expected_function_acls;
+  end if;
+end
+$contract$;
+
+do $contract$
+declare
+  function_name text;
+  actual_function_acls text[];
+  expected_function_acls text[];
+begin
+  foreach function_name in array array[
+    'search_event_directory',
+    'send_connect_request',
+    'respond_connect_request'
+  ]
+  loop
+    if not exists (
+      select 1
+      from pg_catalog.pg_proc as function
+      join pg_catalog.pg_namespace as namespace on namespace.oid = function.pronamespace
+      where namespace.nspname = 'public'
+        and function.proname = function_name
+        and function.prosecdef
+        and (
+          function.proconfig @> array['search_path=']
+          or function.proconfig @> array['search_path=""']
+        )
+    ) then
+      raise exception 'database contract: public.% is not a fixed-path security definer', function_name;
+    end if;
+  end loop;
+
+  select pg_catalog.array_agg(
+    pg_catalog.format(
+      '%s(%s)|%s|%s',
+      function.proname,
+      pg_catalog.pg_get_function_identity_arguments(function.oid),
+      coalesce(grantee.rolname, 'PUBLIC'),
+      privilege.privilege_type
+    )
+    order by function.proname, pg_catalog.pg_get_function_identity_arguments(function.oid),
+      coalesce(grantee.rolname, 'PUBLIC'), privilege.privilege_type
+  )
+  into actual_function_acls
+  from pg_catalog.pg_proc as function
+  join pg_catalog.pg_namespace as namespace on namespace.oid = function.pronamespace
+  cross join lateral pg_catalog.aclexplode(
+    coalesce(function.proacl, pg_catalog.acldefault('f', function.proowner))
+  ) as privilege
+  left join pg_catalog.pg_roles as grantee on grantee.oid = privilege.grantee
+  where namespace.nspname = 'public'
+    and function.proname in (
+      'search_event_directory', 'send_connect_request', 'respond_connect_request'
+    )
+    and (
+      privilege.grantee = 0
+      or privilege.grantee in (
+        select role.oid
+        from pg_catalog.pg_roles as role
+        where role.rolname in ('anon', 'authenticated')
+      )
+    );
+
+  select pg_catalog.array_agg(expected.entry order by expected.entry)
+  into expected_function_acls
+  from pg_catalog.unnest(array[
+    'respond_connect_request(target_request_id uuid, decision text)|authenticated|EXECUTE',
+    'search_event_directory(target_event_id uuid, search_query text)|authenticated|EXECUTE',
+    'send_connect_request(target_event_id uuid, target_attendee_id uuid)|authenticated|EXECUTE'
+  ]::text[]) as expected(entry);
+
+  if actual_function_acls is distinct from expected_function_acls then
+    raise exception 'database contract: attendee discovery function grants differ from the exact whitelist (actual %, expected %)',
       actual_function_acls, expected_function_acls;
   end if;
 end
@@ -1283,10 +1366,14 @@ begin
 
   update public.attendee_profiles
   set display_name = 'RLS User A Updated',
+      first_name = 'RLS User',
+      last_name = 'A Updated',
       job_title = 'Design Reviewer',
       company = 'DDX Review',
+      location = 'San Diego',
       avatar_url = 'https://example.com/rls-user-a.png',
-      conversation_prompt = 'Ask me about row ownership.'
+      conversation_prompt = 'Ask me about row ownership.',
+      tags = array['product design', 'design systems']
   where id = user_a_attendee_id;
   get diagnostics affected_rows = row_count;
 
@@ -1295,12 +1382,30 @@ begin
     from public.attendee_profiles
     where id = user_a_attendee_id
       and display_name = 'RLS User A Updated'
+      and first_name = 'RLS User'
+      and last_name = 'A Updated'
       and job_title = 'Design Reviewer'
       and company = 'DDX Review'
+      and location = 'San Diego'
       and avatar_url = 'https://example.com/rls-user-a.png'
       and conversation_prompt = 'Ask me about row ownership.'
+      and tags = array['product design', 'design systems']
   ) then
     raise exception 'database contract: User A cannot update allowed columns on their profile';
+  end if;
+
+  update public.attendee_contacts
+  set linkedin_url = 'https://www.linkedin.com/in/rls-user-a'
+  where attendee_id = user_a_attendee_id;
+  get diagnostics affected_rows = row_count;
+
+  if affected_rows <> 1 or not exists (
+    select 1
+    from public.attendee_contacts
+    where attendee_id = user_a_attendee_id
+      and linkedin_url = 'https://www.linkedin.com/in/rls-user-a'
+  ) then
+    raise exception 'database contract: User A cannot update their own LinkedIn URL';
   end if;
 
   begin
@@ -1325,6 +1430,20 @@ begin
       and display_name = 'Illicit User B Update'
   ) then
     raise exception 'database contract: User A updated User B profile';
+  end if;
+
+  update public.attendee_contacts
+  set linkedin_url = 'https://www.linkedin.com/in/illicit-user-b'
+  where attendee_id = user_b_attendee_id;
+  get diagnostics affected_rows = row_count;
+
+  if affected_rows <> 0 or exists (
+    select 1
+    from public.attendee_contacts
+    where attendee_id = user_b_attendee_id
+      and linkedin_url = 'https://www.linkedin.com/in/illicit-user-b'
+  ) then
+    raise exception 'database contract: User A updated User B contact';
   end if;
 
   update public.connection_notes

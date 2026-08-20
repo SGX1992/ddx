@@ -1,5 +1,5 @@
-import { createAuthService } from './auth.js';
-import { readPublicConfig } from './config.js';
+import { createAuthRedirectUrl, createAuthService } from './auth.js';
+import { readEventHubConfig, readPublicConfig } from './config.js';
 import { createDataService } from './data.js';
 import { toUiError } from './errors.js';
 import {
@@ -13,13 +13,16 @@ import { createAppState, resolveInitialScreen } from './state.js';
 import { createSupabaseClient } from './supabase-client.js';
 import { createViews } from './views.js';
 
-export { readPublicConfig };
+export { readEventHubConfig, readPublicConfig };
 
 const PROFILE_FIELDS = Object.freeze([
-  'displayName',
+  'firstName',
+  'lastName',
   'jobTitle',
   'company',
-  'avatarUrl',
+  'location',
+  'linkedinUrl',
+  'profileTags',
   'conversationPrompt',
 ]);
 
@@ -62,13 +65,16 @@ function safeCount(value) {
 function profileComplete(profile, session) {
   const displayName = requiredText(profile?.displayName);
   if (!displayName) return false;
+  if (requiredText(profile?.firstName) && requiredText(profile?.lastName)) return true;
   const emailPrefix = requiredText(session?.user?.email).split('@')[0]?.toLowerCase() ?? '';
   const customizedName = displayName.toLowerCase() !== emailPrefix;
   const hasOptionalDetail = [
     profile?.jobTitle,
     profile?.company,
+    profile?.location,
     profile?.avatarUrl,
     profile?.conversationPrompt,
+    ...(Array.isArray(profile?.profileTags) ? profile.profileTags : []),
   ].some((value) => optionalText(value) !== null);
   return customizedName || hasOptionalDetail;
 }
@@ -86,11 +92,17 @@ function normalizeProfile(profile) {
   return {
     id: canonicalId(profile.id),
     displayName: requiredText(profile.displayName),
+    firstName: optionalText(profile.firstName),
+    lastName: optionalText(profile.lastName),
     jobTitle: optionalText(profile.jobTitle),
     company: optionalText(profile.company),
+    location: optionalText(profile.location),
     avatarUrl: optionalText(profile.avatarUrl),
     conversationPrompt: optionalText(profile.conversationPrompt),
     linkedinUrl: optionalText(profile.linkedinUrl),
+    profileTags: Array.isArray(profile.profileTags)
+      ? profile.profileTags.map(requiredText).filter(Boolean)
+      : [],
   };
 }
 
@@ -132,10 +144,16 @@ function normalizePerson(row, eventId) {
     attendeeId: canonicalId(row.attendeeId),
     connectedAt: requiredText(row.connectedAt),
     displayName: requiredText(row.displayName),
+    firstName: optionalText(row.firstName),
+    lastName: optionalText(row.lastName),
     jobTitle: optionalText(row.jobTitle),
     company: optionalText(row.company),
+    location: optionalText(row.location),
     avatarUrl: optionalText(row.avatarUrl),
     conversationPrompt: optionalText(row.conversationPrompt),
+    profileTags: Array.isArray(row.profileTags)
+      ? row.profileTags.map(requiredText).filter(Boolean)
+      : [],
     email: optionalText(row.email),
     phone: optionalText(row.phone),
     linkedinUrl: optionalText(row.linkedinUrl),
@@ -143,6 +161,24 @@ function normalizePerson(row, eventId) {
     note: optionalText(row.note) ?? '',
     tags: Array.isArray(row.tags) ? row.tags.map(requiredText).filter(Boolean) : [],
     noteUpdatedAt: optionalText(row.noteUpdatedAt),
+  };
+}
+
+function normalizeDirectoryPerson(row) {
+  return {
+    attendeeId: canonicalId(row.attendeeId),
+    displayName: requiredText(row.displayName),
+    company: optionalText(row.company),
+    location: optionalText(row.location),
+    linkedinUrl: optionalText(row.linkedinUrl),
+    connectionId: row.connectionId ? canonicalId(row.connectionId) : null,
+    requestId: row.requestId ? canonicalId(row.requestId) : null,
+    requestStatus: ['pending', 'accepted', 'declined'].includes(row.requestStatus)
+      ? row.requestStatus
+      : null,
+    requestDirection: ['incoming', 'outgoing'].includes(row.requestDirection)
+      ? row.requestDirection
+      : null,
   };
 }
 
@@ -194,6 +230,7 @@ export function createAppController(options = {}) {
   const locationObject = options.location ?? globalThis.location ?? { hash: '', search: '' };
   const windowObject = options.window ?? globalThis.window ?? globalThis;
   const config = options.config ?? { isDevelopment: false };
+  const eventHub = options.eventHub ?? Object.freeze({});
   const client = options.client;
   const auth = options.auth;
   const data = options.data;
@@ -221,6 +258,7 @@ export function createAppController(options = {}) {
   const profileViews = new Map();
   const agendaViews = new Map();
   const connectionViews = new Map();
+  const directoryViews = new Map();
   const contactViews = new Map();
   const sponsorViews = new Map();
   const noteTimers = new Map();
@@ -233,6 +271,7 @@ export function createAppController(options = {}) {
   let pendingPayload = null;
   let currentEmail = '';
   let otpRequestAttemptId = 0;
+  let otpRequestInFlight = null;
   let cachedError = null;
   let scanner = null;
   let scannerStart = null;
@@ -242,6 +281,7 @@ export function createAppController(options = {}) {
   let agendaFilter = 'all';
   let agendaQuery = '';
   let connectionQuery = '';
+  let directoryRequestId = 0;
   let profileReturnScreen = 'event';
   let authUnsubscribe = null;
   let stateUnsubscribe = null;
@@ -283,6 +323,10 @@ export function createAppController(options = {}) {
     });
   }
 
+  function projectedDirectory() {
+    return [...directoryViews.values()].filter((person) => !person.connectionId);
+  }
+
   function selectedPersonView(state = store.getState()) {
     if (!state.selectedPerson) return null;
     return projectedConnections(state)
@@ -309,6 +353,7 @@ export function createAppController(options = {}) {
     views.renderEvent({ event: null, currentUser: null, nextSession: null, agendaCount: 0 });
     views.renderAgenda([], { query: '', filter: 'all' });
     views.renderConnections([], { query: '', eventName: 'your event' });
+    views.renderDirectory?.([], { query: '', hasConnections: false });
     views.renderPerson(null);
     void Promise.resolve(views.renderMyQr({ profile: null, payload: null, drawQr }))
       .catch(() => {});
@@ -395,6 +440,7 @@ export function createAppController(options = {}) {
     const profile = currentProfileView(state);
     const agenda = projectedAgenda(state);
     const connections = projectedConnections(state);
+    const directory = projectedDirectory();
     const selected = selectedPersonView(state);
     const sponsor = state.sponsorContext
       ? sponsorViews.get(state.sponsorContext.sponsorId) ?? null
@@ -405,10 +451,15 @@ export function createAppController(options = {}) {
 
     views.renderAuth({ email: currentEmail, currentUser: profile, profile });
     views.renderEvent({ event, currentUser: profile, nextSession, agendaCount: agenda.length });
+    views.renderEventHub?.(eventHub);
     views.renderAgenda(agenda, { query: agendaQuery, filter: agendaFilter });
     views.renderConnections(connections, {
       query: connectionQuery,
       eventName: event?.name ?? 'your event',
+    });
+    views.renderDirectory?.(directory, {
+      query: connectionQuery,
+      hasConnections: connections.length > 0,
     });
     views.renderPerson(selected);
     void Promise.resolve(views.renderMyQr({
@@ -463,6 +514,7 @@ export function createAppController(options = {}) {
     profileViews.clear();
     agendaViews.clear();
     connectionViews.clear();
+    directoryViews.clear();
     contactViews.clear();
     sponsorViews.clear();
     noteStatusViews.clear();
@@ -473,6 +525,7 @@ export function createAppController(options = {}) {
     pendingPayload = null;
     currentEmail = '';
     otpRequestAttemptId += 1;
+    otpRequestInFlight = null;
     cachedError = null;
     sponsorMode = false;
     sponsorConsent = false;
@@ -480,6 +533,7 @@ export function createAppController(options = {}) {
     agendaFilter = 'all';
     agendaQuery = '';
     connectionQuery = '';
+    directoryRequestId += 1;
     if (clearQueue) offlineQueue.clear?.();
     resetStateToSignedOut();
     renderPrivateEmpty();
@@ -498,11 +552,12 @@ export function createAppController(options = {}) {
     return uiError;
   }
 
-  function updateViewMaps(eventContext, agendaRows, connectionRows, sponsorContext) {
+  function updateViewMaps(eventContext, agendaRows, connectionRows, sponsorContext, directoryRows = []) {
     const event = normalizeEvent(eventContext.event);
     const profile = normalizeProfile(eventContext.attendee);
     const agenda = agendaRows.map(normalizeAgendaRow);
     const people = connectionRows.map((row) => normalizePerson(row, event.id));
+    const directory = directoryRows.map(normalizeDirectoryPerson);
     const sponsor = normalizeSponsorContext(sponsorContext);
 
     noteStatusViews.clear();
@@ -518,12 +573,14 @@ export function createAppController(options = {}) {
         linkedinUrl: person.linkedinUrl,
       });
     });
+    directoryViews.clear();
+    directory.forEach((person) => directoryViews.set(person.attendeeId, person));
     if (sponsor) sponsorViews.set(sponsor.sponsor.id, sponsor);
 
     registrationPayload = eventContext.registration?.qrToken
       ? `ddx://connect/v1/${eventContext.registration.qrToken}`
       : null;
-    return { event, profile, agenda, people, sponsor };
+    return { event, profile, agenda, people, sponsor, directory };
   }
 
   function stateProjection(session, viewModels) {
@@ -616,10 +673,11 @@ export function createAppController(options = {}) {
         });
       }
       const eventId = canonicalId(eventContext.event.id);
-      const [agendaRows, connectionRows, sponsorContext] = await Promise.all([
+      const [agendaRows, connectionRows, sponsorContext, directoryRows] = await Promise.all([
         data.loadAgenda(eventId),
         data.loadConnections(),
         data.loadSponsorContext(),
+        data.loadDirectory?.(eventId) ?? Promise.resolve([]),
       ]);
       if (destroyed || loadGeneration !== generation) return;
 
@@ -628,6 +686,7 @@ export function createAppController(options = {}) {
         agendaRows ?? [],
         connectionRows ?? [],
         sponsorContext,
+        directoryRows ?? [],
       );
       const projection = stateProjection(session, viewModels);
       const resumableScan = resumableScanForEvent(projection.event.id);
@@ -681,36 +740,45 @@ export function createAppController(options = {}) {
     return fullSession === null && store.getState().session === null;
   }
 
-  async function requestOtp(email) {
+  function requestOtp(email) {
     if (!canRequestOtp()) return null;
     const normalizedEmail = requiredText(email);
     if (!normalizedEmail) {
       views.showToast?.('Enter your registration email');
       return null;
     }
+    if (otpRequestInFlight?.email === normalizedEmail) return otpRequestInFlight.promise;
     const attemptId = ++otpRequestAttemptId;
-    try {
-      const result = await auth.requestOtp(normalizedEmail);
-      if (destroyed || attemptId !== otpRequestAttemptId) return null;
-      currentEmail = normalizedEmail;
-      cachedError = null;
-      views.renderAuth({
-        email: normalizedEmail,
-        currentUser: null,
-        profile: null,
-        clearSensitive: true,
-      });
-      store.setState({
-        syncState: store.getState().session ? 'synced' : 'idle',
-        error: null,
-      });
-      store.route('sent');
-      return result;
-    } catch (error) {
-      if (destroyed || attemptId !== otpRequestAttemptId) return null;
-      showFailure(error);
-      return null;
-    }
+    const promise = (async () => {
+      try {
+        const result = await auth.requestOtp(normalizedEmail);
+        if (destroyed || attemptId !== otpRequestAttemptId) return null;
+        currentEmail = normalizedEmail;
+        cachedError = null;
+        views.renderAuth({
+          email: normalizedEmail,
+          currentUser: null,
+          profile: null,
+          clearSensitive: true,
+        });
+        store.setState({
+          syncState: store.getState().session ? 'synced' : 'idle',
+          error: null,
+        });
+        store.route('sent');
+        return result;
+      } catch (error) {
+        if (destroyed || attemptId !== otpRequestAttemptId) return null;
+        showFailure(error);
+        return null;
+      }
+    })();
+    otpRequestInFlight = { email: normalizedEmail, promise };
+    const clearInFlight = () => {
+      if (otpRequestInFlight?.promise === promise) otpRequestInFlight = null;
+    };
+    promise.then(clearInFlight, clearInFlight);
+    return promise;
   }
 
   async function verifyOtp(email, code) {
@@ -740,20 +808,28 @@ export function createAppController(options = {}) {
   }
 
   function sanitizeProfilePatch(values) {
-    return Object.fromEntries(PROFILE_FIELDS.map((field) => [
-      field,
-      field === 'avatarUrl' ? optionalText(values?.[field]) : requiredText(values?.[field]),
-    ]));
+    const profileTags = Array.isArray(values?.profileTags)
+      ? values.profileTags
+      : String(values?.profileTags ?? '').split(',');
+    return {
+      firstName: requiredText(values?.firstName),
+      lastName: requiredText(values?.lastName),
+      jobTitle: optionalText(values?.jobTitle),
+      company: optionalText(values?.company),
+      location: optionalText(values?.location),
+      linkedinUrl: optionalText(values?.linkedinUrl),
+      profileTags: [...new Set(profileTags.map(requiredText).filter(Boolean))].slice(0, 10),
+      conversationPrompt: optionalText(values?.conversationPrompt),
+    };
   }
 
   async function saveProfile(values, { onboarding = false } = {}) {
     const patch = sanitizeProfilePatch(values);
     const saveGeneration = generation;
-    const existingLinkedinUrl = currentProfileView()?.linkedinUrl ?? null;
     try {
       const response = normalizeProfile(await data.updateProfile(patch));
       if (destroyed || saveGeneration !== generation) return null;
-      const updated = response ? { ...response, linkedinUrl: existingLinkedinUrl } : null;
+      const updated = response;
       if (updated?.id) profileViews.set(updated.id, updated);
       const state = store.getState();
       if (state.session && updated?.id) {
@@ -818,6 +894,21 @@ export function createAppController(options = {}) {
         hasNote: Boolean(person.note || person.tags.length),
       })),
     });
+    return normalized;
+  }
+
+  async function reloadDirectory(
+    eventId,
+    expectedGeneration = generation,
+    query = connectionQuery,
+  ) {
+    const requestId = ++directoryRequestId;
+    const rows = await (data.loadDirectory?.(eventId, query) ?? Promise.resolve([]));
+    if (destroyed || expectedGeneration !== generation || requestId !== directoryRequestId) return null;
+    const normalized = (rows ?? []).map(normalizeDirectoryPerson);
+    directoryViews.clear();
+    normalized.forEach((person) => directoryViews.set(person.attendeeId, person));
+    renderState();
     return normalized;
   }
 
@@ -1171,7 +1262,15 @@ export function createAppController(options = {}) {
       renderState();
     } else if (action === 'search-connections') {
       connectionQuery = target.value;
+      directoryViews.clear();
       renderState();
+      const eventId = store.getState().event?.id;
+      const searchGeneration = generation;
+      if (eventId && data.loadDirectory) {
+        void reloadDirectory(eventId, searchGeneration, connectionQuery).catch((error) => {
+          if (!destroyed && searchGeneration === generation) showFailure(error);
+        });
+      }
     } else if (action === 'edit-note') {
       updateNote(target.dataset.connectionId, target.value);
     } else if (action === 'sponsor-consent') {
@@ -1257,6 +1356,57 @@ export function createAppController(options = {}) {
     else if (action === 'toggle-person-tag') toggleTag(target.dataset.connectionId, target.dataset.tag);
     else if (action === 'copy-email') copyContact(target.dataset.connectionId, 'email', 'Email copied ✓');
     else if (action === 'copy-phone') copyContact(target.dataset.connectionId, 'phone', 'Phone copied ✓');
+    else if (action === 'copy-wifi') {
+      const password = eventHub.wifiPassword;
+      if (!password) return;
+      const clipboard = windowObject.navigator?.clipboard ?? globalThis.navigator?.clipboard;
+      try {
+        await clipboard?.writeText?.call(clipboard, password);
+        views.showToast?.('Wi-Fi password copied ✓');
+      } catch {}
+    }
+    else if (action === 'request-connection') {
+      const eventId = store.getState().event?.id;
+      const attendeeId = canonicalId(target.dataset.attendeeId);
+      if (!eventId || !attendeeId || !data.requestConnection) return;
+      const requestGeneration = generation;
+      store.setState({ loading: true, error: null });
+      try {
+        await data.requestConnection(eventId, attendeeId);
+        if (destroyed || requestGeneration !== generation) return;
+        const directory = await reloadDirectory(eventId, requestGeneration);
+        if (directory === null || destroyed || requestGeneration !== generation) return;
+        store.setState({ loading: false, error: null });
+        views.showToast?.('Connection request sent ✓');
+      } catch (error) {
+        if (destroyed || requestGeneration !== generation) return;
+        showFailure(error);
+      }
+    }
+    else if (action === 'respond-connection') {
+      const eventId = store.getState().event?.id;
+      const requestId = canonicalId(target.dataset.requestId);
+      const decision = target.dataset.decision;
+      if (!eventId || !requestId || !['accepted', 'declined'].includes(decision)
+        || !data.respondToConnectionRequest) return;
+      const requestGeneration = generation;
+      store.setState({ loading: true, error: null });
+      try {
+        await data.respondToConnectionRequest(requestId, decision);
+        if (destroyed || requestGeneration !== generation) return;
+        if (decision === 'accepted') {
+          const connections = await reloadConnections(eventId, null, requestGeneration);
+          if (connections === null || destroyed || requestGeneration !== generation) return;
+        }
+        const directory = await reloadDirectory(eventId, requestGeneration);
+        if (directory === null || destroyed || requestGeneration !== generation) return;
+        store.setState({ loading: false, error: null });
+        views.showToast?.(decision === 'accepted' ? 'Connection accepted ✓' : 'Request declined');
+      } catch (error) {
+        if (destroyed || requestGeneration !== generation) return;
+        showFailure(error);
+      }
+    }
     else if (action === 'email-person') {
       const email = connectionViews.get(target.dataset.connectionId)?.email;
       if (email && windowObject.location) windowObject.location.href = `mailto:${encodeURIComponent(email)}`;
@@ -1342,6 +1492,7 @@ export function createAppController(options = {}) {
     destroyed = true;
     generation += 1;
     otpRequestAttemptId += 1;
+    otpRequestInFlight = null;
     stopCamera();
     clearNoteTimers();
     authUnsubscribe?.();
@@ -1357,6 +1508,7 @@ export function createAppController(options = {}) {
     profileViews.clear();
     agendaViews.clear();
     connectionViews.clear();
+    directoryViews.clear();
     contactViews.clear();
     sponsorViews.clear();
     noteStatusViews.clear();
@@ -1390,8 +1542,11 @@ export async function bootstrapApp(options = {}) {
   const windowObject = options.window ?? globalThis.window;
   const views = options.views ?? createViews(documentObject);
   let config;
+  let eventHub;
   try {
-    config = options.config ?? readPublicConfig(options.env ?? import.meta.env ?? {});
+    const environment = options.env ?? import.meta.env ?? {};
+    config = options.config ?? readPublicConfig(environment);
+    eventHub = options.eventHub ?? readEventHubConfig(environment);
   } catch (error) {
     views.setLoading(false);
     views.showError(toUiError(error));
@@ -1399,7 +1554,9 @@ export async function bootstrapApp(options = {}) {
   }
 
   const client = options.client ?? createSupabaseClient(config);
-  const auth = options.auth ?? createAuthService(client);
+  const auth = options.auth ?? createAuthService(client, {
+    emailRedirectTo: createAuthRedirectUrl(locationObject),
+  });
   const data = options.data ?? createDataService(client);
   const controller = createAppController({
     ...options,
@@ -1408,6 +1565,7 @@ export async function bootstrapApp(options = {}) {
     window: windowObject,
     views,
     config,
+    eventHub,
     client,
     auth,
     data,

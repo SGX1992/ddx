@@ -60,20 +60,21 @@ const EVENT_KEYS = [
   'city', 'endsAt', 'id', 'name', 'slug', 'startsAt', 'status', 'timezone', 'venue',
 ];
 const ATTENDEE_KEYS = [
-  'avatarUrl', 'company', 'conversationPrompt', 'displayName', 'id', 'jobTitle',
-  'linkedinUrl',
+  'avatarUrl', 'company', 'conversationPrompt', 'displayName', 'firstName', 'id',
+  'jobTitle', 'lastName', 'linkedinUrl', 'location', 'profileTags',
 ];
 const REGISTRATION_KEYS = [
   'attendeeType', 'badgeNumber', 'checkedInAt', 'id', 'qrToken',
 ];
 const CONNECTION_KEYS = [
   'attendeeId', 'avatarUrl', 'company', 'connectedAt', 'connectionId',
-  'conversationPrompt', 'displayName', 'email', 'eventId', 'jobTitle',
-  'linkedinUrl', 'note', 'noteId', 'noteUpdatedAt', 'phone', 'tags',
+  'conversationPrompt', 'displayName', 'email', 'eventId', 'firstName', 'jobTitle',
+  'lastName', 'linkedinUrl', 'location', 'note', 'noteId', 'noteUpdatedAt', 'phone',
+  'profileTags', 'tags',
 ];
 const CONNECTION_NULLABLE_STRING_KEYS = [
-  'avatarUrl', 'company', 'conversationPrompt', 'email', 'jobTitle',
-  'linkedinUrl', 'noteUpdatedAt', 'phone',
+  'avatarUrl', 'company', 'conversationPrompt', 'email', 'firstName', 'jobTitle',
+  'lastName', 'linkedinUrl', 'location', 'noteUpdatedAt', 'phone',
 ];
 
 function dataRecord(value, {
@@ -308,6 +309,7 @@ function assertEventContext(value) {
   const event = context && exactDataRecord(context.event, EVENT_KEYS);
   const attendee = context && exactDataRecord(context.attendee, ATTENDEE_KEYS);
   const registration = context && exactDataRecord(context.registration, REGISTRATION_KEYS);
+  const profileTags = attendee && dataArray(attendee.profileTags, MAX_NESTED_ITEMS);
   if (!context
     || !event
     || !isUuid(event.id)
@@ -318,8 +320,10 @@ function assertEventContext(value) {
     || !attendee
     || !isUuid(attendee.id)
     || !isText(attendee.displayName)
-    || ['avatarUrl', 'company', 'conversationPrompt', 'jobTitle', 'linkedinUrl']
+    || ['avatarUrl', 'company', 'conversationPrompt', 'firstName', 'jobTitle', 'lastName', 'linkedinUrl', 'location']
       .some((key) => !isNullableText(attendee[key]))
+    || profileTags === null
+    || profileTags.some((tag) => !isText(tag))
     || !registration
     || !isUuid(registration.id)
     || !isText(registration.badgeNumber)
@@ -334,6 +338,7 @@ function assertEventContext(value) {
 function validatedConnection(value) {
   const connection = exactDataRecord(value, CONNECTION_KEYS);
   const tags = connection && dataArray(connection.tags);
+  const profileTags = connection && dataArray(connection.profileTags, MAX_NESTED_ITEMS);
   if (!connection
     || !isUuid(connection.connectionId)
     || !isUuid(connection.eventId)
@@ -344,10 +349,12 @@ function validatedConnection(value) {
     || (connection.noteId !== null && !isUuid(connection.noteId))
     || typeof connection.note !== 'string'
     || tags === null
-    || tags.some((tag) => typeof tag !== 'string')) {
+    || tags.some((tag) => typeof tag !== 'string')
+    || profileTags === null
+    || profileTags.some((tag) => !isText(tag))) {
     throw new Error('Invalid durable connection');
   }
-  return { ...connection, tags };
+  return { ...connection, profileTags, tags };
 }
 
 function requiredEnvironment(env) {

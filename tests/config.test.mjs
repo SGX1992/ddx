@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { readPublicConfig, validatePublicSupabaseConfig } from '../src/config.js';
+import * as configModule from '../src/config.js';
 import viteConfig from '../vite.config.js';
+
+const { readPublicConfig, validatePublicSupabaseConfig } = configModule;
 
 const VALID_KEY = 'sb_publishable_0123456789abcdefghijklmnopqrstuv';
 
@@ -51,5 +53,61 @@ test('exposes only approved Supabase variables to client modules', () => {
   assert.deepEqual(viteConfig.envPrefix, [
     'VITE_SUPABASE_URL',
     'VITE_SUPABASE_PUBLISHABLE_KEY',
+    'VITE_DDX_AGENDA_URL',
+    'VITE_DDX_MAPS_URL',
+    'VITE_DDX_VENUE_MAP_URL',
+    'VITE_DDX_WHATSAPP_URL',
+    'VITE_DDX_WIFI_NAME',
+    'VITE_DDX_WIFI_PASSWORD',
   ]);
+});
+
+test('provides the approved San Diego event links while leaving pending details unavailable', () => {
+  assert.equal(typeof configModule.readEventHubConfig, 'function');
+  assert.deepEqual(configModule.readEventHubConfig({}), {
+    agendaUrl: 'https://www.ddxconference.com/sd-agenda',
+    mapsUrl: 'https://maps.app.goo.gl/kp8mMvWGzbiZmq7y5',
+    venueMapUrl: null,
+    whatsappUrl: 'https://chat.whatsapp.com/DCOyhIDPwf74sGdLn7AFjG?s=cl&p=i&ilr=2',
+    wifiName: null,
+    wifiPassword: null,
+  });
+});
+
+test('accepts only exact safe HTTPS event links and bounded Wi-Fi copy', () => {
+  assert.equal(typeof configModule.readEventHubConfig, 'function');
+  assert.deepEqual(configModule.readEventHubConfig({
+    VITE_DDX_AGENDA_URL: 'https://www.ddxconference.com/sandiego-agenda',
+    VITE_DDX_MAPS_URL: 'https://maps.google.com/?q=Park%20%26%20Market',
+    VITE_DDX_VENUE_MAP_URL: 'https://www.ddxconference.com/venue-map.png',
+    VITE_DDX_WHATSAPP_URL: 'https://chat.whatsapp.com/example',
+    VITE_DDX_WIFI_NAME: 'Park & Market Guest',
+    VITE_DDX_WIFI_PASSWORD: 'DDX guest 2026!',
+  }), {
+    agendaUrl: 'https://www.ddxconference.com/sandiego-agenda',
+    mapsUrl: 'https://maps.google.com/?q=Park%20%26%20Market',
+    venueMapUrl: 'https://www.ddxconference.com/venue-map.png',
+    whatsappUrl: 'https://chat.whatsapp.com/example',
+    wifiName: 'Park & Market Guest',
+    wifiPassword: 'DDX guest 2026!',
+  });
+});
+
+test('fails closed for malformed event links and unsafe Wi-Fi values', () => {
+  assert.equal(typeof configModule.readEventHubConfig, 'function');
+  assert.deepEqual(configModule.readEventHubConfig({
+    VITE_DDX_AGENDA_URL: ' javascript:alert(1)',
+    VITE_DDX_MAPS_URL: 'http://maps.example.com',
+    VITE_DDX_VENUE_MAP_URL: 'https://user:pass@example.com/map.png',
+    VITE_DDX_WHATSAPP_URL: 'https://chat.whatsapp.com/example ',
+    VITE_DDX_WIFI_NAME: ' Guest Wi-Fi ',
+    VITE_DDX_WIFI_PASSWORD: `bad\npassword`,
+  }), {
+    agendaUrl: null,
+    mapsUrl: null,
+    venueMapUrl: null,
+    whatsappUrl: null,
+    wifiName: null,
+    wifiPassword: null,
+  });
 });

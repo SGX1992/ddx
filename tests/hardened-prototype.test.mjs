@@ -15,6 +15,14 @@ const statePath = resolve(here, '../src/state.js');
 const liveVerifierPath = resolve(here, '../scripts/verify-live.mjs');
 const packagePath = resolve(here, '../package.json');
 const readmePath = resolve(here, '../design/README.md');
+const discoveryMigrationPath = resolve(
+  here,
+  '../supabase/migrations/20260820174309_add_attendee_discovery_profile.sql',
+);
+const requestIndexMigrationPath = resolve(
+  here,
+  '../supabase/migrations/20260820181407_add_connect_request_requester_index.sql',
+);
 
 function liveVerifierFixture({
   additionalConnectionIds = [],
@@ -451,7 +459,7 @@ test('makes the six-digit code the primary authentication action', () => {
 test('keeps onboarding to one visible step', () => {
   const html = readPrototype();
   assert.doesNotMatch(screen(html, 'onboard'), /stepdots/);
-  assert.match(screen(html, 'onboard'), /What do you do\?/);
+  assert.match(screen(html, 'onboard'), /Tell people who you are/);
 });
 
 test('includes the cold-scan handoff and recovery screens', () => {
@@ -519,7 +527,7 @@ test('builds the utility hub and four-place navigation', () => {
   assert.match(screen(html, 'home'), /One person scans[\s\S]*both/i);
   assert.match(screen(html, 'event'), /data-bind="event-name"[\s\S]*data-bind="event-date"/i);
   assert.match(screen(html, 'agenda'), /Search sessions/);
-  assert.match(screen(html, 'list'), /Search your people/);
+  assert.match(screen(html, 'list'), /Search people and interests/);
   assert.match(screen(html, 'settings'), /What others receive/i);
   assert.match(readFileSync(viewsPath, 'utf8'), /id: 'scan', label: 'Scan'/);
   assert.doesNotMatch(readFileSync(viewsPath, 'utf8'), /id: 'settings', label: 'Profile'/);
@@ -686,16 +694,54 @@ test('uses semantic controls for saved and detail contact actions', () => {
 test('uses semantic controls for event utilities and live connection rows', () => {
   const html = readPrototype();
   const event = screen(html, 'event');
-  assert.match(event, /<button[^>]+class="hubcard[^>]*>[\s\S]*?Next session/);
-  assert.match(event, /<button[^>]+class="hubcard[^>]*>[\s\S]*?Full agenda/);
-  assert.match(event, /<button[^>]+class="hubcard[^>]*>[\s\S]*?Venue Wi-Fi/);
+  for (const destination of ['agenda', 'maps', 'venue-map', 'whatsapp']) {
+    assert.match(event, new RegExp(`<a[^>]+class="hubcard[^>]+data-event-link="${destination}"`));
+  }
+  assert.match(event, /<button[^>]+class="hubcard[^>]+data-action="copy-wifi"/);
+  assert.match(event, /data-bind="wifi-name"/);
+  assert.match(event, /data-bind="wifi-help"/);
+  assert.doesNotMatch(event, /data-bind="agenda-count"/);
+  assert.doesNotMatch(event, /data-route="agenda"/);
   assert.match(readFileSync(viewsPath, 'utf8'), /row\.dataset\.action = 'open-person'/);
 });
 
 test('gives agenda and people searches persistent accessible labels', () => {
   const html = readPrototype();
   assert.match(screen(html, 'agenda'), /<label class="sr-only" for="agenda-search">Search sessions<\/label>/);
-  assert.match(screen(html, 'list'), /<label class="sr-only" for="people-search">Search your people<\/label>/);
+  assert.match(screen(html, 'list'), /<label class="sr-only" for="people-search">Search attendees by name, role, company, or interests<\/label>/);
+});
+
+test('People includes a privacy-safe discovery directory and delegated request actions', () => {
+  const people = screen(readPrototype(), 'list');
+  assert.match(people, /data-bind="directory-section"/);
+  assert.match(people, /data-bind="directory-count"/);
+  assert.match(people, /data-list="directory"/);
+  assert.match(people, /data-bind="directory-empty"/);
+  assert.match(readFileSync(viewsPath, 'utf8'), /dataset\.action = 'request-connection'/);
+  assert.match(readFileSync(viewsPath, 'utf8'), /dataset\.action = 'respond-connection'/);
+});
+
+test('unconnected directory search keeps role and interests server-side', () => {
+  const migration = readFileSync(discoveryMigrationPath, 'utf8');
+  const directoryFunction = migration.match(
+    /create or replace function public\.search_event_directory[\s\S]*?(?=create or replace function public\.send_connect_request)/,
+  )?.[0] ?? '';
+  const returnedShape = directoryFunction.match(/returns table \(([\s\S]*?)\)\s*language sql/)?.[1] ?? '';
+
+  assert.match(directoryFunction, /search_query text default ''/);
+  assert.match(directoryFunction, /profile\.job_title/);
+  assert.match(directoryFunction, /array_to_string\(profile\.tags, ' '\)/);
+  assert.doesNotMatch(returnedShape, /first_name|last_name|job_title|profile_tags|email|phone/);
+  assert.match(migration, /grant execute on function public\.search_event_directory\(uuid, text\) to authenticated/);
+  assert.doesNotMatch(migration, /grant execute on function public\.search_event_directory\(uuid\) to/);
+});
+
+test('connect request foreign keys keep deletion and lookup paths indexed', () => {
+  const migration = readFileSync(requestIndexMigrationPath, 'utf8');
+  assert.match(
+    migration,
+    /create index connect_requests_requester_idx\s+on public\.connect_requests \(requester_attendee_id\)/i,
+  );
 });
 
 test('keeps Task 3 controls and support text at accessible minimum sizes', () => {
@@ -760,6 +806,97 @@ test('makes badge setup optional details editable', () => {
   assert.match(onboard, /<input[^>]+id="conversation-prompt"[^>]+type="text"/);
   assert.match(onboard, /<label class="optional-row" for="linkedin">/);
   assert.match(onboard, /<label class="optional-row" for="conversation-prompt">/);
+});
+
+test('uses one centered SVG field-icon system throughout onboarding', () => {
+  const html = readPrototype();
+  const onboard = screen(html, 'onboard');
+  const fieldIcons = ['person', 'briefcase', 'building', 'pin', 'linkedin', 'tags', 'conversation'];
+
+  for (const name of fieldIcons) {
+    const icon = new RegExp(`<span[^>]+class="optional-icon"[^>]+data-field-icon="${name}"[^>]+aria-hidden="true"[^>]*>\\s*<svg`);
+    assert.match(onboard, icon, `onboarding should use the ${name} SVG icon`);
+  }
+  assert.equal((onboard.match(/data-field-icon="person"/g) ?? []).length, 2);
+  assert.equal((onboard.match(/data-field-icon=/g) ?? []).length, 8);
+  assert.doesNotMatch(onboard, /<span class="optional-icon">(?:Aa|✦|⌂|◎|in|\?)<\/span>/);
+  assert.match(html, /\.optional-row>\.optional-icon\{[^}]*display:grid[^}]*place-items:center[^}]*margin-top:0/);
+  assert.match(html, /\.optional-icon svg\{[^}]*width:18px[^}]*height:18px[^}]*stroke:currentColor/);
+  assert.match(html, /\.optional-copy>span\{/);
+});
+
+test('gives Profile a compact aligned icon system with a brand-correct LinkedIn treatment', () => {
+  const html = readPrototype();
+  const profile = screen(html, 'settings');
+  const fieldIcons = ['person', 'briefcase', 'building', 'pin', 'linkedin', 'tags', 'conversation'];
+
+  for (const name of fieldIcons) {
+    const icon = new RegExp(`<span[^>]+class="profile-field-icon"[^>]+data-field-icon="${name}"[^>]+aria-hidden="true"[^>]*>\\s*<svg`);
+    assert.match(profile, icon, `Profile should use the ${name} field icon`);
+  }
+  assert.equal((profile.match(/data-field-icon="person"/g) ?? []).length, 2);
+  assert.doesNotMatch(profile, /class="optional-icon"/);
+  assert.match(profile, /class="profile-field-icon" data-field-icon="linkedin"[\s\S]*?<svg[^>]+fill="currentColor"/);
+  assert.match(html, /\.profile-field-icon\{[^}]*width:32px[^}]*height:32px[^}]*display:grid[^}]*place-items:center[^}]*background:#eeede8[^}]*color:#111/);
+  assert.match(html, /\.profile-field-icon\[data-field-icon="linkedin"\]\{[^}]*background:#e8f2fc[^}]*color:#0a66c2/);
+  assert.match(html, /\.profile-field-icon\[data-field-icon="linkedin"\] svg\{[^}]*fill:currentColor[^}]*stroke:none/);
+  assert.match(html, /\.profile-field\{[^}]*grid-template-columns:32px minmax\(0,1fr\)/);
+});
+
+test('uses a clear three-dot conversation icon in Profile', () => {
+  const html = readPrototype();
+  const profile = screen(html, 'settings');
+  const conversationIcon = profile.match(/data-field-icon="conversation"[\s\S]*?<\/svg>/)?.[0] ?? '';
+  assert.equal((conversationIcon.match(/class="icon-dot"/g) ?? []).length, 3);
+  assert.match(html, /\.profile-field-icon \.icon-dot\{[^}]*fill:currentColor[^}]*stroke:none/);
+  assert.match(html, /\.optional-icon \.icon-dot\{[^}]*fill:currentColor[^}]*stroke:none/);
+});
+
+test('keeps Profile, directory, and event metadata compact on phone screens', () => {
+  const html = readPrototype();
+  const profileRow = html.match(/\.profile-row\{([^}]*)\}/)?.[1] ?? '';
+  const directoryCard = html.match(/\.directory-person\{([^}]*)\}/)?.[1] ?? '';
+  const directoryActions = html.match(/\.directory-actions\{([^}]*)\}/)?.[1] ?? '';
+  const eventMeta = html.match(/\.event-meta\{([^}]*)\}/)?.[1] ?? '';
+
+  assert.ok(Number(profileRow.match(/min-height:(\d+)px/)?.[1]) <= 64);
+  assert.match(directoryCard, /display:grid/);
+  assert.match(directoryCard, /grid-template-columns:minmax\(0,1fr\) auto/);
+  assert.match(directoryActions, /margin-top:0/);
+  assert.ok(Number(eventMeta.match(/padding:(\d+)px/)?.[1]) <= 12);
+});
+
+test('keeps Profile actions in the document flow and clear of phone safe areas', () => {
+  const html = readPrototype();
+  const profile = screen(html, 'settings');
+
+  assert.match(profile, /class="profile-back"[^>]+aria-label="Close profile"[\s\S]*?<svg/);
+  assert.doesNotMatch(profile, /aria-label="Close profile"[^>]*>×<\/button>/);
+  assert.match(profile, /class="profile-save[^"]*"[\s\S]*?data-action="save-profile"/);
+  assert.doesNotMatch(profile, /class="profiledock"/);
+  assert.match(html, /\.profile-save\{[^}]*position:static/);
+  assert.match(html, /\.profile-groups\{[^}]*padding:[^}]*max\(28px,env\(safe-area-inset-bottom\)\)/);
+});
+
+test('makes approved discovery profile fields editable and understandable on mobile', () => {
+  const profile = screen(readPrototype(), 'settings');
+
+  assert.match(profile, /id="profile-first-name"[^>]+data-profile-field="firstName"/);
+  assert.match(profile, /id="profile-last-name"[^>]+data-profile-field="lastName"/);
+  assert.match(profile, /id="profile-company"[^>]+placeholder="Add company"/);
+  assert.match(profile, /id="profile-location"[^>]+data-profile-field="location"/);
+  assert.match(profile, /id="profile-tags"[^>]+data-profile-field="profileTags"/);
+  assert.match(profile, /id="icebreaker"[^>]+placeholder="Add a conversation starter"/);
+  assert.match(profile, /id="profile-linkedin"[^>]+data-profile-field="linkedinUrl"/);
+  assert.doesNotMatch(profile, /id="profile-linkedin"[^>]+readonly/);
+  assert.doesNotMatch(profile, /id="profile-avatar"/);
+});
+
+test('keeps field icons fixed and form copy flexible on phone-width layouts', () => {
+  const html = readPrototype();
+  assert.match(html, /\.optional-icon\{[^}]*width:36px[^}]*height:36px[^}]*flex:0 0 36px[^}]*overflow:hidden/);
+  assert.match(html, /\.optional-copy\{[^}]*flex:1[^}]*min-width:0/);
+  assert.match(html, /\.optional-input\{[^}]*width:100%/);
 });
 
 test('includes a sponsor rapid-capture mode', () => {
@@ -865,10 +1002,14 @@ test('keeps the accessible error panel visible outside every routed screen', () 
 
 test('gives editable profile fields a visible keyboard focus treatment', () => {
   const html = readPrototype();
+  const rowRule = html.match(/\.profile-row:focus-within\{([^}]*)\}/);
   const rule = html.match(/\.profile-row input:focus-visible\{([^}]*)\}/);
+  assert.ok(rowRule, 'the active profile row should define a focus-within state');
+  assert.match(rowRule[1], /background/);
+  assert.match(rowRule[1], /box-shadow/);
   assert.ok(rule, 'profile inputs should define a focus-visible rule');
-  assert.match(rule[1], /(?:outline|box-shadow|border)/);
-  assert.doesNotMatch(rule[1], /outline:\s*(?:0|none)(?:;|$)/);
+  assert.match(rule[1], /box-shadow:\s*inset\s+0\s+-2px/);
+  assert.doesNotMatch(rule[1], /outline:\s*2px/);
 });
 
 test('hardens mobile layout and accessibility', () => {

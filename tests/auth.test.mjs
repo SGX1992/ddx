@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createSupabaseClient } from '../src/supabase-client.js';
-import { createAuthService } from '../src/auth.js';
+import { createAuthRedirectUrl, createAuthService } from '../src/auth.js';
 
 const VALID_KEY = 'sb_publishable_0123456789abcdefghijklmnopqrstuv';
 
@@ -70,7 +70,9 @@ test('requests and verifies email OTPs with the exact Supabase auth contract', a
       },
     },
   };
-  const auth = createAuthService(client);
+  const auth = createAuthService(client, {
+    emailRedirectTo: 'http://localhost:4173/design/ddx-connect-hardened.html',
+  });
 
   assert.deepEqual(await auth.requestOtp('tester@example.com'), { messageId: 'message-1' });
   assert.deepEqual(await auth.verifyEmailOtp('tester@example.com', '123456'), {
@@ -79,7 +81,10 @@ test('requests and verifies email OTPs with the exact Supabase auth contract', a
   assert.deepEqual(calls, [
     ['signInWithOtp', {
       email: 'tester@example.com',
-      options: { shouldCreateUser: true },
+      options: {
+        shouldCreateUser: true,
+        emailRedirectTo: 'http://localhost:4173/design/ddx-connect-hardened.html',
+      },
     }],
     ['verifyOtp', {
       email: 'tester@example.com',
@@ -87,6 +92,15 @@ test('requests and verifies email OTPs with the exact Supabase auth contract', a
       type: 'email',
     }],
   ]);
+});
+
+test('builds the email callback from the active app page without query or hash state', () => {
+  assert.equal(createAuthRedirectUrl({
+    origin: 'http://localhost:4173',
+    pathname: '/design/ddx-connect-hardened.html',
+    search: '?review=1',
+    hash: '#signin',
+  }), 'http://localhost:4173/design/ddx-connect-hardened.html');
 });
 
 test('restores sessions, subscribes with cleanup, and signs out', async () => {
