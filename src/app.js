@@ -277,6 +277,7 @@ export function createAppController(options = {}) {
   let otpRequestAttemptId = 0;
   let otpRequestInFlight = null;
   let otpVerifyAttemptId = 0;
+  let otpVerifyInFlight = null;
   let cachedError = null;
   let scanner = null;
   let scannerStart = null;
@@ -541,6 +542,7 @@ export function createAppController(options = {}) {
     otpRequestAttemptId += 1;
     otpRequestInFlight = null;
     otpVerifyAttemptId += 1;
+    otpVerifyInFlight = null;
     cachedError = null;
     sponsorMode = false;
     sponsorConsent = false;
@@ -751,28 +753,42 @@ export function createAppController(options = {}) {
     }
   }
 
-  async function handleAuthStateChange(_event, session, { verifyAttemptId = null } = {}) {
-    if (verifyAttemptId === null) otpVerifyAttemptId += 1;
-    else if (!isOtpVerifyAttemptCurrent(verifyAttemptId)) return null;
+  async function handleAuthStateChange(_event, session, { verifyOperation = null } = {}) {
+    const verifyAttemptId = verifyOperation?.attemptId ?? null;
+    if (verifyAttemptId === null) {
+      otpVerifyAttemptId += 1;
+      otpVerifyInFlight = null;
+    } else {
+      if (!isOtpVerifyAttemptCurrent(verifyAttemptId)) return false;
+      verifyOperation.callbackHandled = true;
+      if (verifyOperation.authChangePromise) {
+        await verifyOperation.authChangePromise;
+        return isOtpVerifyAttemptCurrent(verifyAttemptId);
+      }
+    }
     const nextPrincipalId = canonicalId(session?.user?.id ?? null);
     if (!session || !nextPrincipalId) {
       clearPrivateData();
-      return;
+      return verifyOperation === null;
     }
     otpRequestAttemptId += 1;
+    let authChange;
     if (currentPrincipalId && currentPrincipalId !== nextPrincipalId) {
       clearPrivateData();
-      if (verifyAttemptId !== null) return null;
-      return loadPrincipal(session, { principalChanged: true });
-    }
-    if (currentPrincipalId === nextPrincipalId && store.getState().event) {
+      if (verifyAttemptId !== null) return false;
+      authChange = loadPrincipal(session, { principalChanged: true });
+    } else if (currentPrincipalId === nextPrincipalId && store.getState().event) {
       if (verifyAttemptId !== null && !isOtpVerifyAttemptCurrent(verifyAttemptId)) return null;
       fullSession = session;
       currentEmail = requiredText(session.user?.email);
       renderState();
-      return;
+      authChange = Promise.resolve();
+    } else {
+      authChange = loadPrincipal(session, { verifyAttemptId });
     }
-    return loadPrincipal(session, { verifyAttemptId });
+    if (verifyOperation) verifyOperation.authChangePromise = Promise.resolve(authChange);
+    await authChange;
+    return verifyAttemptId === null || isOtpVerifyAttemptCurrent(verifyAttemptId);
   }
 
   function canRequestOtp() {
@@ -788,6 +804,7 @@ export function createAppController(options = {}) {
     }
     if (otpRequestInFlight?.email === normalizedEmail) return otpRequestInFlight.promise;
     otpVerifyAttemptId += 1;
+    otpVerifyInFlight = null;
     const attemptId = ++otpRequestAttemptId;
     const promise = (async () => {
       try {
@@ -821,10 +838,12 @@ export function createAppController(options = {}) {
     return promise;
   }
 
-  async function verifyOtp(email, code) {
+  function verifyOtp(email, code) {
     if (!canRequestOtp()) return null;
-    const attemptId = ++otpVerifyAttemptId;
     const normalizedEmail = requiredText(email || currentEmail);
+    const emailKey = normalizedEmail.toLowerCase();
+    if (otpVerifyInFlight?.emailKey === emailKey) return otpVerifyInFlight.promise;
+    const attemptId = ++otpVerifyAttemptId;
     const token = requiredText(code);
     if (!/^\d{6}$/.test(token)) {
       if (!isOtpVerifyAttemptCurrent(attemptId)) return null;
@@ -838,25 +857,39 @@ export function createAppController(options = {}) {
       store.setState({ error: projectError(cachedError) });
       return null;
     }
-    try {
-      const result = await auth.verifyEmailOtp(normalizedEmail, token);
-      if (!isOtpVerifyAttemptCurrent(attemptId)) return null;
-      if (result?.session) {
-        await handleAuthStateChange('SIGNED_IN', result.session, {
-          verifyAttemptId: attemptId,
-        });
+    const verifyOperation = {
+      attemptId,
+      authChangePromise: null,
+      callbackHandled: false,
+      isCurrent: () => isOtpVerifyAttemptCurrent(attemptId),
+    };
+    const promise = (async () => {
+      try {
+        const result = typeof auth.verifyEmailOtpForOperation === 'function'
+          ? await auth.verifyEmailOtpForOperation(normalizedEmail, token, verifyOperation)
+          : await auth.verifyEmailOtp(normalizedEmail, token);
+        if (!isOtpVerifyAttemptCurrent(attemptId)) return null;
+        if (result?.session && !verifyOperation.callbackHandled) {
+          await handleAuthStateChange('SIGNED_IN', result.session, { verifyOperation });
+        }
+        if (!isOtpVerifyAttemptCurrent(attemptId)) return null;
+        return result;
+      } catch (error) {
+        if (!isOtpVerifyAttemptCurrent(attemptId)) return null;
+        const uiError = showFailure(error);
+        if (!isOtpVerifyAttemptCurrent(attemptId)) return null;
+        if (uiError.code === 'OTP_EXPIRED' || uiError.code === 'OTP_INVALID') {
+          store.route('autherror');
+        }
+        return null;
       }
-      if (!isOtpVerifyAttemptCurrent(attemptId)) return null;
-      return result;
-    } catch (error) {
-      if (!isOtpVerifyAttemptCurrent(attemptId)) return null;
-      const uiError = showFailure(error);
-      if (!isOtpVerifyAttemptCurrent(attemptId)) return null;
-      if (uiError.code === 'OTP_EXPIRED' || uiError.code === 'OTP_INVALID') {
-        store.route('autherror');
-      }
-      return null;
-    }
+    })();
+    otpVerifyInFlight = { emailKey, promise, verifyOperation };
+    const clearInFlight = () => {
+      if (otpVerifyInFlight?.promise === promise) otpVerifyInFlight = null;
+    };
+    promise.then(clearInFlight, clearInFlight);
+    return promise;
   }
 
   function sanitizeProfilePatch(values) {
@@ -1618,9 +1651,11 @@ export function createAppController(options = {}) {
         store.route(screen);
       }
       if (!destroyed) {
-        authUnsubscribe = auth.onAuthStateChange((event, session) => {
-          void handleAuthStateChange(event, session);
-        });
+        authUnsubscribe = auth.onAuthStateChange((event, session, context) => (
+          handleAuthStateChange(event, session, {
+            verifyOperation: context?.verifyOperation ?? null,
+          })
+        ));
         windowObject.addEventListener?.('beforeunload', destroy, { once: true });
       }
     } catch (error) {
@@ -1636,6 +1671,7 @@ export function createAppController(options = {}) {
     otpRequestAttemptId += 1;
     otpRequestInFlight = null;
     otpVerifyAttemptId += 1;
+    otpVerifyInFlight = null;
     stopCamera();
     clearNoteTimers();
     authUnsubscribe?.();

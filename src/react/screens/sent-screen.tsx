@@ -56,7 +56,7 @@ function SentScreen({ actions, headingRef, id, view }: SentScreenProps) {
               <span className="mx-auto flex size-11 items-center justify-center rounded-full bg-foreground text-primary">
                 <Sparkles aria-hidden="true" className="size-5" />
               </span>
-              <p className="mt-5 text-xs font-extrabold uppercase tracking-[0.16em] text-muted-foreground">
+              <p className="mt-5 text-xs font-extrabold uppercase tracking-[0.16em] text-foreground">
                 Check your email
               </p>
               <h1

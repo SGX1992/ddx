@@ -227,7 +227,7 @@ function ProfileForm({
 
       <section aria-labelledby="profile-sharing-title" className="grid gap-2">
         <h2
-          className="text-xs font-extrabold uppercase tracking-[0.14em] text-muted-foreground"
+          className="text-xs font-extrabold uppercase tracking-[0.14em] text-foreground"
           id="profile-sharing-title"
         >
           What others receive

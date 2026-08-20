@@ -105,7 +105,12 @@ test('builds the email callback from the active app page without query or hash s
 
 test('restores sessions, subscribes with cleanup, and signs out', async () => {
   const events = [];
-  const callback = () => {};
+  const callbackEvents = [];
+  const callback = (...args) => {
+    callbackEvents.push(args);
+    return true;
+  };
+  let authListener = null;
   const client = {
     auth: {
       async getSession() {
@@ -113,7 +118,8 @@ test('restores sessions, subscribes with cleanup, and signs out', async () => {
         return { data: { session: { user: { id: 'user-1' } } }, error: null };
       },
       onAuthStateChange(received) {
-        events.push(['onAuthStateChange', received]);
+        authListener = received;
+        events.push('onAuthStateChange');
         return { data: { subscription: { unsubscribe: () => events.push('unsubscribe') } } };
       },
       async signOut() {
@@ -127,11 +133,14 @@ test('restores sessions, subscribes with cleanup, and signs out', async () => {
   assert.deepEqual(await auth.getSession(), { user: { id: 'user-1' } });
   const unsubscribe = auth.onAuthStateChange(callback);
   assert.equal(typeof unsubscribe, 'function');
+  const session = { user: { id: 'user-2', email: 'external@example.test' } };
+  assert.equal(await authListener('SIGNED_IN', session), true);
+  assert.deepEqual(callbackEvents, [['SIGNED_IN', session, null]]);
   unsubscribe();
   assert.equal(await auth.signOut(), undefined);
   assert.deepEqual(events, [
     'getSession',
-    ['onAuthStateChange', callback],
+    'onAuthStateChange',
     'unsubscribe',
     'signOut',
   ]);

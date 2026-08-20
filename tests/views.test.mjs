@@ -3,6 +3,7 @@ import test from 'node:test';
 
 const viewsModule = await import('../src/views.js').catch(() => ({}));
 const appModule = await import('../src/app.js');
+const { createAuthService } = await import('../src/auth.js');
 
 class FakeClassList {
   #values = new Set();
@@ -2127,7 +2128,12 @@ for (const outcome of ['saved', 'error']) {
 
 async function createOtpAttemptHarness(
   onRequest,
-  { initialSession = null, dataOverrides = {}, onVerify = async () => null } = {},
+  {
+    authOverride = null,
+    initialSession = null,
+    dataOverrides = {},
+    onVerify = async () => null,
+  } = {},
 ) {
   const document = new FakeDocument();
   const signin = new FakeElement('section', document);
@@ -2167,7 +2173,7 @@ async function createOtpAttemptHarness(
     location: { hash: '', search: '' },
     window: { addEventListener() {}, removeEventListener() {} },
     config: { isDevelopment: false }, client: {},
-    auth: {
+    auth: authOverride ?? {
       async getSession() { return initialSession; }, onAuthStateChange() { return () => {}; },
       async requestOtp(value) {
         requests.push(value);
@@ -2200,6 +2206,318 @@ async function createOtpAttemptHarness(
     verifies,
   };
 }
+
+function createCallbackBeforeReturnAuthClient({ beforeLocalSignOut = null } = {}) {
+  const pending = [];
+  const events = [];
+  const knownSessions = new Map();
+  let listener = null;
+  let persistedSession = null;
+
+  const client = {
+    auth: {
+      async getSession() {
+        return { data: { session: persistedSession }, error: null };
+      },
+      onAuthStateChange(callback) {
+        listener = callback;
+        return {
+          data: {
+            subscription: {
+              unsubscribe() {
+                if (listener === callback) listener = null;
+              },
+            },
+          },
+        };
+      },
+      async signInWithOtp() {
+        return { data: { issued: true }, error: null };
+      },
+      verifyOtp(params) {
+        const result = deferred();
+        pending.push({ params, result });
+        return (async () => {
+          const session = await result.promise;
+          knownSessions.set(session.access_token, session);
+          persistedSession = session;
+          events.push(['persist-verify', session.user.id]);
+          if (listener) {
+            events.push(['notify-start', session.user.id]);
+            await listener('SIGNED_IN', session);
+            events.push(['notify-end', session.user.id]);
+          }
+          events.push(['verify-return', session.user.id]);
+          return { data: { user: session.user, session }, error: null };
+        })();
+      },
+      async setSession(credentials) {
+        const session = knownSessions.get(credentials.access_token) ?? null;
+        if (!session || session.refresh_token !== credentials.refresh_token) {
+          return { data: { user: null, session: null }, error: new Error('Unknown session') };
+        }
+        persistedSession = session;
+        events.push(['restore-session', session.user.id]);
+        if (listener) await listener('SIGNED_IN', session);
+        return { data: { user: session.user, session }, error: null };
+      },
+      async signOut(options) {
+        if (options?.scope === 'local') await beforeLocalSignOut?.();
+        persistedSession = null;
+        events.push(['sign-out', options?.scope ?? 'global']);
+        if (listener) await listener('SIGNED_OUT', null);
+        return { data: null, error: null };
+      },
+    },
+    async emitExternal(session) {
+      knownSessions.set(session.access_token, session);
+      persistedSession = session;
+      if (listener) await listener('SIGNED_IN', session);
+    },
+    events,
+    get persistedSession() {
+      return persistedSession;
+    },
+    resolve(token, session) {
+      const attempt = pending.find((candidate) => candidate.params.token === token);
+      if (!attempt) throw new Error(`Verification ${token} was not started`);
+      attempt.result.resolve(session);
+    },
+    verificationCalls() {
+      return pending.map(({ params }) => params);
+    },
+  };
+  return client;
+}
+
+function callbackSession(userId, email, suffix) {
+  return {
+    access_token: `access-${suffix}`,
+    refresh_token: `refresh-${suffix}`,
+    expires_in: 3600,
+    token_type: 'bearer',
+    user: { id: userId, email },
+  };
+}
+
+test('latest Supabase callback-before-return verification loads once and preserves its result', async () => {
+  const client = createCallbackBeforeReturnAuthClient();
+  const session = callbackSession(USER_ID, 'latest@example.com', 'latest');
+  let eventLoads = 0;
+  const harness = await createOtpAttemptHarness(
+    async () => null,
+    {
+      authOverride: createAuthService(client),
+      dataOverrides: {
+        async loadEventContext() {
+          eventLoads += 1;
+          return completeServices().loadEventContext();
+        },
+      },
+    },
+  );
+
+  const pending = harness.controller.verifyOtp(session.user.email, '101010');
+  client.resolve('101010', session);
+  const result = await pending;
+
+  assert.strictEqual(result.session, session);
+  assert.equal(eventLoads, 1);
+  assert.equal(harness.controller.getState().session.userId, USER_ID);
+  assert.equal(harness.controller.getState().screen, 'home');
+  assert.deepEqual(client.events.slice(0, 4), [
+    ['persist-verify', USER_ID],
+    ['notify-start', USER_ID],
+    ['notify-end', USER_ID],
+    ['verify-return', USER_ID],
+  ]);
+});
+
+test('sign-out during a Supabase verification callback invalidates the load and persisted session', async () => {
+  const client = createCallbackBeforeReturnAuthClient();
+  const session = callbackSession(USER_ID, 'during-callback@example.com', 'during-callback');
+  const loadStarted = deferred();
+  const eventContext = await completeServices().loadEventContext();
+  const eventLoad = deferred();
+  const harness = await createOtpAttemptHarness(
+    async () => null,
+    {
+      authOverride: createAuthService(client),
+      dataOverrides: {
+        async loadEventContext() {
+          loadStarted.resolve();
+          return eventLoad.promise;
+        },
+      },
+    },
+  );
+
+  const pending = harness.controller.verifyOtp(session.user.email, '565656');
+  client.resolve('565656', session);
+  await loadStarted.promise;
+  const signingOut = harness.controller.signOut();
+  eventLoad.resolve(eventContext);
+
+  await signingOut;
+  assert.equal(await pending, null);
+  assert.equal(harness.controller.getState().session, null);
+  assert.equal(harness.controller.getState().screen, 'signin');
+  assert.equal(client.persistedSession, null);
+});
+
+test('an old Supabase callback and return cannot replace the fully loaded latest principal', async () => {
+  const client = createCallbackBeforeReturnAuthClient();
+  const sessionA = callbackSession(USER_ID, 'callback-a@example.com', 'a');
+  const sessionB = callbackSession(SECOND_USER_ID, 'callback-b@example.com', 'b');
+  const harness = await createOtpAttemptHarness(
+    async () => null,
+    { authOverride: createAuthService(client) },
+  );
+
+  const pendingA = harness.controller.verifyOtp(sessionA.user.email, '111111');
+  const pendingB = harness.controller.verifyOtp(sessionB.user.email, '222222');
+  client.resolve('222222', sessionB);
+  assert.strictEqual((await pendingB).session, sessionB);
+  const stateB = harness.controller.getState();
+  assert.equal(stateB.session.userId, SECOND_USER_ID);
+  assert.equal(client.persistedSession.user.id, SECOND_USER_ID);
+
+  client.resolve('111111', sessionA);
+
+  assert.equal(await pendingA, null);
+  assert.strictEqual(harness.controller.getState(), stateB);
+  assert.equal(harness.controller.getState().session.userId, SECOND_USER_ID);
+  assert.equal(client.persistedSession.user.id, SECOND_USER_ID);
+});
+
+test('stale-session reconciliation cannot suppress a newer verification callback', async () => {
+  const reconciliationStarted = deferred();
+  const continueReconciliation = deferred();
+  const client = createCallbackBeforeReturnAuthClient({
+    async beforeLocalSignOut() {
+      reconciliationStarted.resolve();
+      await continueReconciliation.promise;
+    },
+  });
+  const sessionA = callbackSession(USER_ID, 'overlap-a@example.com', 'overlap-a');
+  const sessionB = callbackSession(SECOND_USER_ID, 'overlap-b@example.com', 'overlap-b');
+  const harness = await createOtpAttemptHarness(
+    async () => null,
+    { authOverride: createAuthService(client) },
+  );
+
+  const pendingA = harness.controller.verifyOtp(sessionA.user.email, '121212');
+  const pendingB = harness.controller.verifyOtp(sessionB.user.email, '343434');
+  client.resolve('121212', sessionA);
+  await reconciliationStarted.promise;
+
+  client.resolve('343434', sessionB);
+  assert.strictEqual((await pendingB).session, sessionB);
+  continueReconciliation.resolve();
+  assert.equal(await pendingA, null);
+
+  assert.equal(harness.controller.getState().session.userId, SECOND_USER_ID);
+  assert.equal(client.persistedSession.user.id, SECOND_USER_ID);
+});
+
+test('stale-session reconciliation preserves a newer callback that is still loading', async () => {
+  const client = createCallbackBeforeReturnAuthClient();
+  const latestLoadStarted = deferred();
+  const latestEventLoad = deferred();
+  const eventContext = await completeServices().loadEventContext();
+  const sessionA = callbackSession(USER_ID, 'loading-a@example.com', 'loading-a');
+  const sessionB = callbackSession(SECOND_USER_ID, 'loading-b@example.com', 'loading-b');
+  const harness = await createOtpAttemptHarness(
+    async () => null,
+    {
+      authOverride: createAuthService(client),
+      dataOverrides: {
+        async loadEventContext() {
+          latestLoadStarted.resolve();
+          return latestEventLoad.promise;
+        },
+      },
+    },
+  );
+
+  const pendingA = harness.controller.verifyOtp(sessionA.user.email, '787878');
+  const pendingB = harness.controller.verifyOtp(sessionB.user.email, '898989');
+  client.resolve('898989', sessionB);
+  await latestLoadStarted.promise;
+
+  client.resolve('787878', sessionA);
+  assert.equal(await pendingA, null);
+  latestEventLoad.resolve(eventContext);
+  assert.strictEqual((await pendingB).session, sessionB);
+
+  assert.equal(harness.controller.getState().session.userId, SECOND_USER_ID);
+  assert.equal(client.persistedSession.user.id, SECOND_USER_ID);
+});
+
+for (const boundary of ['sign-out', 'principal-clear', 'new-pairing', 'destroy']) {
+  test(`a Supabase verification callback after ${boundary} leaves no stale app or persisted authority`, async () => {
+    const client = createCallbackBeforeReturnAuthClient();
+    const session = callbackSession(USER_ID, `${boundary}@example.com`, boundary);
+    const harness = await createOtpAttemptHarness(
+      async () => null,
+      { authOverride: createAuthService(client) },
+    );
+    const pending = harness.controller.verifyOtp(session.user.email, '333333');
+
+    if (boundary === 'sign-out') await harness.controller.signOut();
+    else if (boundary === 'principal-clear') {
+      await harness.controller.handleAuthStateChange('SIGNED_OUT', null);
+    } else if (boundary === 'new-pairing') {
+      await harness.controller.requestOtp('replacement@example.com');
+    } else harness.controller.destroy();
+    const boundaryState = harness.controller.getState();
+
+    client.resolve('333333', session);
+
+    assert.equal(await pending, null);
+    assert.strictEqual(harness.controller.getState(), boundaryState);
+    assert.equal(client.persistedSession, null);
+    assert.equal(JSON.stringify(harness.controller.getState()).includes(session.user.email), false);
+  });
+}
+
+test('the authoritative boundary shares one same-email verification while it is pending', async () => {
+  const client = createCallbackBeforeReturnAuthClient();
+  const session = callbackSession(USER_ID, 'same-callback@example.com', 'same');
+  const harness = await createOtpAttemptHarness(
+    async () => null,
+    { authOverride: createAuthService(client) },
+  );
+
+  const first = harness.controller.verifyOtp(session.user.email, '444444');
+  const duplicate = harness.controller.verifyOtp(' SAME-CALLBACK@EXAMPLE.COM ', '555555');
+
+  assert.deepEqual(client.verificationCalls(), [{
+    email: session.user.email,
+    token: '444444',
+    type: 'email',
+  }]);
+  client.resolve('444444', session);
+  const [firstResult, duplicateResult] = await Promise.all([first, duplicate]);
+  assert.strictEqual(firstResult.session, session);
+  assert.strictEqual(duplicateResult.session, session);
+  assert.equal(harness.controller.getState().session.userId, USER_ID);
+});
+
+test('a genuine external Supabase SIGNED_IN callback remains authoritative', async () => {
+  const client = createCallbackBeforeReturnAuthClient();
+  const session = callbackSession(SECOND_USER_ID, 'external@example.com', 'external');
+  const harness = await createOtpAttemptHarness(
+    async () => null,
+    { authOverride: createAuthService(client) },
+  );
+
+  await client.emitExternal(session);
+
+  assert.equal(harness.controller.getState().session.userId, SECOND_USER_ID);
+  assert.equal(harness.controller.getState().screen, 'home');
+  assert.equal(client.persistedSession.user.id, SECOND_USER_ID);
+});
 
 test('a stale OTP verification success cannot replace the fully loaded latest principal', async () => {
   const verificationA = deferred();

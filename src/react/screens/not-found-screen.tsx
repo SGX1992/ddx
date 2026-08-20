@@ -34,7 +34,7 @@ function NotFoundScreen({ actions, headingRef, id }: NotFoundScreenProps) {
               <SearchX aria-hidden="true" className="size-5" />
             </span>
             <div>
-              <p className="text-xs font-extrabold uppercase tracking-[0.16em] text-muted-foreground">
+              <p className="text-xs font-extrabold uppercase tracking-[0.16em] text-foreground">
                 Registration check
               </p>
               <h1

@@ -34,7 +34,7 @@ function SettingsScreen({ actions, headingRef, id, view }: SettingsScreenProps) 
               <ChevronLeft aria-hidden="true" />
             </DdxButton>
             <div className="text-center">
-              <p className="text-xs font-extrabold uppercase tracking-[0.14em] text-muted-foreground">
+              <p className="text-xs font-extrabold uppercase tracking-[0.14em] text-foreground">
                 Your DDX badge
               </p>
               <h1
@@ -62,7 +62,7 @@ function SettingsScreen({ actions, headingRef, id, view }: SettingsScreenProps) 
             <>
               <section aria-labelledby="identity-heading" className="mt-8 grid gap-3">
                 <h2
-                  className="text-xs font-extrabold uppercase tracking-[0.14em] text-muted-foreground"
+                  className="text-xs font-extrabold uppercase tracking-[0.14em] text-foreground"
                   id="identity-heading"
                 >
                   Identity

@@ -17,12 +17,17 @@ function SignInScreen({ actions, headingRef, id, view }: SignInScreenProps) {
   }))
   const requestAttempt = useRef(0)
   const observedClearVersion = useRef(clearVersion)
-  const [pendingEmail, setPendingEmail] = useState<string | null>(null)
+  const [pendingRequest, setPendingRequest] = useState<{
+    clearVersion: number
+    email: string | null
+  }>(() => ({ clearVersion, email: null }))
   const email = emailDraft.clearVersion === clearVersion ? emailDraft.email : ''
+  const pendingEmail = pendingRequest.clearVersion === clearVersion ? pendingRequest.email : null
 
   if (observedClearVersion.current !== clearVersion) {
     observedClearVersion.current = clearVersion
     requestAttempt.current += 1
+    setPendingRequest({ clearVersion, email: null })
   }
 
   if (emailDraft.clearVersion !== clearVersion) {
@@ -96,15 +101,19 @@ function SignInScreen({ actions, headingRef, id, view }: SignInScreenProps) {
                   const submittedEmail = email.trim()
                   if (!submittedEmail || requestPending || view.loading) return
                   const attempt = ++requestAttempt.current
-                  setPendingEmail(submittedEmail)
+                  setPendingRequest({ clearVersion, email: submittedEmail })
                   try {
                     void Promise.resolve(actions.requestOtp(submittedEmail))
                       .catch(() => undefined)
                       .finally(() => {
-                        if (attempt === requestAttempt.current) setPendingEmail(null)
+                        if (attempt === requestAttempt.current) {
+                          setPendingRequest({ clearVersion, email: null })
+                        }
                       })
                   } catch {
-                    if (attempt === requestAttempt.current) setPendingEmail(null)
+                    if (attempt === requestAttempt.current) {
+                      setPendingRequest({ clearVersion, email: null })
+                    }
                   }
                 }}
               >

@@ -190,6 +190,54 @@ describe('DDX identity flows', () => {
     await waitFor(() => expect(continueButton).toBeEnabled())
   })
 
+  it('clears a pending email identity so the same address can retry after clearVersion', async () => {
+    const user = userEvent.setup()
+    const requests = [deferred<unknown>(), deferred<unknown>()]
+    const requestOtp = vi.fn(() => requests[requestOtp.mock.calls.length - 1].promise)
+    const { actions, store } = renderIdentity({ actions: { requestOtp } })
+    const email = screen.getByLabelText('Registration email')
+
+    await user.type(email, 'same@example.test')
+    await user.click(screen.getByRole('button', { name: 'Continue' }))
+    expect(actions.requestOtp).toHaveBeenCalledTimes(1)
+
+    act(() => {
+      store.views.renderAuth({ email: '', profile: null, clearSensitive: true })
+    })
+    expect(email).toHaveValue('')
+
+    await user.type(email, 'same@example.test')
+    const retry = screen.getByRole('button', { name: 'Continue' })
+    expect(retry).toBeEnabled()
+    await user.click(retry)
+    expect(actions.requestOtp).toHaveBeenCalledTimes(2)
+    expect(retry).toBeDisabled()
+
+    requests[0].resolve(null)
+    await act(async () => requests[0].promise)
+    expect(retry).toBeDisabled()
+
+    requests[1].resolve(null)
+    await waitFor(() => expect(retry).toBeEnabled())
+  })
+
+  it('removes the pending email identity copy when SignIn unmounts', async () => {
+    const user = userEvent.setup()
+    const request = deferred<unknown>()
+    const rendered = renderIdentity({ actions: { requestOtp: vi.fn(() => request.promise) } })
+    const email = screen.getByLabelText('Registration email')
+    const address = 'pending-unmount@example.test'
+
+    await user.type(email, address)
+    await user.click(screen.getByRole('button', { name: 'Continue' }))
+    const signInFiber = componentFiber(email, 'SignInScreen')
+    expect(countHookSecretCopies(signInFiber, address)).toBe(2)
+
+    rendered.unmount()
+    expect(countHookSecretCopies(signInFiber, address)).toBe(0)
+    request.resolve(null)
+  })
+
   it('lets a newer email attempt supersede stale success and failure without exposing raw errors', async () => {
     const user = userEvent.setup()
     const attempts = [deferred<unknown>(), deferred<unknown>(), deferred<unknown>()]
@@ -227,12 +275,14 @@ describe('DDX identity flows', () => {
 
     await user.type(email, 'old-principal@example.test')
     await user.click(screen.getByRole('button', { name: 'Continue' }))
+    const signInFiber = componentFiber(email, 'SignInScreen')
     act(() => {
       store.views.renderAuth({ email: '', profile: null, clearSensitive: true })
     })
 
     expect(email).toHaveValue('')
     expect(container.innerHTML).not.toContain('old-principal@example.test')
+    expect(countHookSecretCopies(signInFiber, 'old-principal@example.test')).toBe(0)
     request.resolve({})
     await waitFor(() => expect(email).toHaveValue(''))
   })
@@ -330,6 +380,7 @@ describe('DDX identity flows', () => {
 
     const sent = renderIdentity({ email: 'person@example.test', screen: 'sent' })
     for (const copy of [
+      screen.getByText('Check your email'),
       screen.getByText('Enter the newest six-digit code from your email.'),
       screen.getByText('We sent a six-digit code to'),
       screen.getByText('Didn’t get it?'),
@@ -337,12 +388,16 @@ describe('DDX identity flows', () => {
     sent.unmount()
 
     const onboard = renderIdentity({ profile: PROFILE, screen: 'onboard' })
+    expect(screen.getByText('Found on the guest list')).toHaveClass('text-foreground')
     expect(screen.getByText(/Tell people who you are/)).toHaveClass('text-foreground')
     expect(screen.getByText('You can change these details later.')).toHaveClass('text-foreground')
     onboard.unmount()
 
     const settings = renderIdentity({ profile: PROFILE, screen: 'settings' })
     for (const copy of [
+      screen.getByText('Your DDX badge'),
+      screen.getByText('Identity'),
+      screen.getByText('What others receive'),
       screen.getByText('What people see when you connect'),
       screen.getByText('Comma-separated and searchable'),
       screen.getByText(/Attendees see your name/),
@@ -353,6 +408,7 @@ describe('DDX identity flows', () => {
 
     const notFound = renderIdentity({ screen: 'notfound' })
     for (const copy of [
+      screen.getByText('Registration check'),
       screen.getByText(/Try the email used for your DDX ticket/),
       screen.getByText(/Your pending connection will still be here/),
       screen.getByText(/The welcome desk can add you/),
@@ -367,6 +423,8 @@ describe('DDX identity flows', () => {
 
     const signedOut = renderIdentity({ screen: 'signin' })
     expect(screen.getByText(/We’ll email a six-digit code/)).toHaveClass('text-foreground')
+    expect(screen.getByText('DDX Connect')).toHaveClass('text-white/70')
+    expect(contrastRatio('#B8B8B7', '#11110F')).toBeGreaterThanOrEqual(4.5)
     signedOut.unmount()
 
     renderIdentity({ profile: PROFILE, screen: 'signin' })

@@ -32,7 +32,7 @@ function OnboardScreen({ actions, headingRef, id, view }: OnboardScreenProps) {
           className="mx-auto w-full max-w-md px-5 pb-16 pt-12"
           data-testid="active-layout"
         >
-          <p className="text-xs font-extrabold uppercase tracking-[0.16em] text-muted-foreground">
+          <p className="text-xs font-extrabold uppercase tracking-[0.16em] text-foreground">
             Found on the guest list
           </p>
           <h1
