@@ -31,12 +31,11 @@ export function createAuthRedirectUrl(locationObject) {
 }
 
 export function createAuthService(client, { emailRedirectTo = null } = {}) {
-  const sessionEvents = new Set([
-    'INITIAL_SESSION',
+  const restorationEvents = new Set([
     'SIGNED_IN',
     'TOKEN_REFRESHED',
-    'USER_UPDATED',
   ]);
+  const verificationEvents = new Set(['SIGNED_IN']);
   const verificationRecords = new Set();
   const eventBuffer = [];
   let activeRawVerifications = 0;
@@ -134,7 +133,7 @@ export function createAuthService(client, { emailRedirectTo = null } = {}) {
       !candidate.barrier
       && !candidate.claimed
       && !candidate.suppressed
-      && sessionEvents.has(candidate.event)
+      && verificationEvents.has(candidate.event)
       && sameSessionIdentity(candidate.session, record.resultSession)
     ));
     if (!entry) {
@@ -186,26 +185,25 @@ export function createAuthService(client, { emailRedirectTo = null } = {}) {
     try {
       assignSettledRecords();
       while (eventBuffer.length > 0) {
-        let entryIndex = 0;
-        if (reconciliationDepth > 0) {
-          entryIndex = eventBuffer.findIndex((candidate) => (
-            candidate.suppressed || candidate.barrier || candidate.record
-          ));
-          if (entryIndex < 0) break;
-        }
-        const entry = eventBuffer[entryIndex];
+        const entry = eventBuffer[0];
+        if (
+          reconciliationDepth > 0
+          && !entry.suppressed
+          && !entry.barrier
+          && !entry.record
+        ) break;
         if (entry.suppressed) {
-          eventBuffer.splice(entryIndex, 1);
+          eventBuffer.shift();
           if (entry.record) completeRecord(entry.record, false);
           continue;
         }
         if (entry.barrier) {
-          eventBuffer.splice(entryIndex, 1);
+          eventBuffer.shift();
           completeRecord(entry.barrier, false);
           continue;
         }
         if (!entry.record && (activeRawVerifications > 0 || activeSignOutScope !== null)) break;
-        eventBuffer.splice(entryIndex, 1);
+        eventBuffer.shift();
         await dispatchEvent(entry);
         assignSettledRecords();
       }
@@ -226,8 +224,9 @@ export function createAuthService(client, { emailRedirectTo = null } = {}) {
       const matchesSession = restoredSession && sameSessionIdentity(entry.session, restoredSession);
       const matchesRequest = requestedCredentials
         && sameCredentials(sessionCredentials(entry.session), requestedCredentials);
-      if (sessionEvents.has(entry.event) && (matchesSession || matchesRequest)) {
+      if (restorationEvents.has(entry.event) && (matchesSession || matchesRequest)) {
         entry.suppressed = true;
+        break;
       }
     }
   }
@@ -288,6 +287,10 @@ export function createAuthService(client, { emailRedirectTo = null } = {}) {
             storageRevision += 1;
             markRestoreEvents(scope, restoredSession, requestedCredentials);
           }
+
+          const restoreTargetIsCurrent = authorityRevisionAtStart === authorityRevision
+            && sameCredentials(rollbackCredentials, requestedCredentials);
+          if (!restoreTargetIsCurrent) continue;
 
           if (!restoreError) {
             if (rollbackCredentials) {
