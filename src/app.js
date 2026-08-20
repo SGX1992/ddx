@@ -278,6 +278,7 @@ export function createAppController(options = {}) {
   let sponsorMode = false;
   let sponsorConsent = false;
   let sponsorAttemptConsent = null;
+  let sponsorNotesVisible = false;
   let agendaFilter = 'all';
   let agendaQuery = '';
   let connectionQuery = '';
@@ -530,6 +531,7 @@ export function createAppController(options = {}) {
     sponsorMode = false;
     sponsorConsent = false;
     sponsorAttemptConsent = null;
+    setSponsorNotesVisible(false);
     agendaFilter = 'all';
     agendaQuery = '';
     connectionQuery = '';
@@ -972,13 +974,15 @@ export function createAppController(options = {}) {
   }
 
   async function handleScanPayload(payload, { offline = false } = {}) {
+    const sponsorAttempt = sponsorMode;
     let sponsorConsentForAttempt = false;
-    if (sponsorMode) {
+    if (sponsorAttempt) {
       beginSponsorAttempt();
       sponsorConsentForAttempt = sponsorAttemptConsent === true;
       sponsorAttemptConsent = null;
     }
     if (!parseDdxQr(payload)) {
+      if (sponsorAttempt) setSponsorNotesVisible(false);
       setScanError('invalid');
       return null;
     }
@@ -991,6 +995,7 @@ export function createAppController(options = {}) {
       if (pendingEventId) {
         store.setState({ pendingScan: { queued: true, eventId: pendingEventId, queuedAt } });
       }
+      if (sponsorAttempt) setSponsorNotesVisible(false);
       store.route('qrteaser');
       return null;
     }
@@ -1008,6 +1013,7 @@ export function createAppController(options = {}) {
         syncState: 'pending',
         error: projectError(cachedError),
       });
+      if (sponsorAttempt) setSponsorNotesVisible(false);
       store.route('networkerror');
       return null;
     }
@@ -1072,6 +1078,10 @@ export function createAppController(options = {}) {
         showFailure(error, { screen: 'qrerror' });
       }
       return null;
+    } finally {
+      if (sponsorAttempt && !destroyed && scanGeneration === generation) {
+        setSponsorNotesVisible(false);
+      }
     }
   }
 
@@ -1168,6 +1178,7 @@ export function createAppController(options = {}) {
     sponsorAttemptConsent = null;
     sponsorConsent = false;
     views.setSponsorConsent?.(false);
+    setSponsorNotesVisible(false);
   }
 
   function leaveSponsorMode() {
@@ -1219,6 +1230,129 @@ export function createAppController(options = {}) {
     views.showToast?.(confirmation);
   }
 
+  function setAgendaQuery(query) {
+    agendaQuery = String(query ?? '');
+    renderState();
+  }
+
+  function setAgendaFilter(filter) {
+    agendaFilter = filter;
+    renderState();
+  }
+
+  function setPeopleQuery(query) {
+    connectionQuery = String(query ?? '');
+    directoryViews.clear();
+    renderState();
+    const eventId = store.getState().event?.id;
+    const searchGeneration = generation;
+    if (eventId && data.loadDirectory) {
+      void reloadDirectory(eventId, searchGeneration, connectionQuery).catch((error) => {
+        if (!destroyed && searchGeneration === generation) showFailure(error);
+      });
+    }
+  }
+
+  function toggleAgenda(sessionId) {
+    const normalizedSessionId = canonicalId(sessionId);
+    if (savedAgendaIds.has(normalizedSessionId)) savedAgendaIds.delete(normalizedSessionId);
+    else savedAgendaIds.add(normalizedSessionId);
+    const state = store.getState();
+    store.setState({ agenda: state.agenda.map((row) => row.id === normalizedSessionId
+      ? { ...row, saved: savedAgendaIds.has(normalizedSessionId) }
+      : row) });
+    views.showToast?.(savedAgendaIds.has(normalizedSessionId)
+      ? 'Added to your schedule ✓'
+      : 'Removed from your schedule');
+  }
+
+  function emailPerson(connectionId) {
+    const email = connectionViews.get(connectionId)?.email;
+    if (email && windowObject.location) windowObject.location.href = `mailto:${encodeURIComponent(email)}`;
+  }
+
+  async function requestConnection(attendeeId) {
+    const eventId = store.getState().event?.id;
+    const normalizedAttendeeId = canonicalId(attendeeId);
+    if (!eventId || !normalizedAttendeeId || !data.requestConnection) return;
+    const requestGeneration = generation;
+    store.setState({ loading: true, error: null });
+    try {
+      await data.requestConnection(eventId, normalizedAttendeeId);
+      if (destroyed || requestGeneration !== generation) return;
+      const directory = await reloadDirectory(eventId, requestGeneration);
+      if (directory === null || destroyed || requestGeneration !== generation) return;
+      store.setState({ loading: false, error: null });
+      views.showToast?.('Connection request sent ✓');
+    } catch (error) {
+      if (destroyed || requestGeneration !== generation) return;
+      showFailure(error);
+    }
+  }
+
+  async function respondToConnection(requestId, decision) {
+    const eventId = store.getState().event?.id;
+    const normalizedRequestId = canonicalId(requestId);
+    if (!eventId || !normalizedRequestId || !['accepted', 'declined'].includes(decision)
+      || !data.respondToConnectionRequest) return;
+    const requestGeneration = generation;
+    store.setState({ loading: true, error: null });
+    try {
+      await data.respondToConnectionRequest(normalizedRequestId, decision);
+      if (destroyed || requestGeneration !== generation) return;
+      if (decision === 'accepted') {
+        const connections = await reloadConnections(eventId, null, requestGeneration);
+        if (connections === null || destroyed || requestGeneration !== generation) return;
+      }
+      const directory = await reloadDirectory(eventId, requestGeneration);
+      if (directory === null || destroyed || requestGeneration !== generation) return;
+      store.setState({ loading: false, error: null });
+      views.showToast?.(decision === 'accepted' ? 'Connection accepted ✓' : 'Request declined');
+    } catch (error) {
+      if (destroyed || requestGeneration !== generation) return;
+      showFailure(error);
+    }
+  }
+
+  async function copyWifi() {
+    const password = eventHub.wifiPassword;
+    if (!password) return;
+    const clipboard = windowObject.navigator?.clipboard ?? globalThis.navigator?.clipboard;
+    try {
+      await clipboard?.writeText?.call(clipboard, password);
+      views.showToast?.('Wi-Fi password copied ✓');
+    } catch {}
+  }
+
+  function setSponsorConsent(consent) {
+    sponsorConsent = consent === true;
+    views.setSponsorConsent?.(sponsorConsent);
+  }
+
+  function setSponsorNotesVisible(visible) {
+    sponsorNotesVisible = visible === true;
+    views.setSponsorNotesVisible?.(sponsorNotesVisible);
+  }
+
+  async function leaveScanner() {
+    if (sponsorMode) resetSponsorAttempt();
+    return route(sponsorMode ? 'sponsor' : 'home');
+  }
+
+  async function startSponsorScan() {
+    if (!store.getState().sponsorContext) {
+      views.showToast?.('Sponsor membership is required');
+      return;
+    }
+    sponsorMode = true;
+    await beginCameraAction();
+  }
+
+  async function exitSponsor() {
+    leaveSponsorMode();
+    return route('home');
+  }
+
   async function signOut() {
     clearPrivateData();
     const signOutGeneration = generation;
@@ -1246,7 +1380,7 @@ export function createAppController(options = {}) {
     input.classList.toggle('filled', Boolean(input.value));
     if (input.value && index >= 0 && index < inputs.length - 1) inputs[index + 1].focus();
     if (inputs.length === 6 && inputs.every((candidate) => candidate.value)) {
-      void verifyOtp(currentEmail, otpValue());
+      void actions.verifyOtp(currentEmail, otpValue());
     }
   }
 
@@ -1258,23 +1392,13 @@ export function createAppController(options = {}) {
     }
     const action = target?.dataset?.action;
     if (action === 'search-agenda') {
-      agendaQuery = target.value;
-      renderState();
+      actions.setAgendaQuery(target.value);
     } else if (action === 'search-connections') {
-      connectionQuery = target.value;
-      directoryViews.clear();
-      renderState();
-      const eventId = store.getState().event?.id;
-      const searchGeneration = generation;
-      if (eventId && data.loadDirectory) {
-        void reloadDirectory(eventId, searchGeneration, connectionQuery).catch((error) => {
-          if (!destroyed && searchGeneration === generation) showFailure(error);
-        });
-      }
+      actions.setPeopleQuery(target.value);
     } else if (action === 'edit-note') {
-      updateNote(target.dataset.connectionId, target.value);
+      actions.updateNote(target.dataset.connectionId, target.value);
     } else if (action === 'sponsor-consent') {
-      sponsorConsent = target.checked === true;
+      actions.setSponsorConsent(target.checked === true);
     }
   }
 
@@ -1306,7 +1430,7 @@ export function createAppController(options = {}) {
       inputs[index].value = digit;
       inputs[index].classList.add('filled');
     });
-    if (pasted.length === 6) void verifyOtp(currentEmail, pasted);
+    if (pasted.length === 6) void actions.verifyOtp(currentEmail, pasted);
     else inputs[Math.min(pasted.length, inputs.length - 1)]?.focus();
   }
 
@@ -1325,124 +1449,89 @@ export function createAppController(options = {}) {
     void route(REVIEW_ROUTES[name]);
   }
 
+  const actions = Object.freeze({
+    route,
+    requestOtp,
+    verifyOtp,
+    saveProfile: (input) => saveProfile(input),
+    finishOnboarding: (input) => saveProfile(input, { onboarding: true }),
+    openProfile: (target = { dataset: {} }) => {
+      profileReturnScreen = target.dataset.origin || store.getState().screen;
+      return route('settings');
+    },
+    closeProfile: () => route(profileReturnScreen),
+    signOut,
+    setAgendaQuery,
+    setAgendaFilter,
+    toggleAgenda,
+    setPeopleQuery,
+    openPerson,
+    togglePersonTag: toggleTag,
+    updateNote,
+    copyContact: (connectionId, kind) => copyContact(
+      connectionId,
+      kind,
+      kind === 'email' ? 'Email copied ✓' : 'Phone copied ✓',
+    ),
+    emailPerson,
+    requestConnection,
+    respondToConnection,
+    copyWifi,
+    startCamera: beginCameraAction,
+    leaveScanner,
+    retryPendingScan,
+    setSponsorConsent,
+    startSponsorScan,
+    exitSponsor,
+    setSponsorNotesVisible,
+    openReviewMenu: (trigger) => views.openDialog?.(trigger),
+    closeReviewMenu: () => views.closeDialog?.(),
+    setReviewScenario: setScenario,
+  });
+
   async function onClick(event) {
     const target = event.target?.closest?.('[data-action]');
     if (!target) return;
     const action = target.dataset.action;
-    if (action === 'route') await route(target.dataset.route);
+    if (action === 'route') await actions.route(target.dataset.route);
     else if (action === 'request-otp') {
       if (!canRequestOtp()) return;
-      await requestOtp(documentObject.querySelector('[data-value="auth-email"]')?.value ?? currentEmail);
-    } else if (action === 'verify-otp') await verifyOtp(currentEmail, otpValue());
-    else if (action === 'start-camera') await beginCameraAction();
-    else if (action === 'scanner-back') {
-      if (sponsorMode) resetSponsorAttempt();
-      await route(sponsorMode ? 'sponsor' : 'home');
-    }
-    else if (action === 'open-profile') {
-      profileReturnScreen = target.dataset.origin || store.getState().screen;
-      await route('settings');
-    } else if (action === 'close-profile') await route(profileReturnScreen);
+      await actions.requestOtp(documentObject.querySelector('[data-value="auth-email"]')?.value ?? currentEmail);
+    } else if (action === 'verify-otp') await actions.verifyOtp(currentEmail, otpValue());
+    else if (action === 'start-camera') await actions.startCamera();
+    else if (action === 'scanner-back') await actions.leaveScanner();
+    else if (action === 'open-profile') await actions.openProfile(target);
+    // Legacy equivalent: action === 'close-profile') await route(profileReturnScreen)
+    else if (action === 'close-profile') await actions.closeProfile();
     else if (action === 'save-profile') {
-      await saveProfile(profileValuesFromDocument(target.closest('.screen') ?? documentObject));
+      await actions.saveProfile(profileValuesFromDocument(target.closest('.screen') ?? documentObject));
     }
     else if (action === 'finish-onboarding') {
-      await saveProfile(
-        profileValuesFromDocument(target.closest('.screen') ?? documentObject),
-        { onboarding: true },
-      );
-    } else if (action === 'sign-out') await signOut();
-    else if (action === 'open-person') openPerson(target.dataset.connectionId);
-    else if (action === 'toggle-person-tag') toggleTag(target.dataset.connectionId, target.dataset.tag);
-    else if (action === 'copy-email') copyContact(target.dataset.connectionId, 'email', 'Email copied ✓');
-    else if (action === 'copy-phone') copyContact(target.dataset.connectionId, 'phone', 'Phone copied ✓');
-    else if (action === 'copy-wifi') {
-      const password = eventHub.wifiPassword;
-      if (!password) return;
-      const clipboard = windowObject.navigator?.clipboard ?? globalThis.navigator?.clipboard;
-      try {
-        await clipboard?.writeText?.call(clipboard, password);
-        views.showToast?.('Wi-Fi password copied ✓');
-      } catch {}
-    }
-    else if (action === 'request-connection') {
-      const eventId = store.getState().event?.id;
-      const attendeeId = canonicalId(target.dataset.attendeeId);
-      if (!eventId || !attendeeId || !data.requestConnection) return;
-      const requestGeneration = generation;
-      store.setState({ loading: true, error: null });
-      try {
-        await data.requestConnection(eventId, attendeeId);
-        if (destroyed || requestGeneration !== generation) return;
-        const directory = await reloadDirectory(eventId, requestGeneration);
-        if (directory === null || destroyed || requestGeneration !== generation) return;
-        store.setState({ loading: false, error: null });
-        views.showToast?.('Connection request sent ✓');
-      } catch (error) {
-        if (destroyed || requestGeneration !== generation) return;
-        showFailure(error);
-      }
-    }
+      await actions.finishOnboarding(profileValuesFromDocument(target.closest('.screen') ?? documentObject));
+    } else if (action === 'sign-out') await actions.signOut();
+    else if (action === 'open-person') actions.openPerson(target.dataset.connectionId);
+    else if (action === 'toggle-person-tag') actions.togglePersonTag(target.dataset.connectionId, target.dataset.tag);
+    else if (action === 'copy-email') actions.copyContact(target.dataset.connectionId, 'email');
+    else if (action === 'copy-phone') actions.copyContact(target.dataset.connectionId, 'phone');
+    else if (action === 'copy-wifi') await actions.copyWifi();
+    else if (action === 'request-connection') await actions.requestConnection(target.dataset.attendeeId);
     else if (action === 'respond-connection') {
-      const eventId = store.getState().event?.id;
-      const requestId = canonicalId(target.dataset.requestId);
-      const decision = target.dataset.decision;
-      if (!eventId || !requestId || !['accepted', 'declined'].includes(decision)
-        || !data.respondToConnectionRequest) return;
-      const requestGeneration = generation;
-      store.setState({ loading: true, error: null });
-      try {
-        await data.respondToConnectionRequest(requestId, decision);
-        if (destroyed || requestGeneration !== generation) return;
-        if (decision === 'accepted') {
-          const connections = await reloadConnections(eventId, null, requestGeneration);
-          if (connections === null || destroyed || requestGeneration !== generation) return;
-        }
-        const directory = await reloadDirectory(eventId, requestGeneration);
-        if (directory === null || destroyed || requestGeneration !== generation) return;
-        store.setState({ loading: false, error: null });
-        views.showToast?.(decision === 'accepted' ? 'Connection accepted ✓' : 'Request declined');
-      } catch (error) {
-        if (destroyed || requestGeneration !== generation) return;
-        showFailure(error);
-      }
+      await actions.respondToConnection(target.dataset.requestId, target.dataset.decision);
     }
-    else if (action === 'email-person') {
-      const email = connectionViews.get(target.dataset.connectionId)?.email;
-      if (email && windowObject.location) windowObject.location.href = `mailto:${encodeURIComponent(email)}`;
-    } else if (action === 'toggle-agenda') {
-      const sessionId = canonicalId(target.dataset.sessionId);
-      if (savedAgendaIds.has(sessionId)) savedAgendaIds.delete(sessionId);
-      else savedAgendaIds.add(sessionId);
-      const state = store.getState();
-      store.setState({ agenda: state.agenda.map((row) => row.id === sessionId
-        ? { ...row, saved: savedAgendaIds.has(sessionId) }
-        : row) });
-      views.showToast?.(savedAgendaIds.has(sessionId)
-        ? 'Added to your schedule ✓'
-        : 'Removed from your schedule');
+    else if (action === 'email-person') actions.emailPerson(target.dataset.connectionId);
+    else if (action === 'toggle-agenda') {
+      actions.toggleAgenda(target.dataset.sessionId);
     } else if (action === 'filter-agenda') {
-      agendaFilter = target.dataset.filter;
-      renderState();
-    } else if (action === 'retry-scan') await retryPendingScan();
-    else if (action === 'start-sponsor-scan') {
-      if (!store.getState().sponsorContext) views.showToast?.('Sponsor membership is required');
-      else {
-        sponsorMode = true;
-        await beginCameraAction();
-      }
-    } else if (action === 'exit-sponsor') {
-      leaveSponsorMode();
-      await route('home');
-    } else if (action === 'toggle-sponsor-notes') {
-      const panel = documentObject.querySelector('[data-bind="sponsor-notes"]');
-      if (panel) panel.hidden = !panel.hidden;
-      target.setAttribute('aria-expanded', String(panel && !panel.hidden));
-      target.textContent = panel && !panel.hidden ? 'Hide private note' : 'Add a private note';
+      actions.setAgendaFilter(target.dataset.filter);
+    } else if (action === 'retry-scan') await actions.retryPendingScan();
+    else if (action === 'start-sponsor-scan') await actions.startSponsorScan();
+    else if (action === 'exit-sponsor') await actions.exitSponsor();
+    else if (action === 'toggle-sponsor-notes') {
+      actions.setSponsorNotesVisible(!sponsorNotesVisible);
     } else if (action.startsWith('simulate-')) await simulateReview(action.slice('simulate-'.length));
-    else if (action === 'open-review-menu' && reviewMode) views.openDialog?.(target);
-    else if (action === 'close-review-menu') views.closeDialog?.();
-    else if (action === 'set-scenario') setScenario(target.dataset.scenario);
+    else if (action === 'open-review-menu' && reviewMode) actions.openReviewMenu(target);
+    else if (action === 'close-review-menu') actions.closeReviewMenu();
+    else if (action === 'set-scenario') actions.setReviewScenario(target.dataset.scenario);
     else if (action === 'toast') views.showToast?.(target.dataset.message);
   }
 
@@ -1515,6 +1604,7 @@ export function createAppController(options = {}) {
     sponsorAttemptConsent = null;
     sponsorConsent = false;
     sponsorMode = false;
+    setSponsorNotesVisible(false);
     registrationPayload = null;
     pendingPayload = null;
     fullSession = null;
@@ -1531,6 +1621,7 @@ export function createAppController(options = {}) {
     handleAuthStateChange,
     simulateReview,
     signOut,
+    actions,
     getState: () => store.getState(),
   });
   return api;

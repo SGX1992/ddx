@@ -377,6 +377,7 @@ function viewSpy() {
     renderTabs: record('renderTabs'),
     setReviewMode: record('setReviewMode'),
     setNoteStatus: record('setNoteStatus'),
+    setSponsorNotesVisible: record('setSponsorNotesVisible'),
     showToast: record('showToast'),
     burst: record('burst'),
     openDialog: record('openDialog'),
@@ -384,6 +385,51 @@ function viewSpy() {
     focusScreenDestination: record('focusScreenDestination'),
   };
 }
+
+test('explicit controller actions expose the complete contract and match delegated routing', async () => {
+  const createHarness = async () => {
+    const document = new FakeDocument();
+    const controller = appModule.createAppController({
+      document,
+      location: { hash: '', search: '' },
+      window: { addEventListener() {}, removeEventListener() {} },
+      config: { isDevelopment: false },
+      auth: {
+        async getSession() { return null; },
+        onAuthStateChange() { return () => {}; },
+        async requestOtp() {},
+        async verifyEmailOtp() {},
+        async signOut() {},
+      },
+      data: completeServices(),
+      views: viewSpy(),
+      offlineQueue: { list: () => [], enqueue() {}, removeTerminal() {}, clear() {} },
+    });
+    await controller.start();
+    return { controller, document };
+  };
+
+  const direct = await createHarness();
+  const delegated = await createHarness();
+
+  assert.deepEqual(Object.keys(direct.controller.actions).sort(), [
+    'closeProfile', 'closeReviewMenu', 'copyContact', 'copyWifi', 'emailPerson',
+    'exitSponsor', 'finishOnboarding', 'leaveScanner', 'openPerson', 'openProfile',
+    'openReviewMenu', 'requestConnection', 'requestOtp', 'respondToConnection',
+    'retryPendingScan', 'route', 'saveProfile', 'setAgendaFilter', 'setAgendaQuery',
+    'setPeopleQuery', 'setReviewScenario', 'setSponsorConsent',
+    'setSponsorNotesVisible', 'signOut', 'startCamera', 'startSponsorScan',
+    'toggleAgenda', 'togglePersonTag', 'updateNote', 'verifyOtp',
+  ].sort());
+
+  await direct.controller.actions.route('event');
+  const routeButton = new FakeElement('button', delegated.document);
+  routeButton.dataset.action = 'route';
+  routeButton.dataset.route = 'event';
+  await delegated.document.emit('click', { target: routeButton });
+
+  assert.equal(direct.controller.getState().screen, delegated.controller.getState().screen);
+});
 
 test('createViews exposes the complete live view contract', () => {
   assert.equal(typeof viewsModule.createViews, 'function');
@@ -395,6 +441,26 @@ test('createViews exposes the complete live view contract', () => {
   ]) {
     assert.equal(typeof views[method], 'function', `${method} should be a view function`);
   }
+});
+
+test('sponsor note visibility projects the legacy panel and trigger state', () => {
+  const document = new FakeDocument();
+  const panel = new FakeElement('div', document);
+  const trigger = new FakeElement('button', document);
+  panel.hidden = true;
+  document.register('[data-bind="sponsor-notes"]', panel);
+  document.register('[data-action="toggle-sponsor-notes"]', trigger);
+  const views = viewsModule.createViews(document);
+
+  views.setSponsorNotesVisible(true);
+  assert.equal(panel.hidden, false);
+  assert.equal(trigger.getAttribute('aria-expanded'), 'true');
+  assert.equal(trigger.textContent, 'Hide private note');
+
+  views.setSponsorNotesVisible(false);
+  assert.equal(panel.hidden, true);
+  assert.equal(trigger.getAttribute('aria-expanded'), 'false');
+  assert.equal(trigger.textContent, 'Add a private note');
 });
 
 test('views assign attendee-authored values with textContent and DOM nodes', () => {

@@ -611,6 +611,17 @@ export function createViews(documentObject) {
     });
   }
 
+  function setSponsorNotesVisible(visible) {
+    const expanded = visible === true;
+    all('[data-bind="sponsor-notes"]').forEach((panel) => {
+      panel.hidden = !expanded;
+    });
+    all('[data-action="toggle-sponsor-notes"]').forEach((trigger) => {
+      trigger.setAttribute('aria-expanded', String(expanded));
+      trigger.textContent = expanded ? 'Hide private note' : 'Add a private note';
+    });
+  }
+
   function renderSponsor({
     sponsor = null,
     person = null,
@@ -781,6 +792,7 @@ export function createViews(documentObject) {
     renderMyQr,
     renderSponsor,
     setSponsorConsent,
+    setSponsorNotesVisible,
     setLoading,
     showError,
     renderTabs,
