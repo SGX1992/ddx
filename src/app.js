@@ -243,6 +243,10 @@ export function createAppController(options = {}) {
     writeHash: defaultHashWriter(locationObject),
   });
   const scannerFactory = options.scannerFactory ?? createQrScanner;
+  const getCameraVideo = options.getCameraVideo
+    ?? (() => documentObject.querySelector('[data-camera-view]'));
+  const delegateDomEvents = options.delegateDomEvents !== false;
+  const clearPrivateViews = options.clearPrivateViews ?? (() => {});
   const invokeConnect = options.connect ?? connectQr;
   const drawQr = options.renderQr ?? renderBadgeQr;
   const offlineQueue = options.offlineQueue
@@ -286,6 +290,7 @@ export function createAppController(options = {}) {
   let profileReturnScreen = 'event';
   let authUnsubscribe = null;
   let stateUnsubscribe = null;
+  let delegatedEventsRegistered = false;
   let started = false;
   let destroyed = false;
   let generation = 0;
@@ -378,7 +383,7 @@ export function createAppController(options = {}) {
 
   async function ensureCameraStarted() {
     if (scanner) return scannerStart ?? true;
-    const video = documentObject.querySelector('[data-camera-view]');
+    const video = getCameraVideo();
     if (!video) return false;
     const active = scannerFactory(
       video,
@@ -509,6 +514,7 @@ export function createAppController(options = {}) {
 
   function clearPrivateData({ clearQueue = true } = {}) {
     generation += 1;
+    clearPrivateViews();
     stopCamera();
     clearNoteTimers();
     eventViews.clear();
@@ -1541,10 +1547,13 @@ export function createAppController(options = {}) {
     destroyed = false;
     views.renderTabs?.();
     views.setReviewMode?.(reviewMode);
-    documentObject.addEventListener('click', onClick);
-    documentObject.addEventListener('input', onInput);
-    documentObject.addEventListener('keydown', onKeyDown);
-    documentObject.addEventListener('paste', onPaste);
+    if (delegateDomEvents) {
+      documentObject.addEventListener('click', onClick);
+      documentObject.addEventListener('input', onInput);
+      documentObject.addEventListener('keydown', onKeyDown);
+      documentObject.addEventListener('paste', onPaste);
+      delegatedEventsRegistered = true;
+    }
     stateUnsubscribe = store.subscribe((next, previous) => {
       renderState(next);
       if (next.screen !== previous.screen) views.focusScreenDestination?.(next.screen);
@@ -1588,10 +1597,13 @@ export function createAppController(options = {}) {
     authUnsubscribe = null;
     stateUnsubscribe?.();
     stateUnsubscribe = null;
-    documentObject.removeEventListener('click', onClick);
-    documentObject.removeEventListener('input', onInput);
-    documentObject.removeEventListener('keydown', onKeyDown);
-    documentObject.removeEventListener('paste', onPaste);
+    if (delegatedEventsRegistered) {
+      documentObject.removeEventListener('click', onClick);
+      documentObject.removeEventListener('input', onInput);
+      documentObject.removeEventListener('keydown', onKeyDown);
+      documentObject.removeEventListener('paste', onPaste);
+      delegatedEventsRegistered = false;
+    }
     windowObject.removeEventListener?.('beforeunload', destroy);
     eventViews.clear();
     profileViews.clear();

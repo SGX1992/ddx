@@ -1,0 +1,174 @@
+import { describe, expect, it, vi } from 'vitest'
+
+import { createControllerBridge } from '../../src/react/controller-bridge'
+
+const USER_ID = '11111111-1111-4111-8111-111111111111'
+const ATTENDEE_ID = '22222222-2222-4222-8222-222222222222'
+const EVENT_ID = '33333333-3333-4333-8333-333333333333'
+
+function services() {
+  return {
+    async loadEventContext() {
+      return {
+        event: {
+          id: EVENT_ID,
+          slug: 'ddx-test',
+          name: 'DDX Test',
+          startsAt: '2026-09-17T16:00:00.000Z',
+          endsAt: '2026-09-18T03:00:00.000Z',
+          timezone: 'America/Los_Angeles',
+          venue: 'Test Venue',
+          city: 'San Diego',
+          status: 'active',
+        },
+        attendee: {
+          id: ATTENDEE_ID,
+          displayName: 'A Person',
+          firstName: 'A',
+          lastName: 'Person',
+          profileTags: [],
+        },
+        registration: { qrToken: 'private-registration-token' },
+      }
+    },
+    async loadAgenda() { return [] },
+    async loadConnections() { return [] },
+    async loadSponsorContext() { return null },
+    async loadDirectory() { return [] },
+  }
+}
+
+describe('controller bridge', () => {
+  it('injects the currently bound camera and keeps sessions and QR payloads out of snapshots', async () => {
+    const video = document.createElement('video')
+    const canvas = document.createElement('canvas')
+    const scanner = { start: vi.fn(async () => {}), destroy: vi.fn() }
+    const scannerFactory = vi.fn(() => scanner)
+    const drawQr = vi.fn(async () => {})
+    const session = {
+      user: { id: USER_ID, email: 'person@example.test' },
+      access_token: 'private-access-token',
+      refresh_token: 'private-refresh-token',
+    }
+    const bridge = createControllerBridge({
+      document,
+      location: { hash: '#camperm', search: '' },
+      window,
+      config: { isDevelopment: false },
+      auth: {
+        async getSession() { return session },
+        onAuthStateChange() { return () => {} },
+        async requestOtp() {},
+        async verifyEmailOtp() {},
+        async signOut() {},
+      },
+      data: services(),
+      scannerFactory,
+      renderQr: drawQr,
+      offlineQueue: { list: () => [], enqueue() {}, removeTerminal() {}, clear() {} },
+    })
+
+    bridge.bindCameraVideo(video)
+    await bridge.start()
+    await bridge.actions.startCamera()
+
+    expect(scannerFactory).toHaveBeenCalledWith(video, expect.any(Function), expect.any(Function))
+    await bridge.renderMyQr(canvas)
+    expect(drawQr).toHaveBeenCalledWith(canvas, expect.any(String))
+    const serialized = JSON.stringify(bridge.store.getSnapshot())
+    expect(serialized).not.toContain('qr:')
+    expect(serialized).not.toContain('private-registration-token')
+    expect(serialized).not.toContain('private-access-token')
+    expect(serialized).not.toContain('private-refresh-token')
+  })
+
+  it('clears private projections synchronously on destroy before late startup work resolves', async () => {
+    let resolveSession: (session: unknown) => void = () => {}
+    const sessionPromise = new Promise((resolve) => { resolveSession = resolve })
+    const bridge = createControllerBridge({
+      document,
+      location: { hash: '', search: '' },
+      window,
+      config: { isDevelopment: false },
+      auth: {
+        getSession() { return sessionPromise },
+        onAuthStateChange() { return () => {} },
+        async requestOtp() {},
+        async verifyEmailOtp() {},
+        async signOut() {},
+      },
+      data: services(),
+      offlineQueue: { list: () => [], enqueue() {}, removeTerminal() {}, clear() {} },
+    })
+    const starting = bridge.start()
+    bridge.store.views.renderAuth({ email: 'private@example.test', profile: { displayName: 'Private' } })
+    bridge.store.views.renderPerson({
+      connectionId: 'connection-1', attendeeId: 'attendee-1', displayName: 'Private', note: 'Sponsor note',
+    })
+    bridge.store.views.setSponsorNotesVisible(true)
+    const notifications: string[] = []
+    bridge.store.subscribe(() => notifications.push(JSON.stringify(bridge.store.getSnapshot())))
+    bridge.destroy()
+
+    expect(bridge.store.getSnapshot().auth.email).toBe('')
+    expect(bridge.store.getSnapshot().person).toBeNull()
+    expect(bridge.store.getSnapshot().sponsorNotesVisible).toBe(false)
+    expect(notifications.length).toBeGreaterThan(0)
+    for (const value of notifications) {
+      expect(value).not.toMatch(/private@example|Sponsor note/)
+    }
+
+    resolveSession({
+      user: { id: USER_ID, email: 'late@example.test' },
+      access_token: 'late-private-token',
+    })
+    await starting
+    expect(JSON.stringify(bridge.store.getSnapshot())).not.toMatch(/late@example|late-private-token|Sponsor note/)
+  })
+
+  it('atomically clears private projections before principal-clear notifications', async () => {
+    let authListener: ((event: string, session: unknown) => void) | null = null
+    const bridge = createControllerBridge({
+      document,
+      location: { hash: '', search: '' },
+      window,
+      config: { isDevelopment: false },
+      auth: {
+        async getSession() { return null },
+        onAuthStateChange(listener: (event: string, session: unknown) => void) {
+          authListener = listener
+          return () => {}
+        },
+        async requestOtp() {},
+        async verifyEmailOtp() {},
+        async signOut() {},
+      },
+      data: services(),
+      offlineQueue: { list: () => [], enqueue() {}, removeTerminal() {}, clear() {} },
+    })
+    await bridge.start()
+    bridge.store.views.renderAuth({ email: 'private@example.test', profile: { displayName: 'Private' } })
+    bridge.store.views.renderConnections([{ connectionId: 'connection-1', note: 'Private list note' }])
+    bridge.store.views.renderPerson({
+      connectionId: 'connection-1', attendeeId: 'attendee-1', displayName: 'Private', note: 'Private selected note',
+    })
+    bridge.store.views.renderSponsor({
+      sponsor: { id: 'sponsor-1', name: 'Private sponsor' }, count: 1, enabled: true, consent: true,
+    })
+    bridge.store.views.setSponsorNotesVisible(true)
+    const notifiedSnapshots: string[] = []
+    bridge.store.subscribe(() => notifiedSnapshots.push(JSON.stringify(bridge.store.getSnapshot())))
+
+    expect(authListener).not.toBeNull()
+    const notifyAuth = (listener: ((event: string, session: unknown) => void) | null) => {
+      if (!listener) throw new Error('auth listener was not installed')
+      listener('SIGNED_OUT', null)
+    }
+    notifyAuth(authListener)
+
+    expect(notifiedSnapshots.length).toBeGreaterThan(0)
+    for (const value of notifiedSnapshots) {
+      expect(value).not.toMatch(/private@example|Private list note|Private selected note|Private sponsor/)
+    }
+  })
+})

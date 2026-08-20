@@ -431,6 +431,40 @@ test('explicit controller actions expose the complete contract and match delegat
   assert.equal(direct.controller.getState().screen, delegated.controller.getState().screen);
 });
 
+test('controller can disable delegated DOM handlers without disabling state or auth subscriptions', async () => {
+  const document = new FakeDocument();
+  const views = viewSpy();
+  let authSubscribed = false;
+  const controller = appModule.createAppController({
+    document,
+    location: { hash: '', search: '' },
+    window: { addEventListener() {}, removeEventListener() {} },
+    config: { isDevelopment: false },
+    auth: {
+      async getSession() { return null; },
+      onAuthStateChange() {
+        authSubscribed = true;
+        return () => {};
+      },
+      async requestOtp() {}, async verifyEmailOtp() {}, async signOut() {},
+    },
+    data: completeServices(),
+    views,
+    offlineQueue: { list: () => [], enqueue() {}, removeTerminal() {}, clear() {} },
+    delegateDomEvents: false,
+  });
+
+  await controller.start();
+  const callsBeforeRoute = views.calls.length;
+  await controller.actions.route('event');
+
+  assert.equal(authSubscribed, true);
+  assert.ok(views.calls.length > callsBeforeRoute, 'state subscription should continue rendering');
+  for (const type of ['click', 'input', 'keydown', 'paste']) {
+    assert.equal(document.listeners.get(type)?.size ?? 0, 0, `${type} should not be delegated`);
+  }
+});
+
 test('createViews exposes the complete live view contract', () => {
   assert.equal(typeof viewsModule.createViews, 'function');
   const views = viewsModule.createViews(new FakeDocument());
