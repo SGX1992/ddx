@@ -1,0 +1,33 @@
+@import "tailwindcss";
+
+:root {
+  --ddx-night: #060606;
+  --ddx-yellow: #fff200;
+  --ddx-warm-paper: #f3f2ed;
+  --ddx-surface-white: #fffefa;
+  --ddx-ink: #11110f;
+  --ddx-muted: #72726d;
+  --ddx-linkedin: #0a66c2;
+  color: var(--ddx-warm-paper);
+  background: var(--ddx-night);
+  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", sans-serif;
+}
+
+html, body, #root {
+  min-height: 100%;
+  margin: 0;
+}
+
+[data-react-ddx] {
+  min-height: 100dvh;
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    scroll-behavior: auto !important;
+    transition-duration: 0.01ms !important;
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+  }
+}

@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { resolve } from 'node:path';
 import * as configModule from '../src/config.js';
 import viteConfig from '../vite.config.js';
 
@@ -60,6 +61,13 @@ test('exposes only approved Supabase variables to client modules', () => {
     'VITE_DDX_WIFI_NAME',
     'VITE_DDX_WIFI_PASSWORD',
   ]);
+});
+
+test('builds the legacy and parallel React HTML entries', () => {
+  assert.deepEqual(viteConfig.build.rollupOptions.input, {
+    legacy: resolve('design/ddx-connect-hardened.html'),
+    react: resolve('design/ddx-connect-react.html'),
+  });
 });
 
 test('provides the approved San Diego event links while leaving pending details unavailable', () => {
