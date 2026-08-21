@@ -31,7 +31,10 @@ function EventScreen({ actions, headingRef, id, view }: EventScreenProps) {
       <SafeAreaPage data-testid="active-safe-area">
         <div className="mx-auto w-full max-w-md px-5 pb-28 pt-20" data-testid="active-layout">
           <EventHeader event={view.event} headingRef={headingRef} />
-          <section className="mt-9 grid gap-3 text-white" data-testid="legacy-event-utilities">
+          <section
+            className="compact-event-utility-list mt-8 overflow-hidden rounded-[18px] border border-white/10 bg-[#111] text-white"
+            data-testid="legacy-event-utilities"
+          >
             <EventUtilityRow href={agendaUrl} icon={CalendarDays} label="Agenda" />
             <EventUtilityRow href={mapsUrl} icon={MapPin} label="Find venue" />
             <EventUtilityRow href={venueMapUrl} icon={Map} label="Venue map" />
