@@ -58,7 +58,7 @@ export function App({ bridge }: { bridge: ControllerBridge }) {
   }, [])
 
   return (
-    <div data-react-ddx>
+    <div className="ddx-mobile-shell" data-react-ddx>
       <Screen
         actions={bridge.actions}
         bridge={bridge}

@@ -11,7 +11,7 @@ function GlobalError({ error, onRetry }: GlobalErrorProps) {
   if (!error) return null
 
   return (
-    <div className="fixed inset-x-4 bottom-[max(92px,calc(var(--safe-area-bottom)+74px))] z-50">
+    <div className="ddx-mobile-fixed ddx-mobile-overlay fixed bottom-[max(92px,calc(var(--safe-area-bottom)+74px))] z-50">
       <StatusPanel title={error.title} variant="error">
         <p>{error.message}</p>
         {error.retryable && onRetry ? (

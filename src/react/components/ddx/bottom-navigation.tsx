@@ -31,7 +31,7 @@ function BottomNavigation({ actions, screen }: BottomNavigationProps) {
   return (
     <nav
       aria-label="Primary"
-      className="fixed inset-x-3 bottom-[calc(10px+var(--safe-area-bottom))] z-40 grid min-h-[68px] grid-cols-5 items-center rounded-[var(--radius-lg)] border border-white/10 bg-night px-1.5 py-1.5 text-white shadow-2xl"
+      className="ddx-mobile-fixed fixed bottom-[calc(10px+var(--safe-area-bottom))] z-40 grid min-h-[68px] grid-cols-5 items-center rounded-[var(--radius-lg)] border border-white/10 bg-night px-1.5 py-1.5 text-white shadow-2xl"
     >
       {items.map(({ icon: Icon, label, screen: destination }, index) => {
         const current = active === destination

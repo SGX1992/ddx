@@ -116,6 +116,20 @@ describe('DDX React shell', () => {
     expect(screen.getByRole('button', { name: 'Scan' })).toHaveClass('size-14')
   })
 
+  it('keeps the complete experience inside a mobile-width frame on wide viewports', () => {
+    const { container } = renderDdx({ screen: 'list' })
+    const shell = container.querySelector('[data-react-ddx]')
+    const navigation = screen.getByRole('navigation', { name: 'Primary' })
+    const css = readFileSync(resolve(process.cwd(), 'src/react/styles/globals.css'), 'utf8')
+
+    expect(shell).toHaveClass('ddx-mobile-shell')
+    expect(navigation).toHaveClass('ddx-mobile-fixed')
+    expect(navigation).not.toHaveClass('inset-x-3')
+    expect(css).toContain('--ddx-app-width: 430px;')
+    expect(css).toMatch(/\.ddx-mobile-shell\s*{[^}]*max-width:\s*var\(--ddx-app-width\);/s)
+    expect(css).toMatch(/\.ddx-mobile-fixed\s*{[^}]*width:\s*calc\(min\(100vw, var\(--ddx-app-width\)\) - \(2 \* var\(--ddx-fixed-gutter\)\)\);/s)
+  })
+
   it('adds ordinary screen spacing inside zero and nonzero safe-area insets', async () => {
     renderDdx({ screen: 'event' })
     const activeScreen = screen.getByTestId('screen-event')
