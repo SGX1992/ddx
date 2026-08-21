@@ -17,6 +17,10 @@ Set `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY` in `.env.local` to t
 
 The event hub reads its external destinations from `VITE_DDX_AGENDA_URL`, `VITE_DDX_MAPS_URL`, `VITE_DDX_VENUE_MAP_URL`, and `VITE_DDX_WHATSAPP_URL`. Set `VITE_DDX_WIFI_NAME` and `VITE_DDX_WIFI_PASSWORD` to enable the tap-to-copy Wi-Fi card. Missing optional destinations remain visibly unavailable rather than opening placeholder content.
 
+## Parallel React preview
+
+The migration candidate runs locally at `http://localhost:4173/design/ddx-connect-react.html`. The existing hardened page remains unchanged until the separately approved live cutover. Run `npm run test:react`, `npm run build`, `npm run audit:react`, and `npm run test:e2e` before comparing the React preview on a mobile device. The browser journeys use test-only synthetic projections and do not contact or write to Supabase.
+
 ## Email OTP
 
 Enter a reachable tester email on the sign-in screen. Retrieve the real six-digit one-time code from that inbox, enter it in the prototype, and complete the single onboarding screen. The synthetic prototype may create a test account for a new email; do not reuse a production attendee identity.

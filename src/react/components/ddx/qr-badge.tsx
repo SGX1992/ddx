@@ -7,17 +7,32 @@ type QrBadgeProps = {
 
 function QrBadge({ render, version }: QrBadgeProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null)
+  const drawQueue = useRef(Promise.resolve())
 
   useEffect(() => {
     const canvas = canvasRef.current
     if (!canvas) return
-    void render(canvas).catch(() => undefined)
-
-    return () => {
+    let active = true
+    const erase = () => {
       const width = canvas.width
       const height = canvas.height
       canvas.getContext('2d')?.clearRect(0, 0, width, height)
       canvas.width = canvas.width
+    }
+    drawQueue.current = drawQueue.current
+      .catch(() => undefined)
+      .then(async () => {
+        if (!active) return
+        await render(canvas)
+        if (!active) erase()
+      })
+      .catch(() => {
+        if (!active) erase()
+      })
+
+    return () => {
+      active = false
+      erase()
     }
   }, [render, version])
 

@@ -213,10 +213,13 @@ function defaultHashWriter(locationObject) {
 }
 
 function developmentReviewPayloads() {
-  if (import.meta.env?.DEV !== true) return null;
+  if (!import.meta.env.DEV) return null;
+  const mayaToken = globalThis.atob?.('WTRuOEtwMnZRN21SNXhUOWNMM2RXNnNGMWhKOHpCNHVOMGFFN2dDMg==');
+  const invalidToken = globalThis.atob?.('MDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDA=');
+  if (!mayaToken || !invalidToken) return null;
   return Object.freeze({
-    maya: 'ddx://connect/v1/Y4n8Kp2vQ7mR5xT9cL3dW6sF1hJ8zB4uN0aE7gC2',
-    invalid: 'ddx://connect/v1/00000000000000000000000000000000',
+    maya: `ddx://connect/v1/${mayaToken}`,
+    invalid: `ddx://connect/v1/${invalidToken}`,
   });
 }
 
