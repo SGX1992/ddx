@@ -6,8 +6,11 @@ import type { ControllerBridge } from '../controller-bridge'
 import type { DdxViewSnapshot } from '../model'
 import { AgendaScreen } from './agenda-screen'
 import { AuthErrorScreen, ConnectingScreen, NetworkErrorScreen } from './auth-recovery-screens'
+import { ConnectedScreen } from './connected-screen'
+import { DetailScreen } from './detail-screen'
 import { EventScreen } from './event-screen'
 import { HomeScreen } from './home-screen'
+import { ListScreen } from './list-screen'
 import { NotFoundScreen } from './not-found-screen'
 import { OnboardScreen } from './onboard-screen'
 import { PlaceholderScreen } from './placeholder-screen'
@@ -50,17 +53,11 @@ export const SCREEN_COMPONENTS = {
   scan: ({ headingRef, id }) => (
     <PlaceholderScreen heading="Scan a DDX badge" headingRef={headingRef} id={id} surface="event" />
   ),
-  connected: ({ headingRef, id }) => (
-    <PlaceholderScreen heading="You’re connected" headingRef={headingRef} id={id} surface="event" />
-  ),
+  connected: ConnectedScreen,
   sponsor: ({ headingRef, id }) => (
     <PlaceholderScreen heading="Sponsor capture" headingRef={headingRef} id={id} surface="event" />
   ),
-  list: ({ headingRef, id }) => (
-    <PlaceholderScreen heading="People" headingRef={headingRef} id={id} surface="utility" />
-  ),
-  detail: ({ headingRef, id }) => (
-    <PlaceholderScreen heading="Connection" headingRef={headingRef} id={id} surface="utility" />
-  ),
+  list: ListScreen,
+  detail: DetailScreen,
   settings: SettingsScreen,
 } satisfies Record<ScreenId, ScreenComponent>
