@@ -51,7 +51,7 @@ Make attendee discovery more useful and visually consistent while preserving the
 
 - Add a public `profile-photos` Storage bucket.
 - Object paths use the authenticated user's ID as the first folder segment.
-- Anyone may read profile photos; authenticated users may insert, update, or delete only objects inside their own folder.
+- The public bucket serves profile photos without a listing policy; authenticated users may upload or delete only objects inside their own folder.
 - Continue storing the final public URL in `attendee_profiles.avatar_url`.
 - Extend the event-directory database function to return `avatar_url`, `job_title`, `profile_tags`, and `attendee_type` in addition to the current public fields.
 - Do not add email or phone to the directory function.

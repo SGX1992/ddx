@@ -12,7 +12,7 @@
 
 ## Global Constraints
 
-- Profile photos are public; only their authenticated owner may insert, replace, or delete them.
+- Profile photos are served publicly without a bucket-listing policy; only their authenticated owner may upload or delete them.
 - Public directory results must never include email or phone.
 - Before connection, show photo, name, role, company, location, interests, LinkedIn, and attendee type.
 - After connection, email, phone when provided, and conversation prompt become available.
@@ -47,7 +47,7 @@
 - Modify: `supabase/tests/database-contract.sql`
 
 **Interfaces:**
-- Produces: public bucket `profile-photos` with public reads and owner-folder writes.
+- Produces: public bucket `profile-photos` with public object delivery and owner-folder uploads/deletes.
 - Produces: `search_event_directory(uuid, text)` rows with `avatar_url text`, `job_title text`, `profile_tags text[]`, and `attendee_type text`, while excluding contact fields.
 
 - [ ] **Step 1: Add failing database contract assertions**
@@ -68,7 +68,7 @@ select results_eq(
 );
 ```
 
-Add policy assertions for public `SELECT` and authenticated owner-folder `INSERT`, `UPDATE`, and `DELETE` on `storage.objects`.
+Add policy assertions for authenticated owner-folder `INSERT` and `DELETE` on `storage.objects`, and assert no public `SELECT` policy is created because public buckets already serve objects without granting bucket listing.
 
 - [ ] **Step 2: Run the database test to verify it fails**
 
@@ -94,23 +94,8 @@ on conflict (id) do update set
   file_size_limit = excluded.file_size_limit,
   allowed_mime_types = excluded.allowed_mime_types;
 
-create policy "profile photos are publicly readable"
-on storage.objects for select to public
-using (bucket_id = 'profile-photos');
-
 create policy "users upload their own profile photos"
 on storage.objects for insert to authenticated
-with check (
-  bucket_id = 'profile-photos'
-  and (storage.foldername(name))[1] = (select auth.uid())::text
-);
-
-create policy "users update their own profile photos"
-on storage.objects for update to authenticated
-using (
-  bucket_id = 'profile-photos'
-  and (storage.foldername(name))[1] = (select auth.uid())::text
-)
 with check (
   bucket_id = 'profile-photos'
   and (storage.foldername(name))[1] = (select auth.uid())::text
@@ -120,7 +105,7 @@ create policy "users delete their own profile photos"
 on storage.objects for delete to authenticated
 using (
   bucket_id = 'profile-photos'
-  and (storage.foldername(name))[1] = (select auth.uid())::text
+  and owner_id = (select auth.uid())::text
 );
 ```
 

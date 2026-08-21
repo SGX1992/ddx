@@ -752,6 +752,71 @@ begin
 end
 $contract$;
 
+do $contract$
+declare
+  directory_result text;
+begin
+  if not exists (
+    select 1
+    from storage.buckets
+    where id = 'profile-photos'
+      and name = 'profile-photos'
+      and public
+      and file_size_limit = 5242880
+      and allowed_mime_types = array['image/jpeg', 'image/png', 'image/webp']::text[]
+  ) then
+    raise exception 'database contract: profile-photos bucket is missing or unsafe';
+  end if;
+
+  if not exists (
+    select 1
+    from pg_catalog.pg_policies
+    where schemaname = 'storage'
+      and tablename = 'objects'
+      and policyname = 'users upload their own profile photos'
+      and cmd = 'INSERT'
+      and roles = array['authenticated']::name[]
+      and with_check like '%profile-photos%'
+      and with_check like '%storage.foldername%'
+      and with_check like '%auth.uid%'
+  ) then
+    raise exception 'database contract: profile photo upload policy is missing or unscoped';
+  end if;
+
+  if not exists (
+    select 1
+    from pg_catalog.pg_policies
+    where schemaname = 'storage'
+      and tablename = 'objects'
+      and policyname = 'users delete their own profile photos'
+      and cmd = 'DELETE'
+      and roles = array['authenticated']::name[]
+      and qual like '%profile-photos%'
+      and qual like '%owner_id%'
+      and qual like '%auth.uid%'
+  ) then
+    raise exception 'database contract: profile photo delete policy is missing or unscoped';
+  end if;
+
+  if exists (
+    select 1
+    from pg_catalog.pg_policies
+    where schemaname = 'storage'
+      and tablename = 'objects'
+      and cmd = 'SELECT'
+      and (coalesce(qual, '') like '%profile-photos%' or coalesce(with_check, '') like '%profile-photos%')
+  ) then
+    raise exception 'database contract: public photo bucket must not grant bucket listing';
+  end if;
+
+  select pg_catalog.pg_get_function_result('public.search_event_directory(uuid,text)'::regprocedure)
+  into directory_result;
+  if directory_result <> 'TABLE(attendee_id uuid, display_name text, company text, location text, linkedin_url text, avatar_url text, job_title text, profile_tags text[], attendee_type text, connection_id uuid, request_id uuid, request_status text, request_direction text)' then
+    raise exception 'database contract: unexpected public directory result shape %', directory_result;
+  end if;
+end
+$contract$;
+
 insert into auth.users (
   id,
   aud,

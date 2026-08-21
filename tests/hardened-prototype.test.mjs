@@ -23,6 +23,10 @@ const requestIndexMigrationPath = resolve(
   here,
   '../supabase/migrations/20260820181407_add_connect_request_requester_index.sql',
 );
+const publicProfileMigrationPath = resolve(
+  here,
+  '../supabase/migrations/20260821191542_add_public_profile_photos_and_directory_fields.sql',
+);
 
 function liveVerifierFixture({
   additionalConnectionIds = [],
@@ -732,8 +736,26 @@ test('unconnected directory search keeps role and interests server-side', () => 
   assert.match(directoryFunction, /profile\.job_title/);
   assert.match(directoryFunction, /array_to_string\(profile\.tags, ' '\)/);
   assert.doesNotMatch(returnedShape, /first_name|last_name|job_title|profile_tags|email|phone/);
-  assert.match(migration, /grant execute on function public\.search_event_directory\(uuid, text\) to authenticated/);
+  assert.match(migration, /grant execute on function public\.search_event_directory\(uuid, text\)\s+to authenticated/);
   assert.doesNotMatch(migration, /grant execute on function public\.search_event_directory\(uuid\) to/);
+});
+
+test('public profile photos use owner-scoped writes without exposing contact data or bucket listing', () => {
+  const migration = readFileSync(publicProfileMigrationPath, 'utf8');
+  const directoryFunction = migration.match(
+    /create function public\.search_event_directory[\s\S]*?(?=revoke all on function public\.search_event_directory)/,
+  )?.[0] ?? '';
+  const returnedShape = directoryFunction.match(/returns table \(([\s\S]*?)\)\s*language sql/)?.[1] ?? '';
+
+  assert.match(migration, /insert into storage\.buckets[\s\S]*?'profile-photos'[\s\S]*?true[\s\S]*?5242880/i);
+  assert.match(migration, /for insert\s+to authenticated[\s\S]*?storage\.foldername\(name\)[\s\S]*?auth\.uid\(\)/i);
+  assert.match(migration, /for delete\s+to authenticated[\s\S]*?owner_id\s*=\s*\(select auth\.uid\(\)\)::text/i);
+  assert.doesNotMatch(migration, /for select[\s\S]*?profile-photos/i);
+  for (const column of ['avatar_url text', 'job_title text', 'profile_tags text[]', 'attendee_type text']) {
+    assert.match(returnedShape, new RegExp(column.replace('[]', '\\[\\]')));
+  }
+  assert.doesNotMatch(returnedShape, /email|phone/);
+  assert.match(migration, /grant execute on function public\.search_event_directory\(uuid, text\)\s+to authenticated/);
 });
 
 test('connect request foreign keys keep deletion and lookup paths indexed', () => {
