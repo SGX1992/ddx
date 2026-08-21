@@ -43,13 +43,13 @@ function ProfileField({
 }: ProfileFieldProps) {
   const descriptionId = description ? `${name}-description` : undefined
   const controlClassName = cn(
-    'min-h-11 border-0 bg-transparent px-0 py-2 text-base font-semibold text-foreground shadow-none placeholder:text-muted-foreground focus-visible:ring-0 disabled:opacity-60',
+    'ddx-profile-control min-h-11 border-0 bg-transparent px-0 py-2 text-base font-semibold text-foreground shadow-none placeholder:text-muted-foreground focus-visible:ring-0 disabled:opacity-60',
     multiline && 'min-h-20 resize-y leading-relaxed',
     className,
   )
 
   return (
-    <div className="grid grid-cols-[44px_minmax(0,1fr)] items-start gap-3 border-b border-foreground/10 px-3 py-2.5 last:border-b-0 focus-within:bg-card/70">
+    <div className="grid grid-cols-[44px_minmax(0,1fr)] items-start gap-3 border-b border-foreground/10 px-3 py-2.5 last:border-b-0 focus-within:bg-primary/[0.06]">
       <IconFrame className="bg-foreground/[0.06]">
         {iconClassName ? (
           <span className={cn('flex size-11 items-center justify-center', iconClassName)}>

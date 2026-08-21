@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -168,6 +170,21 @@ afterEach(() => {
 })
 
 describe('DDX identity flows', () => {
+  it('uses a compact inset focus state for profile fields', () => {
+    renderIdentity({ profile: PROFILE, screen: 'settings' })
+    const firstName = screen.getByLabelText('First name')
+    const fieldRow = firstName.parentElement?.parentElement
+    const css = readFileSync(resolve('src/react/styles/globals.css'), 'utf8')
+    const focusRule = css.match(/\.ddx-profile-control:focus-visible\s*{([^}]*)}/s)?.[1] ?? ''
+
+    expect(firstName).toHaveClass('ddx-profile-control')
+    expect(fieldRow).toHaveClass('focus-within:bg-primary/[0.06]')
+    expect(focusRule).toMatch(/outline:\s*2px solid var\(--ddx-ink\) !important;/)
+    expect(focusRule).toMatch(/outline-offset:\s*-2px !important;/)
+    expect(focusRule).toMatch(/box-shadow:\s*inset 0 -3px 0 var\(--ddx-yellow\) !important;/)
+    expect(focusRule).not.toContain('0 0 0 6px')
+  })
+
   it('submits the current registration email and disables only its active request', async () => {
     const user = userEvent.setup()
     const request = deferred<unknown>()
