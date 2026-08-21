@@ -170,6 +170,32 @@ afterEach(() => {
 })
 
 describe('DDX identity flows', () => {
+  it('preserves the original black sign-in composition and clear button states', async () => {
+    const user = userEvent.setup()
+    renderIdentity()
+
+    const heading = screen.getByRole('heading', { name: 'Collect the room. San Diego ’26' })
+    const form = screen.getByRole('form', { name: 'DDX registration sign in' })
+    const email = screen.getByLabelText('Registration email')
+    const continueButton = screen.getByRole('button', { name: 'Continue' })
+    const alternateButton = screen.getByRole('button', { name: 'Ticket booked under someone else’s name?' })
+    const css = readFileSync(resolve('src/react/styles/globals.css'), 'utf8')
+
+    expect(heading).toHaveClass('text-[42px]', 'font-bold')
+    expect(heading).not.toHaveClass('font-extrabold')
+    expect(form).toHaveClass('ddx-entry-form')
+    expect(form).not.toHaveClass('bg-background')
+    expect(email).toHaveClass('ddx-entry-input')
+    expect(continueButton).toHaveClass('ddx-entry-primary')
+    expect(continueButton).toBeDisabled()
+    expect(alternateButton).toHaveAttribute('data-ddx-variant', 'ghost')
+    expect(css).toMatch(/\.ddx-entry-primary:not\(:disabled\)::before\s*{[^}]*background:\s*var\(--ddx-yellow\) !important;/s)
+    expect(css).toMatch(/\.ddx-entry-primary:disabled\s*{[^}]*opacity:\s*\.52;/s)
+
+    await user.type(email, 'person@example.test')
+    expect(continueButton).toBeEnabled()
+  })
+
   it('preserves the original compact DDX profile field focus treatment', () => {
     renderIdentity({ profile: PROFILE, screen: 'settings' })
     const firstName = screen.getByLabelText('First name')
@@ -446,9 +472,9 @@ describe('DDX identity flows', () => {
     teaser.unmount()
 
     const signedOut = renderIdentity({ screen: 'signin' })
-    expect(screen.getByText(/We’ll email a six-digit code/)).toHaveClass('text-foreground')
+    expect(screen.getByText(/We’ll email a six-digit code/)).toHaveClass('text-white/55')
     expect(screen.getByText('DDX Connect')).toHaveClass('text-white/70')
-    expect(contrastRatio('#B8B8B7', '#11110F')).toBeGreaterThanOrEqual(4.5)
+    expect(contrastRatio('#8F8F8F', '#060606')).toBeGreaterThanOrEqual(4.5)
     signedOut.unmount()
 
     renderIdentity({ profile: PROFILE, screen: 'signin' })

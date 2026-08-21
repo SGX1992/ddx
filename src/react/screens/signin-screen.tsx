@@ -61,14 +61,15 @@ function SignInScreen({ actions, headingRef, id, view }: SignInScreenProps) {
                 DDX Connect
               </p>
               <h1
-                className="mt-3 text-5xl font-extrabold leading-[0.9] tracking-[-0.055em]"
+                aria-label="Collect the room. San Diego ’26"
+                className="mt-3 text-[42px] font-bold leading-[0.94] tracking-[-0.06em]"
                 ref={headingRef}
                 tabIndex={-1}
               >
                 Collect
                 <br />
                 the room.
-                <span className="ddx-editorial mt-3 block text-2xl text-primary">
+                <span className="ddx-entry-editorial ddx-editorial mt-3 block text-[32px] text-primary">
                   San Diego ’26
                 </span>
               </h1>
@@ -95,7 +96,8 @@ function SignInScreen({ actions, headingRef, id, view }: SignInScreenProps) {
               </section>
             ) : (
               <form
-                className="grid gap-3 rounded-[var(--radius-lg)] bg-background p-4 text-foreground"
+                aria-label="DDX registration sign in"
+                className="ddx-entry-form grid gap-3"
                 onSubmit={(event) => {
                   event.preventDefault()
                   const submittedEmail = email.trim()
@@ -119,6 +121,7 @@ function SignInScreen({ actions, headingRef, id, view }: SignInScreenProps) {
               >
                 <DdxField
                   autoComplete="email"
+                  className="ddx-entry-input"
                   disabled={view.loading}
                   id="registration-email"
                   label="Registration email"
@@ -131,21 +134,21 @@ function SignInScreen({ actions, headingRef, id, view }: SignInScreenProps) {
                   value={email}
                 />
                 <DdxButton
-                  className="w-full"
+                  className="ddx-entry-primary w-full"
                   disabled={view.loading || requestPending || email.trim().length === 0}
                   type="submit"
                 >
                   {requestPending ? 'Sending code…' : 'Continue'}
                 </DdxButton>
                 <DdxButton
-                  className="w-full"
+                  className="ddx-entry-secondary w-full text-white/70"
                   onClick={() => void actions.route('notfound')}
                   type="button"
-                  variant="secondary"
+                  variant="ghost"
                 >
                   Ticket booked under someone else’s name?
                 </DdxButton>
-                <p className="text-center text-xs leading-relaxed text-foreground">
+                <p className="text-center text-xs leading-relaxed text-white/55">
                   We’ll email a six-digit code and sign-in link. No password needed.
                 </p>
               </form>

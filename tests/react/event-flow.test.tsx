@@ -102,10 +102,13 @@ describe('DDX Event, My QR, and Agenda', () => {
     })
 
     expect(screen.getByRole('heading', { name: 'DDX San Diego' })).toBeVisible()
+    expect(screen.getByTestId('legacy-event-utilities')).toHaveClass('text-white')
+    expect(screen.getByTestId('legacy-event-utilities')).not.toHaveClass('bg-background')
     expect(screen.getByRole('link', { name: 'Agenda' })).toHaveAttribute(
       'href',
       'https://www.ddxconference.com/agenda',
     )
+    expect(screen.getByRole('link', { name: 'Agenda' })).toHaveClass('bg-[#111]')
     expect(screen.getByRole('link', { name: 'Find venue' })).toHaveAttribute('target', '_blank')
     expect(screen.getByRole('link', { name: 'Find venue' })).toHaveAttribute(
       'rel',

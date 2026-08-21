@@ -95,6 +95,59 @@ body {
   font-weight: 600;
 }
 
+.ddx-entry-editorial {
+  font-weight: 500;
+}
+
+.ddx-entry-form label {
+  color: white;
+}
+
+.ddx-entry-input {
+  border-color: #33332f !important;
+  background: #191917 !important;
+  color: white !important;
+  box-shadow: none !important;
+}
+
+.ddx-entry-input::placeholder {
+  color: rgb(255 255 255 / 45%);
+}
+
+.ddx-entry-input:focus-visible {
+  border-color: var(--ddx-yellow) !important;
+  outline: 2px solid var(--ddx-yellow) !important;
+  outline-offset: 2px !important;
+  box-shadow: none !important;
+}
+
+.ddx-entry-primary {
+  color: var(--ddx-ink) !important;
+}
+
+.ddx-entry-primary::before,
+.ddx-entry-primary:focus-visible::before {
+  background: var(--ddx-yellow) !important;
+}
+
+.ddx-entry-primary:not(:disabled)::before {
+  background: var(--ddx-yellow) !important;
+}
+
+.ddx-entry-primary:disabled {
+  opacity: .52;
+}
+
+.ddx-entry-primary:focus-visible {
+  outline: 2px solid var(--ddx-yellow) !important;
+  outline-offset: 3px !important;
+  box-shadow: none !important;
+}
+
+.ddx-entry-secondary::before {
+  background: transparent !important;
+}
+
 :focus-visible:not([tabindex="-1"]) {
   outline: 3px solid var(--ddx-ink) !important;
   outline-offset: 3px !important;
