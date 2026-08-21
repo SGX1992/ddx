@@ -170,6 +170,16 @@ afterEach(() => {
 })
 
 describe('DDX identity flows', () => {
+  it('uses the supplied DDX logo in the sign-in header', () => {
+    renderIdentity()
+
+    const logo = screen.getByRole('img', { name: 'DDX' })
+
+    expect(logo.tagName).toBe('IMG')
+    expect(logo).toHaveAttribute('src', '/assets/ddx-logo.webp')
+    expect(logo).toHaveClass('h-[30px]', 'w-[92px]', 'invert')
+  })
+
   it('preserves the original black sign-in composition and clear button states', async () => {
     const user = userEvent.setup()
     renderIdentity()

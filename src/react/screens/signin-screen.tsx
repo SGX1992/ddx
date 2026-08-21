@@ -2,7 +2,6 @@ import { useRef, useState } from 'react'
 
 import { DdxButton } from '../components/ddx/ddx-button'
 import { DdxField } from '../components/ddx/ddx-field'
-import { DdxWordmark } from '../components/ddx/ddx-wordmark'
 import { SafeAreaPage } from '../components/ddx/safe-area-page'
 import { EventLens } from '../components/ddx/surfaces'
 import type { ScreenComponentProps } from './screen-registry'
@@ -50,7 +49,11 @@ function SignInScreen({ actions, headingRef, id, view }: SignInScreenProps) {
           data-testid="active-layout"
         >
           <header className="flex min-h-11 items-center justify-between gap-4">
-            <DdxWordmark />
+            <img
+              alt="DDX"
+              className="h-[30px] w-[92px] object-contain brightness-0 invert"
+              src="/assets/ddx-logo.webp"
+            />
             <span className="rounded-full border border-white/20 px-3 py-2 text-xs font-bold">
               San Diego ’26
             </span>
