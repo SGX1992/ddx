@@ -11,10 +11,13 @@ type ProfileFieldProps = {
   disabled?: boolean
   icon: React.ReactElement
   iconClassName?: string
+  inputMode?: React.HTMLAttributes<HTMLInputElement>['inputMode']
   label: React.ReactNode
   multiline?: boolean
   name: string
+  onBlur?: React.FocusEventHandler<HTMLInputElement | HTMLTextAreaElement>
   onChange: React.ChangeEventHandler<HTMLInputElement | HTMLTextAreaElement>
+  pattern?: string
   placeholder?: string
   readOnly?: boolean
   required?: boolean
@@ -29,10 +32,13 @@ function ProfileField({
   disabled,
   icon,
   iconClassName,
+  inputMode,
   label,
   multiline = false,
   name,
+  onBlur,
   onChange,
+  pattern,
   placeholder,
   readOnly,
   required,
@@ -70,6 +76,7 @@ function ProfileField({
             disabled={disabled}
             id={name}
             name={name}
+            onBlur={onBlur}
             onChange={onChange}
             placeholder={placeholder}
             readOnly={readOnly}
@@ -83,8 +90,11 @@ function ProfileField({
             className={controlClassName}
             disabled={disabled}
             id={name}
+            inputMode={inputMode}
             name={name}
+            onBlur={onBlur}
             onChange={onChange}
+            pattern={pattern}
             placeholder={placeholder}
             readOnly={readOnly}
             required={required}

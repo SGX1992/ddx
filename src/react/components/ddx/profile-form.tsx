@@ -48,6 +48,14 @@ const EMPTY_DRAFT: ProfileDraft = {
   profileTags: '',
 }
 
+const LINKEDIN_PATTERN = '(?:https://)?(?:[a-z0-9\\-]+\\.)*linkedin\\.com/in/.+'
+
+function normalizeLinkedInUrl(value: string): string {
+  const trimmed = value.trim()
+  if (!trimmed || /^[a-z][a-z\d+.-]*:\/\//i.test(trimmed)) return trimmed
+  return `https://${trimmed}`
+}
+
 function profileDraft(profile: ProfileView | null): ProfileDraft {
   if (!profile) return { ...EMPTY_DRAFT }
   return {
@@ -69,7 +77,7 @@ function profilePayload(draft: ProfileDraft): ProfileInput {
     jobTitle: draft.jobTitle.trim(),
     company: draft.company.trim(),
     location: draft.location.trim(),
-    linkedinUrl: draft.linkedinUrl.trim(),
+    linkedinUrl: normalizeLinkedInUrl(draft.linkedinUrl),
     profileTags: draft.profileTags
       .split(',')
       .map((tag) => tag.trim())
@@ -191,11 +199,14 @@ function ProfileForm({
           disabled={disabled}
           icon={<LinkedInIcon title="LinkedIn" />}
           iconClassName="bg-[#E8F2FC] text-linkedin"
+          inputMode="url"
           label="LinkedIn profile URL"
           name="profile-linkedin"
+          onBlur={(event) => updateDraft('linkedinUrl', normalizeLinkedInUrl(event.target.value))}
           onChange={(event) => updateDraft('linkedinUrl', event.target.value)}
+          pattern={LINKEDIN_PATTERN}
           placeholder="linkedin.com/in/you"
-          type="url"
+          type="text"
           value={activeDraft.linkedinUrl}
         />
         <ProfileField

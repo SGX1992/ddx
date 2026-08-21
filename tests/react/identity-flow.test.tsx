@@ -610,6 +610,34 @@ describe('DDX identity flows', () => {
     })
   })
 
+  it('accepts and normalizes a LinkedIn profile address without a scheme', async () => {
+    const user = userEvent.setup()
+    const { actions } = renderIdentity({ profile: PROFILE, screen: 'settings' })
+    const linkedin = screen.getByLabelText('LinkedIn profile URL')
+
+    await user.clear(linkedin)
+    await user.type(linkedin, 'linkedin.com/in/Sebastiangier')
+    await user.click(screen.getByRole('button', { name: 'Save profile' }))
+
+    expect(actions.saveProfile).toHaveBeenCalledWith(expect.objectContaining({
+      linkedinUrl: 'https://linkedin.com/in/Sebastiangier',
+    }))
+    expect(linkedin).toHaveValue('https://linkedin.com/in/Sebastiangier')
+  })
+
+  it('rejects a non-LinkedIn profile address before saving', async () => {
+    const user = userEvent.setup()
+    const { actions } = renderIdentity({ profile: PROFILE, screen: 'settings' })
+    const linkedin = screen.getByLabelText('LinkedIn profile URL')
+
+    await user.clear(linkedin)
+    await user.type(linkedin, 'https://example.com/profile')
+    await user.click(screen.getByRole('button', { name: 'Save profile' }))
+
+    expect(linkedin).toBeInvalid()
+    expect(actions.saveProfile).not.toHaveBeenCalled()
+  })
+
   it('uses the reviewed LinkedIn mark and explains each profile privacy boundary', () => {
     renderIdentity({ profile: PROFILE, screen: 'settings' })
 
