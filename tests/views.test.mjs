@@ -1535,6 +1535,92 @@ test('profile saves persist the exact editable LinkedIn value with discovery fie
   assert.equal(patches[0].linkedinUrl, 'https://www.linkedin.com/in/ari-updated');
 });
 
+test('profile photo saves upload before updating the profile', async () => {
+  const calls = [];
+  const base = completeServices();
+  const eventContext = await base.loadEventContext();
+  const controller = appModule.createAppController({
+    document: new FakeDocument(),
+    location: { hash: '#settings', search: '' },
+    window: { addEventListener() {}, removeEventListener() {} },
+    config: { isDevelopment: false }, client: {},
+    auth: {
+      async getSession() { return { user: { id: USER_ID, email: 'ari@example.com' } }; },
+      onAuthStateChange() { return () => {}; },
+      async requestOtp() {}, async verifyEmailOtp() {}, async signOut() {},
+    },
+    data: completeServices({
+      async loadEventContext() { return eventContext; },
+      async uploadProfilePhoto(photo) {
+        calls.push(['uploadProfilePhoto', photo]);
+        return { path: 'user/avatar-new.webp', publicUrl: 'https://images.example/new.webp' };
+      },
+      async updateProfile(patch) {
+        calls.push(['updateProfile', patch]);
+        return { ...eventContext.attendee, ...patch };
+      },
+      async removeProfilePhoto(path) { calls.push(['removeProfilePhoto', path]); },
+    }),
+    views: viewSpy(),
+    offlineQueue: { list: () => [], enqueue() {}, removeTerminal() {}, clear() {} },
+    renderQr: async () => {},
+  });
+  await controller.start();
+  const photo = new Blob(['photo'], { type: 'image/webp' });
+
+  await controller.saveProfile({
+    firstName: 'Ari', lastName: 'Person', jobTitle: '', company: '', location: '',
+    linkedinUrl: '', profileTags: [], conversationPrompt: '', avatarFile: photo,
+  });
+
+  assert.equal(calls[0][0], 'uploadProfilePhoto');
+  assert.equal(calls[0][1], photo);
+  assert.equal(calls[1][0], 'updateProfile');
+  assert.equal(calls[1][1].avatarUrl, 'https://images.example/new.webp');
+  assert.equal(calls.some(([name]) => name === 'removeProfilePhoto'), false);
+});
+
+test('a failed profile update removes only its newly uploaded photo', async () => {
+  const calls = [];
+  const controller = appModule.createAppController({
+    document: new FakeDocument(),
+    location: { hash: '#settings', search: '' },
+    window: { addEventListener() {}, removeEventListener() {} },
+    config: { isDevelopment: false }, client: {},
+    auth: {
+      async getSession() { return { user: { id: USER_ID, email: 'ari@example.com' } }; },
+      onAuthStateChange() { return () => {}; },
+      async requestOtp() {}, async verifyEmailOtp() {}, async signOut() {},
+    },
+    data: completeServices({
+      async uploadProfilePhoto() {
+        calls.push(['uploadProfilePhoto']);
+        return { path: 'user/avatar-new.webp', publicUrl: 'https://images.example/new.webp' };
+      },
+      async updateProfile() {
+        calls.push(['updateProfile']);
+        throw Object.assign(new Error('failed'), { code: 'network_error' });
+      },
+      async removeProfilePhoto(path) { calls.push(['removeProfilePhoto', path]); },
+    }),
+    views: viewSpy(),
+    offlineQueue: { list: () => [], enqueue() {}, removeTerminal() {}, clear() {} },
+    renderQr: async () => {},
+  });
+  await controller.start();
+
+  await controller.saveProfile({
+    firstName: 'Ari', lastName: 'Person', jobTitle: '', company: '', location: '',
+    linkedinUrl: '', profileTags: [], conversationPrompt: '',
+    avatarFile: new Blob(['photo'], { type: 'image/webp' }),
+  });
+
+  assert.deepEqual(calls.map(([name]) => name), [
+    'uploadProfilePhoto', 'updateProfile', 'removeProfilePhoto',
+  ]);
+  assert.deepEqual(calls.at(-1), ['removeProfilePhoto', 'user/avatar-new.webp']);
+});
+
 test('the camera adapter INVALID_QR callback routes to controlled invalid recovery', async () => {
   const document = new FakeDocument();
   document.register('[data-camera-view]', new FakeElement('video', document));

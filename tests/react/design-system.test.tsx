@@ -140,12 +140,12 @@ describe('DDX component system', () => {
     expect(screen.getByLabelText('Registration email')).toHaveClass('min-h-11')
   })
 
-  it('owns the three-chevron DDX wordmark', () => {
+  it('uses the supplied DDX wordmark asset', () => {
     const { container } = render(<DdxWordmark />)
 
-    expect(screen.getByLabelText('DDX')).toBeVisible()
-    expect(screen.getByText('DDX')).toBeVisible()
-    expect(container.querySelectorAll('svg path')).toHaveLength(3)
+    expect(screen.getByRole('img', { name: 'DDX' })).toBeVisible()
+    expect(screen.getByRole('img', { name: 'DDX' })).toHaveAttribute('src', '/assets/ddx-logo-black.png')
+    expect(container.querySelectorAll('img')).toHaveLength(1)
   })
 
   it('keeps utility and event content on their distinct surfaces', () => {

@@ -2,27 +2,18 @@ import * as React from 'react'
 
 import { cn } from '@/lib/utils'
 
-type DdxWordmarkProps = React.ComponentProps<'div'> & {
+type DdxWordmarkProps = React.ComponentProps<'img'> & {
   label?: string
 }
 
 function DdxWordmark({ className, label = 'DDX', ...props }: DdxWordmarkProps) {
   return (
-    <div
-      aria-label={label}
-      role="img"
-      className={cn('inline-flex items-center gap-2 text-current', className)}
+    <img
+      alt={label}
+      className={cn('h-7 w-auto object-contain', className)}
+      src="/assets/ddx-logo-black.png"
       {...props}
-    >
-      <svg aria-hidden="true" className="h-4 w-[43px] shrink-0" viewBox="0 0 43 16">
-        <path d="M0 0h5l8 8-8 8H0l8-8z" fill="currentColor" />
-        <path d="M15 0h5l8 8-8 8h-5l8-8z" fill="currentColor" />
-        <path d="M30 0h5l8 8-8 8h-5l8-8z" fill="var(--ddx-yellow)" />
-      </svg>
-      <span aria-hidden="true" className="text-[17px] font-extrabold tracking-[0.14em]">
-        DDX
-      </span>
-    </div>
+    />
   )
 }
 

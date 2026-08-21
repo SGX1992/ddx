@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { ChevronLeft, LogOut } from 'lucide-react'
 
 import { DdxButton } from '../components/ddx/ddx-button'
+import { DdxWordmark } from '../components/ddx/ddx-wordmark'
 import { ProfileForm } from '../components/ddx/profile-form'
 import { SafeAreaPage } from '../components/ddx/safe-area-page'
 import { UtilitySheet } from '../components/ddx/surfaces'
@@ -24,6 +25,7 @@ function SettingsScreen({ actions, headingRef, id, view }: SettingsScreenProps) 
           className="mx-auto w-full max-w-md px-5 pb-32 pt-5"
           data-testid="active-layout"
         >
+          <DdxWordmark className="mb-6 h-6" />
           <header className="grid grid-cols-[44px_minmax(0,1fr)_44px] items-start gap-3">
             <DdxButton
               aria-label="Close profile"

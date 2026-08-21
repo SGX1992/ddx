@@ -460,7 +460,7 @@ describe('DDX identity flows', () => {
       screen.getByText('What others receive'),
       screen.getByText('What people see when you connect'),
       screen.getByText('Comma-separated and searchable'),
-      screen.getByText(/Attendees see your name/),
+      screen.getByText(/Attendees see your photo/),
       screen.getByText('Updates your badge for new connections'),
     ]) expect(copy).toHaveClass('text-foreground')
     expect(screen.getByText('First name', { selector: 'label' })).toHaveClass('text-foreground')
@@ -645,10 +645,59 @@ describe('DDX identity flows', () => {
     expect(linkedinIcon).toHaveAttribute('viewBox', '0 0 24 24')
     expect(linkedinIcon?.closest('[data-profile-icon="linkedin"]')).toHaveClass('size-8', 'text-linkedin')
     expect(screen.getByText('Before you connect')).toBeVisible()
-    expect(screen.getByText(/name, company, location, and LinkedIn/i)).toBeVisible()
+    expect(screen.getByText(/photo, name, role, company, location, interests, LinkedIn, and attendee type/i)).toBeVisible()
     expect(screen.getByText('After you connect')).toBeVisible()
-    expect(screen.getByText(/email, and conversation prompt/i)).toBeVisible()
+    expect(screen.getByText(/email, phone when provided, and conversation prompt/i)).toBeVisible()
     expect(screen.getByText('Your notes stay private')).toBeVisible()
+  })
+
+  it('uses the supplied black DDX logo and offers an accessible profile photo editor', () => {
+    renderIdentity({
+      profile: { ...PROFILE, avatarUrl: 'https://images.example/gauravi.webp' },
+      screen: 'settings',
+    })
+
+    expect(screen.getByRole('img', { name: 'DDX' })).toHaveAttribute(
+      'src',
+      '/assets/ddx-logo-black.png',
+    )
+    expect(screen.getByRole('img', { name: 'Gauravi Linjara' })).toHaveAttribute(
+      'src',
+      'https://images.example/gauravi.webp',
+    )
+    expect(screen.getByRole('button', { name: 'Edit photo' })).toBeVisible()
+    expect(screen.getByLabelText('Profile photo')).toHaveAttribute(
+      'accept',
+      'image/jpeg,image/png,image/webp',
+    )
+  })
+
+  it('includes a prepared profile photo only after the attendee selects one', async () => {
+    const user = userEvent.setup()
+    const { actions } = renderIdentity({ profile: PROFILE, screen: 'settings' })
+    const photo = new File(['photo'], 'gauravi.png', { type: 'image/png' })
+
+    fireEvent.change(screen.getByLabelText('Profile photo'), { target: { files: [photo] } })
+    await screen.findByRole('img', { name: 'New profile photo preview' })
+    await user.click(screen.getByRole('button', { name: 'Save profile' }))
+
+    expect(actions.saveProfile).toHaveBeenCalledWith(expect.objectContaining({ avatarFile: photo }))
+  })
+
+  it('keeps the existing photo when a selected file is unsupported', async () => {
+    renderIdentity({
+      profile: { ...PROFILE, avatarUrl: 'https://images.example/current.webp' },
+      screen: 'settings',
+    })
+    const invalid = new File(['photo'], 'gauravi.gif', { type: 'image/gif' })
+
+    fireEvent.change(screen.getByLabelText('Profile photo'), { target: { files: [invalid] } })
+
+    expect(await screen.findByText('Choose a JPG, PNG, or WebP image.')).toBeVisible()
+    expect(screen.getByRole('img', { name: 'Gauravi Linjara' })).toHaveAttribute(
+      'src',
+      'https://images.example/current.webp',
+    )
   })
 
   it('limits comma-separated profile interests to ten nonempty trimmed tags', async () => {

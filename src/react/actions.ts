@@ -6,6 +6,7 @@ export type ProfileInput = {
   firstName: string; lastName: string; jobTitle: string; company: string
   location: string; linkedinUrl: string; profileTags: string[]
   conversationPrompt: string
+  avatarFile?: Blob
 }
 export type DdxActions = {
   route(screen: import('../state.js').ScreenId): Promise<void> | void

@@ -17,6 +17,7 @@ import { DdxButton } from './ddx-button'
 import { IconFrame } from './icon-frame'
 import { LinkedInIcon } from './linkedin-icon'
 import { ProfileField } from './profile-field'
+import { ProfilePhotoPicker } from './profile-photo-picker'
 
 type ProfileDraft = {
   company: string
@@ -70,8 +71,8 @@ function profileDraft(profile: ProfileView | null): ProfileDraft {
   }
 }
 
-function profilePayload(draft: ProfileDraft): ProfileInput {
-  return {
+function profilePayload(draft: ProfileDraft, avatarFile: Blob | null): ProfileInput {
+  const input: ProfileInput = {
     firstName: draft.firstName.trim(),
     lastName: draft.lastName.trim(),
     jobTitle: draft.jobTitle.trim(),
@@ -85,6 +86,8 @@ function profilePayload(draft: ProfileDraft): ProfileInput {
       .slice(0, 10),
     conversationPrompt: draft.conversationPrompt.trim(),
   }
+  if (avatarFile) input.avatarFile = avatarFile
+  return input
 }
 
 function ProfileForm({
@@ -103,6 +106,10 @@ function ProfileForm({
   const context = `${clearVersion}:${profileId}`
   const submitAttempt = useRef(0)
   const [pendingContext, setPendingContext] = useState<string | null>(null)
+  const [photoState, setPhotoState] = useState<{ context: string; photo: Blob | null }>(() => ({
+    context,
+    photo: null,
+  }))
   const versionChanged = draftState.clearVersion !== clearVersion
   const principalChanged = draftState.profileId !== profileId
   const activeDraft = versionChanged
@@ -113,6 +120,8 @@ function ProfileForm({
     submitAttempt.current += 1
     setDraftState({ clearVersion, draft: activeDraft, profileId })
   }
+  const activePhoto = photoState.context === context ? photoState.photo : null
+  if (photoState.context !== context) setPhotoState({ context, photo: null })
 
   const updateDraft = (field: keyof ProfileDraft, value: string) => {
     setDraftState({
@@ -133,13 +142,19 @@ function ProfileForm({
         if (disabled || submitting) return
         const attempt = ++submitAttempt.current
         setPendingContext(context)
-        void Promise.resolve(onSubmit(profilePayload(activeDraft)))
+        void Promise.resolve(onSubmit(profilePayload(activeDraft, activePhoto)))
           .catch(() => undefined)
           .finally(() => {
             if (attempt === submitAttempt.current) setPendingContext(null)
           })
       }}
     >
+      <ProfilePhotoPicker
+        currentUrl={profile?.avatarUrl ?? null}
+        disabled={disabled || submitting}
+        displayName={profile?.displayName || `${activeDraft.firstName} ${activeDraft.lastName}`.trim() || 'DDX attendee'}
+        onChange={(photo) => setPhotoState({ context, photo })}
+      />
       <div className="overflow-hidden rounded-[var(--radius-md)] border border-foreground/10 bg-card shadow-sm">
         <ProfileField
           autoComplete="given-name"
@@ -245,11 +260,10 @@ function ProfileForm({
         </h2>
         <div className="overflow-hidden rounded-[var(--radius-md)] border border-foreground/10 bg-card">
           <PrivacyRow icon={<Eye aria-hidden="true" />} title="Before you connect">
-            Attendees see your name, company, location, and LinkedIn. Role and interests can match a
-            search but stay off the card.
+            Attendees see your photo, name, role, company, location, interests, LinkedIn, and attendee type.
           </PrivacyRow>
           <PrivacyRow icon={<Mail aria-hidden="true" />} title="After you connect">
-            Your role, interests, email, and conversation prompt become available to that person.
+            Your email, phone when provided, and conversation prompt become available to that person.
           </PrivacyRow>
           <PrivacyRow icon={<NotebookPen aria-hidden="true" />} title="Your notes stay private">
             Only you can see the notes and follow-up tags you save about someone.

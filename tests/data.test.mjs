@@ -48,6 +48,43 @@ function service(client) {
   return createDataService(client, { now: () => new Date(NOW) });
 }
 
+function storageClient() {
+  const calls = [];
+  const bucket = {
+    async upload(path, photo, options) {
+      calls.push(['upload', path, photo, options]);
+      return { data: { path }, error: null };
+    },
+    getPublicUrl(path) {
+      calls.push(['getPublicUrl', path]);
+      return {
+        data: {
+          publicUrl: `https://project.supabase.co/storage/v1/object/public/profile-photos/${path}`,
+        },
+      };
+    },
+    async remove(paths) {
+      calls.push(['remove', paths]);
+      return { data: [], error: null };
+    },
+  };
+  return {
+    calls,
+    auth: {
+      async getUser() {
+        calls.push(['getUser']);
+        return { data: { user: { id: 'auth-user-1' } }, error: null };
+      },
+    },
+    storage: {
+      from(name) {
+        calls.push(['storage.from', name]);
+        return bucket;
+      },
+    },
+  };
+}
+
 function eventRow(overrides = {}) {
   return {
     event_id: 'event-1', event_slug: 'ddx-2026', event_name: 'DDX 2026',
@@ -264,6 +301,40 @@ test('updateProfile writes the approved identity, discovery tags, and self Linke
     ['from', 'attendee_contacts'],
     ['update', { linkedin_url: 'https://www.linkedin.com/in/ari-chen' }],
     ['eq', 'attendee_id', 'owner-a'], ['select', SELF_CONTACT_COLUMNS], ['single'],
+  ]);
+});
+
+test('uploadProfilePhoto writes a unique owner-scoped public object', async () => {
+  const client = storageClient();
+  const photo = new Blob(['photo'], { type: 'image/webp' });
+  const data = createDataService(client, {
+    now: () => new Date(NOW),
+    randomId: () => 'fixed-id',
+  });
+
+  assert.deepEqual(await data.uploadProfilePhoto(photo), {
+    path: 'auth-user-1/avatar-fixed-id.webp',
+    publicUrl: 'https://project.supabase.co/storage/v1/object/public/profile-photos/auth-user-1/avatar-fixed-id.webp',
+  });
+  assert.deepEqual(client.calls, [
+    ['getUser'],
+    ['storage.from', 'profile-photos'],
+    ['upload', 'auth-user-1/avatar-fixed-id.webp', photo, {
+      cacheControl: '3600', contentType: 'image/webp', upsert: false,
+    }],
+    ['getPublicUrl', 'auth-user-1/avatar-fixed-id.webp'],
+  ]);
+});
+
+test('removeProfilePhoto deletes exactly one previously uploaded object', async () => {
+  const client = storageClient();
+  const data = createDataService(client, { now: () => new Date(NOW) });
+
+  await data.removeProfilePhoto('auth-user-1/avatar-fixed-id.webp');
+
+  assert.deepEqual(client.calls, [
+    ['storage.from', 'profile-photos'],
+    ['remove', ['auth-user-1/avatar-fixed-id.webp']],
   ]);
 });
 

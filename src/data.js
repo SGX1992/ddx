@@ -177,7 +177,10 @@ function normalizeSponsorContext(row) {
   };
 }
 
-export function createDataService(client, { now = () => new Date() } = {}) {
+export function createDataService(
+  client,
+  { now = () => new Date(), randomId = () => crypto.randomUUID() } = {},
+) {
   async function loadPreferredEventRow(columns) {
     const active = unwrap(await client
       .from('my_event_context')
@@ -241,6 +244,39 @@ export function createDataService(client, { now = () => new Date() } = {}) {
 
   return {
     loadEventContext,
+
+    async uploadProfilePhoto(photo) {
+      const extensionByType = {
+        'image/jpeg': 'jpg',
+        'image/png': 'png',
+        'image/webp': 'webp',
+      };
+      const extension = extensionByType[photo?.type];
+      if (!extension) throw new TypeError('Unsupported profile photo type');
+      const auth = unwrap(await client.auth.getUser());
+      const userId = auth?.user?.id;
+      if (!userId) {
+        throw Object.assign(new Error('Authenticated user is unavailable'), {
+          code: 'SESSION_EXPIRED',
+        });
+      }
+      const path = `${userId}/avatar-${randomId()}.${extension}`;
+      const bucket = client.storage.from('profile-photos');
+      unwrap(await bucket.upload(path, photo, {
+        cacheControl: '3600',
+        contentType: photo.type,
+        upsert: false,
+      }));
+      const publicUrl = bucket.getPublicUrl(path)?.data?.publicUrl;
+      if (typeof publicUrl !== 'string' || !publicUrl) {
+        throw new Error('Profile photo URL is unavailable');
+      }
+      return { path, publicUrl };
+    },
+
+    async removeProfilePhoto(path) {
+      unwrap(await client.storage.from('profile-photos').remove([path]));
+    },
 
     async loadAgenda(eventId) {
       const rows = unwrap(await client

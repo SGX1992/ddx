@@ -919,7 +919,16 @@ export function createAppController(options = {}) {
   async function saveProfile(values, { onboarding = false } = {}) {
     const patch = sanitizeProfilePatch(values);
     const saveGeneration = generation;
+    let uploadedPhoto = null;
     try {
+      if (values?.avatarFile instanceof Blob) {
+        uploadedPhoto = await data.uploadProfilePhoto(values.avatarFile);
+        if (destroyed || saveGeneration !== generation) {
+          if (uploadedPhoto?.path) await data.removeProfilePhoto(uploadedPhoto.path);
+          return null;
+        }
+        patch.avatarUrl = uploadedPhoto.publicUrl;
+      }
       const response = normalizeProfile(await data.updateProfile(patch));
       if (destroyed || saveGeneration !== generation) return null;
       const updated = response;
@@ -937,6 +946,11 @@ export function createAppController(options = {}) {
       if (onboarding && store.getState().session) await route('home');
       return updated;
     } catch (error) {
+      if (uploadedPhoto?.path) {
+        try {
+          await data.removeProfilePhoto(uploadedPhoto.path);
+        } catch {}
+      }
       if (destroyed || saveGeneration !== generation) return null;
       showFailure(error);
       return null;
