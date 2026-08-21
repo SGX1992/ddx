@@ -4,7 +4,10 @@ import type { ScreenId } from '../../state.js'
 import type { DdxActions } from '../actions'
 import type { ControllerBridge } from '../controller-bridge'
 import type { DdxViewSnapshot } from '../model'
+import { AgendaScreen } from './agenda-screen'
 import { AuthErrorScreen, ConnectingScreen, NetworkErrorScreen } from './auth-recovery-screens'
+import { EventScreen } from './event-screen'
+import { HomeScreen } from './home-screen'
 import { NotFoundScreen } from './not-found-screen'
 import { OnboardScreen } from './onboard-screen'
 import { PlaceholderScreen } from './placeholder-screen'
@@ -41,15 +44,9 @@ export const SCREEN_COMPONENTS = {
   camperm: ({ headingRef, id }) => (
     <PlaceholderScreen heading="Use your camera to read a DDX badge" headingRef={headingRef} id={id} surface="utility" />
   ),
-  home: ({ headingRef, id }) => (
-    <PlaceholderScreen heading="My QR" headingRef={headingRef} id={id} surface="utility" />
-  ),
-  agenda: ({ headingRef, id }) => (
-    <PlaceholderScreen heading="Agenda" headingRef={headingRef} id={id} surface="event" />
-  ),
-  event: ({ headingRef, id }) => (
-    <PlaceholderScreen heading="Your DDX event" headingRef={headingRef} id={id} surface="event" />
-  ),
+  home: HomeScreen,
+  agenda: AgendaScreen,
+  event: EventScreen,
   scan: ({ headingRef, id }) => (
     <PlaceholderScreen heading="Scan a DDX badge" headingRef={headingRef} id={id} surface="event" />
   ),

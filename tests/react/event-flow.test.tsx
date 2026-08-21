@@ -1,0 +1,183 @@
+import { act, cleanup, screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+
+import { renderDdx } from '../../src/react/test/render-ddx'
+
+const EVENT = {
+  id: '11111111-1111-4111-8111-111111111111',
+  slug: 'san-diego-26',
+  name: 'DDX San Diego',
+  startsAt: '2026-09-17T16:00:00.000Z',
+  endsAt: '2026-09-18T01:00:00.000Z',
+  timezone: 'America/Los_Angeles',
+  venue: 'Park & Market',
+  city: 'San Diego, CA',
+  status: 'active',
+}
+
+const AGENDA = [
+  {
+    id: '21111111-1111-4111-8111-111111111111',
+    eventId: EVENT.id,
+    title: 'Research systems',
+    description: 'Build a durable research practice.',
+    startsAt: '2026-09-17T17:00:00.000Z',
+    endsAt: '2026-09-17T17:45:00.000Z',
+    location: 'Main Stage',
+    track: 'Main Stage',
+    speakerNames: ['Maya Chen'],
+    status: 'live',
+    saved: false,
+  },
+  {
+    id: '31111111-1111-4111-8111-111111111111',
+    eventId: EVENT.id,
+    title: 'Designing with evidence',
+    description: 'A practical workshop.',
+    startsAt: '2026-09-17T17:00:00.000Z',
+    endsAt: '2026-09-17T17:45:00.000Z',
+    location: 'Workshop Room',
+    track: 'Workshop',
+    speakerNames: ['Jordan Reyes'],
+    status: 'upcoming',
+    saved: true,
+  },
+  {
+    id: '41111111-1111-4111-8111-111111111111',
+    eventId: EVENT.id,
+    title: 'Morning welcome',
+    description: null,
+    startsAt: '2026-09-17T16:00:00.000Z',
+    endsAt: '2026-09-17T16:30:00.000Z',
+    location: 'Foyer',
+    track: 'Foyer',
+    speakerNames: [],
+    status: 'past',
+    saved: false,
+  },
+] as const
+
+afterEach(() => {
+  cleanup()
+  vi.restoreAllMocks()
+})
+
+describe('DDX Event, My QR, and Agenda', () => {
+  it('opens only validated event utilities and copies available venue Wi-Fi', async () => {
+    const user = userEvent.setup()
+    const { actions, store } = renderDdx({ screen: 'event' })
+
+    act(() => {
+      store.views.renderEvent({ event: EVENT, agendaCount: AGENDA.length, nextSession: AGENDA[0] })
+      store.views.renderEventHub({
+        agendaUrl: 'https://www.ddxconference.com/agenda',
+        mapsUrl: 'https://maps.google.com/?q=Park+Market',
+        venueMapUrl: 'javascript:alert(1)',
+        whatsappUrl: 'http://example.test/not-secure',
+        wifiName: 'Park & Market Guest',
+        wifiPassword: 'private-password',
+      })
+    })
+
+    expect(screen.getByRole('heading', { name: 'DDX San Diego' })).toBeVisible()
+    expect(screen.getByRole('link', { name: 'Agenda' })).toHaveAttribute(
+      'href',
+      'https://www.ddxconference.com/agenda',
+    )
+    expect(screen.getByRole('link', { name: 'Find venue' })).toHaveAttribute('target', '_blank')
+    expect(screen.getByRole('link', { name: 'Find venue' })).toHaveAttribute(
+      'rel',
+      'noopener noreferrer',
+    )
+    expect(screen.queryByRole('link', { name: 'Venue map' })).toBeNull()
+    expect(screen.getByText('Venue map').closest('[aria-disabled="true"]')).not.toBeNull()
+    expect(screen.queryByRole('link', { name: 'WhatsApp group' })).toBeNull()
+
+    await user.click(screen.getByRole('button', { name: /copy.*Wi-Fi/i }))
+    expect(actions.copyWifi).toHaveBeenCalledOnce()
+    expect(screen.getByText('Park & Market Guest')).toBeVisible()
+  })
+
+  it('renders unavailable event utilities as disabled non-links', () => {
+    const { store } = renderDdx({ screen: 'event' })
+
+    act(() => {
+      store.views.renderEvent({ event: EVENT })
+      store.views.renderEventHub({})
+    })
+
+    expect(screen.queryByRole('link', { name: 'Agenda' })).toBeNull()
+    expect(screen.getByText('Agenda').closest('[aria-disabled="true"]')).not.toBeNull()
+    expect(screen.getByRole('button', { name: /copy.*Wi-Fi/i })).toBeDisabled()
+  })
+
+  it('keeps the private QR payload outside React and erases the canvas backing store', async () => {
+    const clearRect = vi.fn()
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({ clearRect } as never)
+    const drawQr = vi.fn(async (canvas: HTMLCanvasElement) => {
+      canvas.width = 280
+      canvas.height = 280
+    })
+    const rendered = renderDdx({ screen: 'home' })
+    vi.mocked(rendered.bridge.renderMyQr).mockImplementation(async (canvas) => {
+      await rendered.store.takeQrRenderer()?.(canvas)
+    })
+
+    await act(async () => {
+      await rendered.store.views.renderMyQr({
+        payload: 'ddx://connect/v1/private-value',
+        drawQr,
+      })
+    })
+
+    const canvas = screen.getByRole('img', { name: 'Your DDX QR code' }) as HTMLCanvasElement
+    await waitFor(() => expect(drawQr).toHaveBeenCalledWith(canvas, 'ddx://connect/v1/private-value'))
+    expect(rendered.container.innerHTML).not.toContain('ddx://connect/v1/private-value')
+    expect(rendered.container.querySelectorAll('canvas')).toHaveLength(1)
+
+    const previousWidth = canvas.width
+    rendered.unmount()
+    expect(clearRect).toHaveBeenCalledWith(0, 0, previousWidth, canvas.height)
+    expect(canvas.width).toBe(previousWidth)
+  })
+
+  it('keeps agenda search and filters controlled and sends exact save actions', async () => {
+    const user = userEvent.setup()
+    const { actions, store } = renderDdx({ screen: 'agenda' })
+
+    act(() => {
+      store.views.renderEvent({ event: EVENT })
+      store.views.renderAgenda(AGENDA, { query: '', filter: 'all' })
+    })
+
+    await user.type(screen.getByRole('searchbox', { name: 'Search sessions' }), 'research')
+    expect(actions.setAgendaQuery).toHaveBeenLastCalledWith('research')
+
+    await user.click(screen.getByRole('button', { name: 'My schedule' }))
+    expect(actions.setAgendaFilter).toHaveBeenCalledWith('mine')
+
+    await user.click(screen.getByRole('button', { name: 'Save Research systems' }))
+    expect(actions.toggleAgenda).toHaveBeenCalledWith(AGENDA[0].id)
+  })
+
+  it('groups exact start times and exposes live, upcoming, and past session states', () => {
+    const { store } = renderDdx({ screen: 'agenda' })
+
+    act(() => {
+      store.views.renderEvent({ event: EVENT })
+      store.views.renderAgenda(AGENDA, { query: '', filter: 'all' })
+    })
+
+    const liveSlot = screen.getByTestId(`agenda-slot-${AGENDA[0].startsAt}`)
+    expect(within(liveSlot).getByText('Live')).toBeVisible()
+    expect(within(liveSlot).getByText('Research systems')).toBeVisible()
+    expect(within(liveSlot).getByText('Designing with evidence')).toBeVisible()
+    expect(screen.getByTestId(`agenda-slot-${AGENDA[2].startsAt}`)).toHaveTextContent('Past')
+    expect(screen.getByRole('button', { name: 'Remove Designing with evidence' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    )
+    expect(screen.getByTestId('agenda-list')).toHaveClass('min-w-0')
+  })
+})
