@@ -1,11 +1,12 @@
 import { useEffect, useRef } from 'react'
 
 type QrBadgeProps = {
+  attendeeType?: string | null
   render: (canvas: HTMLCanvasElement) => Promise<void>
   version: number
 }
 
-function QrBadge({ render, version }: QrBadgeProps) {
+function QrBadge({ attendeeType, render, version }: QrBadgeProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const drawQueue = useRef(Promise.resolve())
 
@@ -41,7 +42,7 @@ function QrBadge({ render, version }: QrBadgeProps) {
       <span aria-hidden="true" className="absolute -left-3 top-1/2 size-6 -translate-y-1/2 rounded-full bg-night" />
       <span aria-hidden="true" className="absolute -right-3 top-1/2 size-6 -translate-y-1/2 rounded-full bg-night" />
       <div className="border-b border-dashed border-foreground/20 pb-5 text-center">
-        <p className="text-xs font-extrabold uppercase tracking-[0.18em]">DDX ’26 · Attendee</p>
+        <p className="text-xs font-extrabold uppercase tracking-[0.18em]">DDX ’26 · {attendeeType || 'Attendee'}</p>
       </div>
       <div className="flex min-h-[292px] items-center justify-center py-5">
         <canvas

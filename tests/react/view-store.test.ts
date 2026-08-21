@@ -35,11 +35,21 @@ describe('React view store', () => {
     store.views.renderDirectory([{
       attendeeId: 'attendee-2',
       displayName: 'Public Person',
+      avatarUrl: 'https://images.example/public.webp',
+      jobTitle: 'Design lead',
+      profileTags: ['Service design'],
+      attendeeType: 'Speaker',
       email: 'must-not-project@example.test',
       phone: '+15555550101',
       note: 'Must not project',
       tags: ['Private tag'],
     }] as never)
+    expect(store.getSnapshot().directory[0]).toMatchObject({
+      avatarUrl: 'https://images.example/public.webp',
+      jobTitle: 'Design lead',
+      profileTags: ['Service design'],
+      attendeeType: 'Speaker',
+    })
     store.views.renderPerson({
       connectionId: 'connection-1',
       attendeeId: 'attendee-1',

@@ -342,12 +342,16 @@ test('loadDirectory returns only the approved public attendee and request fields
   const client = fakeClient([{ data: [{
     attendee_id: 'attendee-2', display_name: 'Maya Chen', company: 'Dscout',
     location: 'San Diego', linkedin_url: 'https://www.linkedin.com/in/maya', connection_id: null,
+    avatar_url: 'https://images.example/maya.webp', job_title: 'Head of Design',
+    profile_tags: ['product design'], attendee_type: 'Partner',
     request_id: 'request-1', request_status: 'pending', request_direction: 'incoming',
   }], error: null }]);
 
   assert.deepEqual(await service(client).loadDirectory('event-1', 'AI agents'), [{
     attendeeId: 'attendee-2', displayName: 'Maya Chen', company: 'Dscout',
     location: 'San Diego', linkedinUrl: 'https://www.linkedin.com/in/maya',
+    avatarUrl: 'https://images.example/maya.webp', jobTitle: 'Head of Design',
+    profileTags: ['product design'], attendeeType: 'Partner',
     connectionId: null, requestId: 'request-1', requestStatus: 'pending',
     requestDirection: 'incoming',
   }]);

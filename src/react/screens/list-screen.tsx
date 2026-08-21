@@ -23,7 +23,7 @@ function matchesConnection(person: ConnectionView, query: string) {
 function matchesDirectory(person: DirectoryPersonView, query: string) {
   const needle = query.trim().toLowerCase()
   if (!needle) return true
-  return [person.displayName, person.company, person.location]
+  return [person.displayName, person.jobTitle, person.company, person.location, person.attendeeType, ...person.profileTags]
     .filter(Boolean)
     .some((value) => String(value).toLowerCase().includes(needle))
 }

@@ -171,6 +171,12 @@ function normalizeDirectoryPerson(row) {
     company: optionalText(row.company),
     location: optionalText(row.location),
     linkedinUrl: optionalText(row.linkedinUrl),
+    avatarUrl: optionalText(row.avatarUrl),
+    jobTitle: optionalText(row.jobTitle),
+    profileTags: Array.isArray(row.profileTags)
+      ? row.profileTags.map(requiredText).filter(Boolean)
+      : [],
+    attendeeType: optionalText(row.attendeeType),
     connectionId: row.connectionId ? canonicalId(row.connectionId) : null,
     requestId: row.requestId ? canonicalId(row.requestId) : null,
     requestStatus: ['pending', 'accepted', 'declined'].includes(row.requestStatus)
@@ -275,6 +281,7 @@ export function createAppController(options = {}) {
   let currentPrincipalId = null;
   let fullSession = null;
   let registrationPayload = null;
+  let registrationView = null;
   let pendingPayload = null;
   let currentEmail = '';
   let otpRequestAttemptId = 0;
@@ -362,7 +369,7 @@ export function createAppController(options = {}) {
 
   function renderPrivateEmpty() {
     views.renderAuth({ email: '', currentUser: null, profile: null, clearSensitive: true });
-    views.renderEvent({ event: null, currentUser: null, nextSession: null, agendaCount: 0 });
+    views.renderEvent({ event: null, registration: null, currentUser: null, nextSession: null, agendaCount: 0 });
     views.renderAgenda([], { query: '', filter: 'all' });
     views.renderConnections([], { query: '', eventName: 'your event' });
     views.renderDirectory?.([], { query: '', hasConnections: false });
@@ -468,7 +475,7 @@ export function createAppController(options = {}) {
       ?? null;
 
     views.renderAuth({ email: currentEmail, currentUser: profile, profile });
-    views.renderEvent({ event, currentUser: profile, nextSession, agendaCount: agenda.length });
+    views.renderEvent({ event, registration: registrationView, currentUser: profile, nextSession, agendaCount: agenda.length });
     views.renderEventHub?.(eventHub);
     views.renderAgenda(agenda, { query: agendaQuery, filter: agendaFilter });
     views.renderConnections(connections, {
@@ -540,6 +547,7 @@ export function createAppController(options = {}) {
     currentPrincipalId = null;
     fullSession = null;
     registrationPayload = null;
+    registrationView = null;
     pendingPayload = null;
     currentEmail = '';
     otpRequestAttemptId += 1;
@@ -608,6 +616,10 @@ export function createAppController(options = {}) {
     registrationPayload = eventContext.registration?.qrToken
       ? `ddx://connect/v1/${eventContext.registration.qrToken}`
       : null;
+    registrationView = {
+      attendeeType: optionalText(eventContext.registration?.attendeeType),
+      badgeNumber: optionalText(eventContext.registration?.badgeNumber),
+    };
     return { event, profile, agenda, people, sponsor, directory };
   }
 
@@ -1722,6 +1734,7 @@ export function createAppController(options = {}) {
     sponsorMode = false;
     setSponsorNotesVisible(false);
     registrationPayload = null;
+    registrationView = null;
     pendingPayload = null;
     fullSession = null;
   }

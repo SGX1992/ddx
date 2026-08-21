@@ -78,23 +78,30 @@ function DirectoryCard({ actions, person }: DirectoryCardProps) {
   return (
     <article aria-label={person.displayName} className="min-w-0 rounded-2xl border border-foreground/10 bg-card p-3 shadow-sm">
       <PersonRow
-        action={requestAction}
+        action={(
+          <>
+            {linkedin ? (
+              <a
+                aria-label={`Open ${person.displayName} on LinkedIn`}
+                className="flex size-11 items-center justify-center rounded-full border border-linkedin/25 text-linkedin transition-colors hover:bg-linkedin/10"
+                href={linkedin}
+                rel="noopener noreferrer"
+                target="_blank"
+              >
+                <LinkedInIcon aria-hidden="true" className="size-[18px]" />
+              </a>
+            ) : null}
+            {requestAction}
+          </>
+        )}
+        attendeeType={person.attendeeType}
+        avatarUrl={person.avatarUrl}
         company={person.company}
         displayName={person.displayName}
         location={person.location}
+        role={person.jobTitle}
+        tags={person.profileTags}
       />
-      {linkedin ? (
-        <a
-          aria-label={`Open ${person.displayName} on LinkedIn`}
-          className="mt-2 inline-flex min-h-11 items-center gap-2 rounded-full px-2 text-xs font-extrabold text-linkedin"
-          href={linkedin}
-          rel="noopener noreferrer"
-          target="_blank"
-        >
-          <LinkedInIcon aria-hidden="true" />
-          LinkedIn
-        </a>
-      ) : null}
     </article>
   )
 }

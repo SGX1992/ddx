@@ -11,6 +11,7 @@ function HomeScreen({ bridge, headingRef, id, view }: HomeScreenProps) {
   const eventDate = view.event?.startsAt
     ? new Intl.DateTimeFormat('en-US', { month: 'long', day: 'numeric', timeZone: view.event.timezone || 'UTC' }).format(new Date(view.event.startsAt))
     : 'Event date'
+  const attendeeName = view.auth.profile?.displayName.trim() || 'My QR'
 
   return (
     <EventLens aria-hidden="false" className="min-h-dvh overflow-hidden" data-testid={`screen-${id}`} id={id}>
@@ -33,9 +34,9 @@ function HomeScreen({ bridge, headingRef, id, view }: HomeScreenProps) {
           <div className="relative -mt-[26px] min-h-[calc(100dvh-210px)] rounded-t-[30px] bg-background px-5 pb-32 pt-6 text-foreground">
             <div className="mb-5 text-center">
               <p className="text-xs font-extrabold uppercase tracking-[0.18em] text-foreground/60">Your badge</p>
-              <h1 className="mt-1 text-[34px] font-extrabold tracking-[-0.05em]" ref={headingRef} tabIndex={-1}>My QR</h1>
+              <h1 className="mt-1 text-[34px] font-extrabold tracking-[-0.05em]" ref={headingRef} tabIndex={-1}>{attendeeName}</h1>
             </div>
-            <QrBadge render={bridge.renderMyQr} version={view.myQrVersion} />
+            <QrBadge attendeeType={view.registration?.attendeeType} render={bridge.renderMyQr} version={view.myQrVersion} />
             <p className="mx-auto mt-4 max-w-[300px] text-center text-[13.5px] leading-5 text-muted-foreground">
               <b className="text-foreground">One person scans.</b> The connection is saved for both of you, with the moment and session attached.
             </p>

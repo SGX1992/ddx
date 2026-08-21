@@ -13,6 +13,10 @@ const PUBLIC_MAYA = {
   company: 'Dscout',
   location: 'San Diego, CA',
   linkedinUrl: 'https://www.linkedin.com/in/mayachen',
+  avatarUrl: 'https://images.example/maya.webp',
+  jobTitle: 'Head of Design',
+  profileTags: ['product design', 'research systems'],
+  attendeeType: 'Partner',
   connectionId: null,
   requestId: null,
   requestStatus: null,
@@ -39,6 +43,7 @@ const CONNECTED_MAYA = {
 
 const MAYA_PERSON = {
   ...CONNECTED_MAYA,
+  avatarUrl: 'https://images.example/maya-connected.webp',
   email: 'maya@example.test',
   phone: '+1 619 555 0142',
   linkedinUrl: 'https://www.linkedin.com/in/mayachen',
@@ -61,9 +66,15 @@ describe('DDX People and connection privacy', () => {
     act(() => store.views.renderDirectory([PUBLIC_MAYA], { query: '' }))
 
     const card = screen.getByRole('article', { name: 'Maya Chen' })
-    expect(within(card).getByText('Dscout')).toBeVisible()
+    expect(within(card).getByText('Head of Design · Dscout')).toBeVisible()
+    expect(within(card).getByText('Partner')).toBeVisible()
+    expect(within(card).getByRole('img', { name: 'Maya Chen' })).toHaveAttribute('src', PUBLIC_MAYA.avatarUrl)
     expect(within(card).getByText('San Diego, CA')).toBeVisible()
-    expect(within(card).getByRole('link', { name: 'Open Maya Chen on LinkedIn' })).toHaveClass('text-linkedin')
+    const linkedin = within(card).getByRole('link', { name: 'Open Maya Chen on LinkedIn' })
+    expect(linkedin).toHaveClass('text-linkedin', 'rounded-full')
+    expect(linkedin.parentElement).toContainElement(
+      within(card).getByRole('button', { name: 'Request to connect with Maya Chen' }),
+    )
     expect(container).not.toHaveTextContent('maya@example.test')
     expect(container).not.toHaveTextContent('+1 619')
 
@@ -115,7 +126,7 @@ describe('DDX People and connection privacy', () => {
 
     await user.type(screen.getByRole('searchbox', { name: 'Search people' }), 'research systems')
     expect(actions.setPeopleQuery).toHaveBeenLastCalledWith('research systems')
-    expect(screen.getByText('Maya Chen')).toBeVisible()
+    expect(screen.getAllByText('Maya Chen')).toHaveLength(2)
   })
 
   it('shows private details only for a connected person and wires contact actions', async () => {
@@ -125,6 +136,7 @@ describe('DDX People and connection privacy', () => {
 
     expect(screen.getByText('maya@example.test')).toBeVisible()
     expect(screen.getByText('+1 619 555 0142')).toBeVisible()
+    expect(screen.getByRole('img', { name: 'Maya Chen' })).toHaveAttribute('src', MAYA_PERSON.avatarUrl)
     expect(screen.getByRole('link', { name: 'Open Maya Chen on LinkedIn' })).toHaveClass('text-linkedin')
 
     await user.click(screen.getByRole('button', { name: "Copy Maya Chen's email" }))

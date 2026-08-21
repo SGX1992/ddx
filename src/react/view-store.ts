@@ -9,6 +9,7 @@ import type {
   EventHubView,
   EventView,
   ProfileView,
+  RegistrationView,
   SafeUiError,
   SponsorView,
 } from './model'
@@ -124,6 +125,15 @@ function projectEvent(value: unknown): EventView | null {
   }
 }
 
+function projectRegistration(value: unknown): RegistrationView | null {
+  if (value === null || typeof value !== 'object') return null
+  const source = record(value)
+  return {
+    attendeeType: optionalText(source.attendeeType),
+    badgeNumber: optionalText(source.badgeNumber),
+  }
+}
+
 function projectEventHub(value: unknown): EventHubView {
   const source = record(value)
   return {
@@ -171,6 +181,10 @@ function projectDirectoryPerson(value: unknown): DirectoryPersonView {
     company: optionalText(source.company),
     location: optionalText(source.location),
     linkedinUrl: optionalText(source.linkedinUrl),
+    avatarUrl: optionalText(source.avatarUrl),
+    jobTitle: optionalText(source.jobTitle),
+    profileTags: strings(source.profileTags),
+    attendeeType: optionalText(source.attendeeType),
     connectionId: optionalText(source.connectionId),
     requestId: optionalText(source.requestId),
     requestStatus,
@@ -256,6 +270,7 @@ function initialSnapshot(): DdxViewSnapshot {
     loading: false,
     auth: { email: '', profile: null, clearVersion: 0 },
     event: null,
+    registration: null,
     eventHub: { ...EMPTY_EVENT_HUB },
     agenda: [],
     agendaQuery: '',
@@ -313,7 +328,10 @@ export function createReactViewStore(): ViewStore {
       })
     },
     renderEvent(value = {}) {
-      commit({ event: projectEvent(value) })
+      commit({
+        event: projectEvent(value),
+        registration: projectRegistration(value.registration),
+      })
     },
     renderEventHub(value = {}) {
       commit({ eventHub: projectEventHub(value) })
@@ -409,6 +427,7 @@ export function createReactViewStore(): ViewStore {
       commit({
         auth: { email: '', profile: null, clearVersion: snapshot.auth.clearVersion + 1 },
         event: null,
+        registration: null,
         agenda: [],
         agendaQuery: '',
         agendaFilter: 'all',

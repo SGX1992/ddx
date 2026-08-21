@@ -25,8 +25,10 @@ function ConnectionCard({ actions, person }: ConnectionCardProps) {
         )}
         company={person.company}
         displayName={person.displayName}
+        avatarUrl={person.avatarUrl}
         location={person.location}
         role={person.jobTitle}
+        tags={person.profileTags}
       />
     </article>
   )

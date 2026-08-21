@@ -69,6 +69,19 @@ afterEach(() => {
 })
 
 describe('DDX Event, My QR, and Agenda', () => {
+  it('personalizes the badge with the attendee full name and registration type', () => {
+    const { store } = renderDdx({ screen: 'home' })
+    act(() => {
+      store.views.renderAuth({ profile: {
+        id: 'attendee-1', displayName: 'Gauravi Linjara', firstName: 'Gauravi', lastName: 'Linjara',
+      } })
+      store.views.renderEvent({ event: EVENT, registration: { attendeeType: 'Speaker', badgeNumber: '0417' } })
+    })
+
+    expect(screen.getByRole('heading', { name: 'Gauravi Linjara' })).toBeVisible()
+    expect(screen.getByText('DDX ’26 · Speaker')).toBeVisible()
+  })
+
   it('places the supplied DDX logo on the homepage photo', () => {
     renderDdx({ screen: 'home' })
 

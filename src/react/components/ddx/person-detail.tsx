@@ -50,10 +50,12 @@ function PersonDetail({ actions, noteStatus, person }: PersonDetailProps) {
     <div className="min-w-0">
       <section className="rounded-[var(--radius-lg)] bg-card p-4 shadow-sm">
         <PersonRow
+          avatarUrl={person.avatarUrl}
           company={person.company}
           displayName={person.displayName}
           location={person.location}
           role={person.jobTitle}
+          tags={person.profileTags}
         />
         {person.context ? <p className="mt-4 text-xs font-bold text-foreground/60">Met at {person.context}</p> : null}
         {person.conversationPrompt ? (

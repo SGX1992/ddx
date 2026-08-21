@@ -29,6 +29,11 @@ export type EventView = Readonly<{
   agendaCount: number
 }>
 
+export type RegistrationView = Readonly<{
+  attendeeType: string | null
+  badgeNumber: string | null
+}>
+
 export type EventHubView = Readonly<{
   agendaUrl: string | null
   mapsUrl: string | null
@@ -76,6 +81,10 @@ export type PublicDirectoryPersonView = Readonly<{
   company: string | null
   location: string | null
   linkedinUrl: string | null
+  avatarUrl: string | null
+  jobTitle: string | null
+  profileTags: readonly string[]
+  attendeeType: string | null
   connectionId: string | null
   requestId: string | null
   requestStatus: 'pending' | 'accepted' | 'declined' | null
@@ -133,6 +142,7 @@ export type DdxViewSnapshot = Readonly<{
   loading: boolean
   auth: Readonly<{ email: string; profile: ProfileView | null; clearVersion: number }>
   event: EventView | null
+  registration: RegistrationView | null
   eventHub: EventHubView
   agenda: readonly AgendaView[]
   agendaQuery: string
