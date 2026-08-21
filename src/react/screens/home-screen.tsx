@@ -17,10 +17,15 @@ function HomeScreen({ bridge, headingRef, id, view }: HomeScreenProps) {
       <SafeAreaPage data-testid="active-safe-area">
         <div className="w-full pb-24" data-testid="active-layout">
           <header
-            className="flex h-[250px] flex-col justify-end bg-cover bg-center px-5 pb-[62px] text-white"
+            className="relative flex h-[250px] flex-col justify-end bg-cover bg-center px-5 pb-[62px] text-white"
             data-testid="legacy-event-photo"
             style={{ backgroundImage: `linear-gradient(180deg, rgba(6,6,6,.02), rgba(6,6,6,.8)), url('${DDX_EVENT_PHOTO_URL}')` }}
           >
+            <img
+              alt="DDX"
+              className="absolute left-5 top-5 h-[30px] w-[92px] object-contain brightness-0 invert"
+              src="/assets/ddx-logo.webp"
+            />
             <p className="text-xs font-bold uppercase tracking-[0.14em]">Your Event Lens</p>
             <h2 className="mt-1 text-[34px] font-extrabold leading-none tracking-[-0.04em]">{view.event?.name || 'Your DDX event'}</h2>
             <p className="mt-2 text-[13px] text-white/80">{eventDate}{location ? ` · ${location}` : ''}</p>

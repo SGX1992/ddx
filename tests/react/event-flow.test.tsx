@@ -1,4 +1,6 @@
 import { act, cleanup, screen, waitFor, within } from '@testing-library/react'
+import { existsSync } from 'node:fs'
+import { resolve } from 'node:path'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
@@ -67,6 +69,15 @@ afterEach(() => {
 })
 
 describe('DDX Event, My QR, and Agenda', () => {
+  it('places the supplied DDX logo on the homepage photo', () => {
+    renderDdx({ screen: 'home' })
+
+    const logo = within(screen.getByTestId('legacy-event-photo')).getByRole('img', { name: 'DDX' })
+    expect(logo).toHaveAttribute('src', '/assets/ddx-logo.webp')
+    expect(logo).toHaveClass('h-[30px]', 'w-[92px]', 'invert')
+    expect(existsSync(resolve('public/assets/ddx-logo.webp'))).toBe(true)
+  })
+
   it('restores the original event photography and partner identities', () => {
     const rendered = renderDdx({ screen: 'home' })
     const homePhoto = screen.getByTestId('legacy-event-photo')
