@@ -3,6 +3,15 @@ import { resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
 
 describe('React migration foundation', () => {
+  it('ships the React app at the public domain root', () => {
+    const root = readFileSync(resolve('index.html'), 'utf8')
+
+    expect(root).toContain('<div id="root"></div>')
+    expect(root).toContain('/src/react/main.tsx')
+    expect(root).toContain('<title>DDX Connect</title>')
+    expect(root).not.toContain('/src/app.js')
+  })
+
   it('ships a separate root without changing the legacy entry', () => {
     const legacy = readFileSync(resolve('design/ddx-connect-hardened.html'), 'utf8')
     const react = readFileSync(resolve('design/ddx-connect-react.html'), 'utf8')

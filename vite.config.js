@@ -20,6 +20,7 @@ export default defineConfig({
   build: {
     rollupOptions: {
       input: {
+        root: resolve(import.meta.dirname, 'index.html'),
         legacy: resolve(import.meta.dirname, 'design/ddx-connect-hardened.html'),
         react: resolve(import.meta.dirname, 'design/ddx-connect-react.html'),
       },

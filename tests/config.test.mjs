@@ -65,6 +65,7 @@ test('exposes only approved Supabase variables to client modules', () => {
 
 test('builds the legacy and parallel React HTML entries', () => {
   assert.deepEqual(viteConfig.build.rollupOptions.input, {
+    root: resolve('index.html'),
     legacy: resolve('design/ddx-connect-hardened.html'),
     react: resolve('design/ddx-connect-react.html'),
   });
