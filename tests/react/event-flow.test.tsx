@@ -78,6 +78,18 @@ describe('DDX Event, My QR, and Agenda', () => {
     expect(existsSync(resolve('public/assets/ddx-logo.webp'))).toBe(true)
   })
 
+  it('uses the supplied DDX logo in the Event header', () => {
+    const { store } = renderDdx({ screen: 'event' })
+    act(() => store.views.renderEvent({ event: EVENT }))
+
+    const header = screen.getByRole('heading', { name: 'DDX San Diego' }).closest('header')
+    expect(header).not.toBeNull()
+    const logo = within(header as HTMLElement).getByRole('img', { name: 'DDX' })
+    expect(logo.tagName).toBe('IMG')
+    expect(logo).toHaveAttribute('src', '/assets/ddx-logo.webp')
+    expect(logo).toHaveClass('h-[30px]', 'w-[92px]', 'invert')
+  })
+
   it('restores the original event photography and partner identities', () => {
     const rendered = renderDdx({ screen: 'home' })
     const homePhoto = screen.getByTestId('legacy-event-photo')

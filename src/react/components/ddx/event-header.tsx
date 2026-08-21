@@ -1,7 +1,6 @@
 import type { Ref } from 'react'
 
 import type { EventView } from '../../model'
-import { DdxWordmark } from './ddx-wordmark'
 
 type EventHeaderProps = {
   event: EventView | null
@@ -27,7 +26,11 @@ function EventHeader({ event, headingRef }: EventHeaderProps) {
   return (
     <header>
       <div className="flex items-center justify-between gap-4">
-        <DdxWordmark className="text-white" />
+        <img
+          alt="DDX"
+          className="h-[30px] w-[92px] object-contain brightness-0 invert"
+          src="/assets/ddx-logo.webp"
+        />
         <span className="rounded-full border border-white/20 px-3 py-2 text-xs font-bold text-white/70">
           {event?.slug ? event.slug.replaceAll('-', ' ').replace(/\b\w/g, (value) => value.toUpperCase()) : 'DDX Connect'}
         </span>
