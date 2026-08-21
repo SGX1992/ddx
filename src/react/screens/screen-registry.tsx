@@ -6,6 +6,8 @@ import type { ControllerBridge } from '../controller-bridge'
 import type { DdxViewSnapshot } from '../model'
 import { AgendaScreen } from './agenda-screen'
 import { AuthErrorScreen, ConnectingScreen, NetworkErrorScreen } from './auth-recovery-screens'
+import { CameraDeniedScreen } from './camera-denied-screen'
+import { CameraPermissionScreen } from './camera-permission-screen'
 import { ConnectedScreen } from './connected-screen'
 import { DetailScreen } from './detail-screen'
 import { EventScreen } from './event-screen'
@@ -15,9 +17,12 @@ import { NotFoundScreen } from './not-found-screen'
 import { OnboardScreen } from './onboard-screen'
 import { PlaceholderScreen } from './placeholder-screen'
 import { QrTeaserScreen } from './qr-teaser-screen'
+import { QrErrorScreen } from './qr-result-screens'
+import { ScanScreen } from './scan-screen'
 import { SentScreen } from './sent-screen'
 import { SettingsScreen } from './settings-screen'
 import { SignInScreen } from './signin-screen'
+import { SponsorScreen } from './sponsor-screen'
 
 export type ScreenComponentProps = {
   actions: DdxActions
@@ -37,26 +42,16 @@ export const SCREEN_COMPONENTS = {
   connecting: ConnectingScreen,
   autherror: AuthErrorScreen,
   networkerror: NetworkErrorScreen,
-  qrerror: ({ headingRef, id }) => (
-    <PlaceholderScreen heading="That isn’t a DDX badge" headingRef={headingRef} id={id} surface="event" />
-  ),
-  camdenied: ({ headingRef, id }) => (
-    <PlaceholderScreen heading="Camera access is off" headingRef={headingRef} id={id} surface="event" />
-  ),
+  qrerror: QrErrorScreen,
+  camdenied: CameraDeniedScreen,
   onboard: OnboardScreen,
-  camperm: ({ headingRef, id }) => (
-    <PlaceholderScreen heading="Use your camera to read a DDX badge" headingRef={headingRef} id={id} surface="utility" />
-  ),
+  camperm: CameraPermissionScreen,
   home: HomeScreen,
   agenda: AgendaScreen,
   event: EventScreen,
-  scan: ({ headingRef, id }) => (
-    <PlaceholderScreen heading="Scan a DDX badge" headingRef={headingRef} id={id} surface="event" />
-  ),
+  scan: ScanScreen,
   connected: ConnectedScreen,
-  sponsor: ({ headingRef, id }) => (
-    <PlaceholderScreen heading="Sponsor capture" headingRef={headingRef} id={id} surface="event" />
-  ),
+  sponsor: SponsorScreen,
   list: ListScreen,
   detail: DetailScreen,
   settings: SettingsScreen,
