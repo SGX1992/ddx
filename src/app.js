@@ -753,7 +753,12 @@ export function createAppController(options = {}) {
     }
   }
 
-  async function handleAuthStateChange(_event, session, { verifyOperation = null } = {}) {
+  async function handleAuthStateChange(
+    _event,
+    session,
+    { staleLocalClear = false, verifyOperation = null } = {},
+  ) {
+    if (staleLocalClear) return false;
     const verifyAttemptId = verifyOperation?.attemptId ?? null;
     if (verifyAttemptId === null) {
       otpVerifyAttemptId += 1;
@@ -1653,6 +1658,7 @@ export function createAppController(options = {}) {
       if (!destroyed) {
         authUnsubscribe = auth.onAuthStateChange((event, session, context) => (
           handleAuthStateChange(event, session, {
+            staleLocalClear: context?.staleLocalClear === true,
             verifyOperation: context?.verifyOperation ?? null,
           })
         ));

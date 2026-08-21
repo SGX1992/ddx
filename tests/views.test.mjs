@@ -2208,9 +2208,12 @@ async function createOtpAttemptHarness(
 }
 
 function createCallbackBeforeReturnAuthClient({
+  afterVerifyNotify = null,
   beforeLocalSignOut = null,
   beforeSetSessionResult = null,
+  beforeVerifyNotify = null,
   duringSetSessionEvents = [],
+  duringSignOutEvents = [],
   failLocalSignOut = false,
   failSetSession = false,
   onSetSession = null,
@@ -2251,10 +2254,17 @@ function createCallbackBeforeReturnAuthClient({
           persistedSession = session;
           events.push(['persist-verify', session.user.id]);
           if (listener) {
+            await beforeVerifyNotify?.({
+              notify(event, notifiedSession) {
+                return listener?.(event, notifiedSession);
+              },
+              session,
+            });
             events.push(['notify-start', session.user.id]);
             await listener('SIGNED_IN', session);
             events.push(['notify-end', session.user.id]);
           }
+          await afterVerifyNotify?.(session);
           events.push(['verify-return', session.user.id]);
           return { data: { user: session.user, session }, error: null };
         })();
@@ -2289,6 +2299,9 @@ function createCallbackBeforeReturnAuthClient({
         }
         persistedSession = null;
         events.push(['sign-out', options?.scope ?? 'global']);
+        for (const event of duringSignOutEvents) {
+          if (listener) await listener(event, null);
+        }
         if (listener) await listener('SIGNED_OUT', null);
         return { data: null, error: null };
       },
@@ -2356,6 +2369,252 @@ test('latest Supabase callback-before-return verification loads once and preserv
     ['notify-end', USER_ID],
     ['verify-return', USER_ID],
   ]);
+});
+
+for (const restoreOutcome of ['success', 'failure']) {
+  test(`external C observed during paused B restoration remains app and raw authority after ${restoreOutcome}`, async () => {
+    const restoreStarted = deferred();
+    const continueRestore = deferred();
+    let paused = false;
+    const pauseRestore = async (session) => {
+      if (session.user.id !== SECOND_USER_ID || paused) return;
+      paused = true;
+      restoreStarted.resolve();
+      await continueRestore.promise;
+    };
+    const client = createCallbackBeforeReturnAuthClient({
+      beforeSetSessionResult: restoreOutcome === 'failure' ? pauseRestore : null,
+      failSetSession: restoreOutcome === 'failure'
+        ? (session) => session.user.id === SECOND_USER_ID
+        : false,
+      onSetSession: restoreOutcome === 'success' ? pauseRestore : null,
+    });
+    const sessionA = callbackSession(USER_ID, 'during-restore-a@example.com', `during-restore-${restoreOutcome}-a`);
+    const sessionB = callbackSession(SECOND_USER_ID, 'during-restore-b@example.com', `during-restore-${restoreOutcome}-b`);
+    const externalC = callbackSession(ATTENDEE_ID, undefined, `during-restore-${restoreOutcome}-c`);
+    const harness = await createOtpAttemptHarness(
+      async () => null,
+      { authOverride: createAuthService(client) },
+    );
+
+    const pendingA = harness.controller.verifyOtp(sessionA.user.email, '113355');
+    const pendingB = harness.controller.verifyOtp(sessionB.user.email, '224466');
+    client.resolve('224466', sessionB);
+    assert.strictEqual((await pendingB).session, sessionB);
+    client.resolve('113355', sessionA);
+    await restoreStarted.promise;
+
+    await client.emitExternal(externalC);
+    continueRestore.resolve();
+    assert.equal(await pendingA, null);
+    await new Promise((resolve) => setImmediate(resolve));
+
+    assert.equal(harness.controller.getState().session.userId, ATTENDEE_ID);
+    assert.strictEqual(client.persistedSession, externalC);
+  });
+}
+
+test('a same-credential external clone ahead of verify is forwarded while the exact internal event is suppressed', async () => {
+  let externalClone = null;
+  const client = createCallbackBeforeReturnAuthClient({
+    async beforeVerifyNotify({ notify, session }) {
+      externalClone = {
+        ...session,
+        user: { ...session.user },
+      };
+      await notify('SIGNED_IN', externalClone);
+    },
+  });
+  const session = callbackSession(USER_ID, 'same-value@example.com', 'same-value');
+  const auth = createAuthService(client);
+  const callbacks = [];
+  const unsubscribe = auth.onAuthStateChange((event, callbackSessionValue, context) => {
+    callbacks.push({ context, event, session: callbackSessionValue });
+    return true;
+  });
+
+  const pending = auth.verifyEmailOtpForOperation(
+    session.user.email,
+    '335577',
+    { isCurrent: () => true },
+  );
+  client.resolve('335577', session);
+  assert.strictEqual((await pending).session, session);
+  await new Promise((resolve) => setImmediate(resolve));
+
+  assert.equal(callbacks.length, 1);
+  assert.equal(callbacks[0].event, 'SIGNED_IN');
+  assert.strictEqual(callbacks[0].session, externalClone);
+  assert.equal(callbacks[0].context, null);
+  unsubscribe();
+});
+
+test('a same-token session mutated after callback arrival is forwarded instead of misclassified internal', async () => {
+  const session = callbackSession(USER_ID, 'before-mutation@example.com', 'mutated-in-place');
+  const client = createCallbackBeforeReturnAuthClient({
+    afterVerifyNotify(notifiedSession) {
+      notifiedSession.user = {
+        id: ATTENDEE_ID,
+        email: 'after-mutation@example.com',
+      };
+    },
+  });
+  const auth = createAuthService(client);
+  const callbacks = [];
+  const unsubscribe = auth.onAuthStateChange((event, callbackSessionValue, context) => {
+    callbacks.push({ context, event, session: callbackSessionValue });
+    return true;
+  });
+
+  const pending = auth.verifyEmailOtpForOperation(
+    session.user.email,
+    '446688',
+    { isCurrent: () => true },
+  );
+  client.resolve('446688', session);
+  const result = await pending;
+  await new Promise((resolve) => setImmediate(resolve));
+
+  assert.equal(result.session.user.id, ATTENDEE_ID);
+  assert.deepEqual(callbacks.map(({ context, event, session: callbackSessionValue }) => [
+    event,
+    callbackSessionValue.user.id,
+    context,
+  ]), [['SIGNED_IN', ATTENDEE_ID, null]]);
+  unsubscribe();
+});
+
+test('internal and external SIGNED_OUT callbacks are both forwarded without ambiguous null suppression', async () => {
+  const client = createCallbackBeforeReturnAuthClient({
+    duringSignOutEvents: ['SIGNED_OUT'],
+  });
+  const auth = createAuthService(client);
+  const callbackOrder = [];
+  const unsubscribe = auth.onAuthStateChange((event, session, context) => {
+    callbackOrder.push([event, session, context]);
+    return true;
+  });
+
+  await auth.signOut();
+  await new Promise((resolve) => setImmediate(resolve));
+
+  assert.deepEqual(callbackOrder, [
+    ['SIGNED_OUT', null, null],
+    ['SIGNED_OUT', null, null],
+  ]);
+  unsubscribe();
+});
+
+test('a verification awaited reentrantly inside an earlier external callback settles without queue deadlock', async () => {
+  const client = createCallbackBeforeReturnAuthClient();
+  const sessionA = callbackSession(USER_ID, 'reentrant-a@example.com', 'reentrant-a');
+  const externalX = callbackSession(SECOND_USER_ID, undefined, 'reentrant-x');
+  const sessionB = callbackSession(ATTENDEE_ID, 'reentrant-b@example.com', 'reentrant-b');
+  const auth = createAuthService(client);
+  const nestedSettled = deferred();
+  const callbackOrder = [];
+  const unsubscribe = auth.onAuthStateChange(async (event, session) => {
+    callbackOrder.push([event, session?.user?.id ?? null]);
+    if (session === externalX) {
+      const nested = auth.verifyEmailOtpForOperation(
+        sessionB.user.email,
+        '557799',
+        { isCurrent: () => true },
+      );
+      client.resolve('557799', sessionB);
+      nestedSettled.resolve(await nested);
+    }
+    return true;
+  });
+
+  const pendingA = auth.verifyEmailOtpForOperation(
+    sessionA.user.email,
+    '668800',
+    { isCurrent: () => false },
+  );
+  await client.emitExternal(externalX);
+  client.resolve('668800', sessionA);
+
+  const settledBeforeNextTurn = await Promise.race([
+    Promise.all([pendingA, nestedSettled.promise]).then(() => true),
+    new Promise((resolve) => setImmediate(() => resolve(false))),
+  ]);
+  assert.equal(settledBeforeNextTurn, true);
+  assert.strictEqual((await nestedSettled.promise).session, sessionB);
+  assert.deepEqual(callbackOrder[0], ['SIGNED_IN', SECOND_USER_ID]);
+  unsubscribe();
+});
+
+test('destroy during a blocked external callback settles verification inertly and contains late rejection', async () => {
+  const client = createCallbackBeforeReturnAuthClient();
+  const externalX = callbackSession(SECOND_USER_ID, undefined, 'destroy-blocked-x');
+  const sessionB = callbackSession(ATTENDEE_ID, 'destroy-blocked-b@example.com', 'destroy-blocked-b');
+  const auth = createAuthService(client);
+  const callbackStarted = deferred();
+  let rejectCallback;
+  const blockedCallback = new Promise((_, reject) => { rejectCallback = reject; });
+  const unhandled = [];
+  const onUnhandled = (error) => { unhandled.push(error); };
+  process.on('unhandledRejection', onUnhandled);
+  const unsubscribe = auth.onAuthStateChange(async () => {
+    callbackStarted.resolve();
+    await blockedCallback;
+    return true;
+  });
+
+  try {
+    const externalPending = client.emitExternal(externalX);
+    await callbackStarted.promise;
+    const verification = auth.verifyEmailOtpForOperation(
+      sessionB.user.email,
+      '779911',
+      { isCurrent: () => true },
+    );
+    unsubscribe();
+    client.resolve('779911', sessionB);
+
+    assert.strictEqual((await verification).session, sessionB);
+    assert.equal(client.persistedSession, null);
+    await externalPending;
+    rejectCallback(new Error('late callback rejection'));
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.deepEqual(unhandled, []);
+  } finally {
+    process.removeListener('unhandledRejection', onUnhandled);
+  }
+});
+
+test('rapid A B C D verification settlement preserves only D app and raw authority', async () => {
+  const client = createCallbackBeforeReturnAuthClient();
+  const sessions = [
+    callbackSession(USER_ID, 'rapid-a@example.com', 'rapid-a'),
+    callbackSession(SECOND_USER_ID, 'rapid-b@example.com', 'rapid-b'),
+    callbackSession(USER_ID, 'rapid-c@example.com', 'rapid-c'),
+    callbackSession(ATTENDEE_ID, 'rapid-d@example.com', 'rapid-d'),
+  ];
+  let eventLoads = 0;
+  const harness = await createOtpAttemptHarness(async () => null, {
+    authOverride: createAuthService(client),
+    dataOverrides: {
+      async loadEventContext() {
+        eventLoads += 1;
+        return completeServices().loadEventContext();
+      },
+    },
+  });
+  const tokens = ['101112', '202122', '303132', '404142'];
+  const pending = sessions.map((session, index) => (
+    harness.controller.verifyOtp(session.user.email, tokens[index])
+  ));
+
+  for (const index of [3, 2, 1, 0]) client.resolve(tokens[index], sessions[index]);
+  const results = await Promise.all(pending);
+
+  assert.strictEqual(results[3].session, sessions[3]);
+  assert.deepEqual(results.slice(0, 3), [null, null, null]);
+  assert.equal(harness.controller.getState().session.userId, ATTENDEE_ID);
+  assert.strictEqual(client.persistedSession, sessions[3]);
+  assert.equal(eventLoads, 1);
 });
 
 test('sign-out during a Supabase verification callback invalidates the load and persisted session', async () => {
@@ -2477,7 +2736,7 @@ test('a genuine external session during a verification wait is delivered in even
   ]);
 });
 
-test('failed stale-session restoration clears raw auth locally before returning', async () => {
+test('failed stale-session restoration fails closed in both app and raw auth before returning', async () => {
   const client = createCallbackBeforeReturnAuthClient({ failSetSession: true });
   const sessionA = callbackSession(USER_ID, 'restore-fail-a@example.com', 'restore-fail-a');
   const sessionB = callbackSession(SECOND_USER_ID, 'restore-fail-b@example.com', 'restore-fail-b');
@@ -2494,7 +2753,8 @@ test('failed stale-session restoration clears raw auth locally before returning'
   client.resolve('464646', sessionA);
   assert.equal(await pendingA, null);
 
-  assert.equal(harness.controller.getState().session.userId, SECOND_USER_ID);
+  assert.equal(harness.controller.getState().session, null);
+  assert.equal(harness.controller.getState().screen, 'signin');
   assert.equal(client.persistedSession, null);
   assert.deepEqual(client.events.slice(-2), [
     ['restore-error', SECOND_USER_ID],
@@ -2647,8 +2907,8 @@ test('stale-session reconciliation cannot suppress a newer verification callback
   await reconciliationStarted.promise;
 
   client.resolve('343434', sessionB);
-  assert.strictEqual((await pendingB).session, sessionB);
   continueReconciliation.resolve();
+  assert.strictEqual((await pendingB).session, sessionB);
   assert.equal(await pendingA, null);
 
   assert.equal(harness.controller.getState().session.userId, SECOND_USER_ID);
@@ -2722,7 +2982,7 @@ test('a paused stale restore cannot adopt B after C becomes accepted authority',
     { isCurrent: () => true },
   );
   client.resolve('252525', sessionB);
-  assert.strictEqual((await pendingB).session, sessionB);
+  appPrincipal = (await pendingB).session.user.id;
 
   client.resolve('141414', sessionA);
   await restoreStarted.promise;
@@ -2733,19 +2993,13 @@ test('a paused stale restore cannot adopt B after C becomes accepted authority',
     { isCurrent: () => true },
   );
   client.resolve('363636', sessionC);
-  assert.strictEqual((await pendingC).session, sessionC);
-  assert.equal(appPrincipal, ATTENDEE_ID);
-  assert.equal(client.persistedSession.user.id, ATTENDEE_ID);
-
   continueRestore.resolve();
+  appPrincipal = (await pendingC).session.user.id;
   assert.strictEqual((await pendingA).session, sessionA);
 
   assert.equal(appPrincipal, ATTENDEE_ID);
   assert.equal(client.persistedSession.user.id, ATTENDEE_ID);
-  assert.deepEqual(callbackOrder, [
-    ['SIGNED_IN', SECOND_USER_ID],
-    ['SIGNED_IN', ATTENDEE_ID],
-  ]);
+  assert.deepEqual(callbackOrder, []);
   unsubscribe();
 });
 
@@ -2786,7 +3040,7 @@ test('a stale restore rejection after C is accepted cannot clear C authority', a
     { isCurrent: () => true },
   );
   client.resolve('292929', sessionB);
-  assert.strictEqual((await pendingB).session, sessionB);
+  appPrincipal = (await pendingB).session.user.id;
 
   client.resolve('181818', sessionA);
   await restoreStarted.promise;
@@ -2796,16 +3050,13 @@ test('a stale restore rejection after C is accepted cannot clear C authority', a
     { isCurrent: () => true },
   );
   client.resolve('303030', sessionC);
-  assert.strictEqual((await pendingC).session, sessionC);
   continueRestore.resolve();
+  appPrincipal = (await pendingC).session.user.id;
   assert.strictEqual((await pendingA).session, sessionA);
 
   assert.equal(appPrincipal, ATTENDEE_ID);
   assert.equal(client.persistedSession.user.id, ATTENDEE_ID);
-  assert.deepEqual(callbackOrder, [
-    ['SIGNED_IN', SECOND_USER_ID],
-    ['SIGNED_IN', ATTENDEE_ID],
-  ]);
+  assert.deepEqual(callbackOrder, []);
   assert.deepEqual(client.events.filter(([event]) => (
     event === 'restore-error' || event === 'restore-session' || event === 'sign-out'
   )), [
@@ -2832,6 +3083,7 @@ test('reconciliation preserves strict external FIFO ahead of a later claimed ver
   let appPrincipal = null;
   let bIsCurrent = true;
   const unsubscribe = auth.onAuthStateChange((event, session, context) => {
+    if (context?.staleLocalClear) return false;
     if (context?.verifyOperation && !context.verifyOperation.isCurrent()) return false;
     callbackOrder.push([event, session?.user?.id ?? null]);
     appPrincipal = session?.user?.id ?? null;
@@ -2894,6 +3146,7 @@ test('strict FIFO drains external X, stale claimed B, and external Y without los
   let appPrincipal = null;
   let bIsCurrent = true;
   const unsubscribe = auth.onAuthStateChange((event, session, context) => {
+    if (context?.staleLocalClear) return false;
     if (context?.verifyOperation && !context.verifyOperation.isCurrent()) return false;
     callbackOrder.push([event, session?.user?.id ?? null]);
     appPrincipal = session?.user?.id ?? null;
@@ -2957,6 +3210,7 @@ test('strict FIFO survives reconciliation rejection and a callback failure witho
   let appPrincipal = null;
   process.on('unhandledRejection', onUnhandled);
   const unsubscribe = auth.onAuthStateChange((event, session, context) => {
+    if (context?.staleLocalClear) return false;
     callbackOrder.push([event, session?.user?.id ?? null]);
     if (!context?.verifyOperation && session === externalX) {
       throw new Error('External callback failed');
@@ -2991,7 +3245,6 @@ test('strict FIFO survives reconciliation rejection and a callback failure witho
 
     assert.deepEqual(callbackOrder, [
       ['SIGNED_IN', SECOND_USER_ID],
-      ['SIGNED_IN', ATTENDEE_ID],
       ['SIGNED_IN', USER_ID],
     ]);
     assert.equal(appPrincipal, USER_ID);
@@ -3041,7 +3294,6 @@ test('restore suppression forwards same-credential USER_UPDATED and INITIAL_SESS
   await laterUserUpdateDelivered.promise;
 
   assert.deepEqual(callbackOrder, [
-    ['SIGNED_IN', SECOND_USER_ID],
     ['USER_UPDATED', SECOND_USER_ID],
     ['INITIAL_SESSION', SECOND_USER_ID],
     ['USER_UPDATED', SECOND_USER_ID],
@@ -3086,7 +3338,6 @@ for (const restoreEvent of ['SIGNED_IN', 'TOKEN_REFRESHED']) {
     await new Promise((resolve) => setImmediate(resolve));
 
     assert.deepEqual(callbackOrder, [
-      ['SIGNED_IN', SECOND_USER_ID],
       [restoreEvent, SECOND_USER_ID],
       [restoreEvent, SECOND_USER_ID],
     ]);

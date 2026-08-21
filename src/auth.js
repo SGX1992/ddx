@@ -10,15 +10,27 @@ function sessionCredentials(session) {
   return { access_token: accessToken, refresh_token: refreshToken };
 }
 
-function sameCredentials(left, right) {
-  return Boolean(left && right
-    && left.access_token === right.access_token
-    && left.refresh_token === right.refresh_token);
+function sessionSnapshot(session) {
+  let userSnapshot = 'null';
+  try {
+    userSnapshot = JSON.stringify(session?.user ?? null);
+  } catch {
+    userSnapshot = JSON.stringify({
+      email: session?.user?.email ?? null,
+      id: session?.user?.id ?? null,
+    });
+  }
+  return Object.freeze({
+    accessToken: typeof session?.access_token === 'string' ? session.access_token : '',
+    refreshToken: typeof session?.refresh_token === 'string' ? session.refresh_token : '',
+    userSnapshot,
+  });
 }
 
-function sameSessionIdentity(left, right) {
-  if (left === right && left !== null) return true;
-  return sameCredentials(sessionCredentials(left), sessionCredentials(right));
+function sameSessionSnapshot(left, right) {
+  return left.accessToken === right.accessToken
+    && left.refreshToken === right.refreshToken
+    && left.userSnapshot === right.userSnapshot;
 }
 
 export function createAuthRedirectUrl(locationObject) {
@@ -31,27 +43,24 @@ export function createAuthRedirectUrl(locationObject) {
 }
 
 export function createAuthService(client, { emailRedirectTo = null } = {}) {
-  const restorationEvents = new Set([
-    'SIGNED_IN',
-    'TOKEN_REFRESHED',
-  ]);
+  const authorityEvents = new Set(['INITIAL_SESSION', 'SIGNED_IN', 'SIGNED_OUT', 'TOKEN_REFRESHED']);
+  const restorationEvents = new Set(['SIGNED_IN', 'TOKEN_REFRESHED']);
   const verificationEvents = new Set(['SIGNED_IN']);
+  const rawOperations = new Set();
   const verificationRecords = new Set();
   const eventBuffer = [];
-  let activeRawVerifications = 0;
-  let activeReconciliationScope = null;
-  let activeSignOutScope = null;
   let authCallback = null;
+  let authorityGeneration = Object.freeze({});
+  let callbackDepth = 0;
   let draining = false;
   let eventSequence = 0;
   let reconciliationDepth = 0;
-  let storageRevision = 0;
-  let authorityRevision = 0;
+  let reconciliationScheduled = false;
+  let pendingReconciliations = 0;
   let rollbackCredentials = null;
   let drainTail = Promise.resolve();
   let reconciliationTail = Promise.resolve();
-  let reconciliationScopeId = 0;
-  let signOutScopeId = 0;
+  let storageGeneration = Object.freeze({});
 
   function deferred() {
     let resolve;
@@ -59,156 +68,180 @@ export function createAuthService(client, { emailRedirectTo = null } = {}) {
     return { promise, resolve };
   }
 
-  function setRollbackCredentials(credentials) {
-    const nextCredentials = credentials
-      ? { ...credentials }
-      : null;
-    if (
-      (!rollbackCredentials && !nextCredentials)
-      || sameCredentials(rollbackCredentials, nextCredentials)
-    ) return;
-    rollbackCredentials = nextCredentials;
-    authorityRevision += 1;
+  function createLifecycle() {
+    return {
+      active: true,
+      invalidated: deferred(),
+      marker: Object.freeze({}),
+    };
   }
 
-  function maybeClearRollbackCredentials() {
-    if (verificationRecords.size === 0 && reconciliationDepth === 0) {
-      setRollbackCredentials(null);
-    }
+  let lifecycle = createLifecycle();
+
+  function hasAuthorityWork() {
+    return verificationRecords.size > 0
+      || reconciliationDepth > 0
+      || pendingReconciliations > 0;
   }
 
-  function rememberAcceptedAuthority(event, session) {
-    if (event === 'SIGNED_OUT') {
-      setRollbackCredentials(null);
-      return;
-    }
-    if (!session) return;
-    setRollbackCredentials(verificationRecords.size > 0 || reconciliationDepth > 0
+  function clearQuiescentCredentials() {
+    if (!hasAuthorityWork()) rollbackCredentials = null;
+  }
+
+  function advanceAuthority(session) {
+    authorityGeneration = Object.freeze({});
+    rollbackCredentials = hasAuthorityWork()
       ? sessionCredentials(session)
-      : null);
+      : null;
   }
 
-  function completeRecord(record, accepted = false, error = null) {
-    if (record.callbackComplete) return;
-    record.callbackComplete = true;
-    record.callbackObserved = record.resultSession !== null;
-    record.callbackAccepted = accepted === true && record.operation.isCurrent();
-    record.callbackError = error;
-    record.completion.resolve();
-  }
-
-  function queueEvent(event, session) {
-    const entry = {
-      claimed: false,
+  function createEntry(event, session, entryLifecycle = lifecycle) {
+    const completion = deferred();
+    return {
+      completion,
       event,
-      record: null,
-      reconciliationScope: activeReconciliationScope,
-      signOutScope: activeSignOutScope,
+      lifecycle: entryLifecycle,
       sequence: ++eventSequence,
       session,
-      suppressed: false,
+      snapshot: sessionSnapshot(session),
+      status: 'pending',
+      storageGenerationAtArrival: storageGeneration,
+      rawOperationsAtArrival: [...rawOperations],
     };
+  }
+
+  function queueEntry(event, session, entryLifecycle = lifecycle) {
+    const entry = createEntry(event, session, entryLifecycle);
+    if (event === 'SIGNED_OUT') {
+      const signOutOperations = [...rawOperations].filter((operation) => (
+        (operation.kind === 'local-clear' || operation.kind === 'sign-out')
+        && entry.sequence > operation.startSequence
+      ));
+      const signOutOperation = signOutOperations.at(-1) ?? null;
+      if (signOutOperation) {
+        entry.signOutOperation = signOutOperation;
+        signOutOperation.signOutEntries.push(entry);
+      }
+    }
     eventBuffer.push(entry);
     return entry;
   }
 
-  function queueBarrier(record) {
-    eventBuffer.push({
-      barrier: record,
-      claimed: true,
-      reconciliationScope: activeReconciliationScope,
+  function queueBarrier(entryLifecycle = lifecycle) {
+    const completion = deferred();
+    const barrier = {
+      completion,
+      lifecycle: entryLifecycle,
       sequence: ++eventSequence,
-      suppressed: false,
-    });
+      status: 'barrier',
+    };
+    eventBuffer.push(barrier);
+    return barrier;
   }
 
-  function assignRecordEvent(record) {
-    if (!record.rawSettled || record.eventAssigned || record.callbackComplete) return;
-    record.eventAssigned = true;
-    if (!record.resultSession) {
-      queueBarrier(record);
-      return;
-    }
-    let entry = eventBuffer.find((candidate) => (
-      !candidate.barrier
-      && !candidate.claimed
-      && !candidate.suppressed
-      && verificationEvents.has(candidate.event)
-      && sameSessionIdentity(candidate.session, record.resultSession)
-    ));
-    if (!entry) {
-      entry = queueEvent('SIGNED_IN', record.resultSession);
-      entry.synthetic = true;
-    }
-    entry.claimed = true;
-    if (!record.operation.isCurrent()) {
-      entry.suppressed = true;
-      completeRecord(record, false);
-      return;
-    }
-    entry.record = record;
+  function settleEntry(entry, value = false) {
+    if (entry.settled) return;
+    entry.settled = true;
+    entry.completion.resolve(value);
   }
 
-  function assignSettledRecords() {
-    for (const record of verificationRecords) assignRecordEvent(record);
+  function mayBelongToRawOperation(entry) {
+    if (entry.status !== 'pending') return false;
+    for (const operation of rawOperations) {
+      if (
+        entry.sequence > operation.startSequence
+        && operation.internalEvents.has(entry.event)
+      ) return true;
+    }
+    return false;
   }
 
-  async function dispatchEvent(entry) {
-    const record = entry.record;
-    if (record && !record.operation.isCurrent()) {
-      completeRecord(record, false);
+  function scheduleReconciliation() {
+    const pending = reconcileStaleVerification();
+    pending.catch(() => undefined);
+    return pending;
+  }
+
+  async function dispatchExternalEntry(entry) {
+    const entryLifecycle = entry.lifecycle;
+    const callback = authCallback;
+    if (!entryLifecycle.active || lifecycle !== entryLifecycle || !callback) {
+      settleEntry(entry, false);
       return false;
     }
-    const credentials = sessionCredentials(entry.session);
-    const previousRollback = rollbackCredentials ? { ...rollbackCredentials } : null;
-    if (credentials && verificationRecords.size > 0) setRollbackCredentials(credentials);
+
+    const generationBeforeCallback = authorityGeneration;
+    const staleLocalClear = entry.event === 'SIGNED_OUT'
+      && entry.signOutOperation?.kind === 'local-clear'
+      && entry.signOutOperation.singleGeneratedSignOut
+      && (
+        entry.signOutOperation.staleForApp
+        || authorityGeneration !== entry.signOutOperation.authorityGenerationAtStart
+      );
+    callbackDepth += 1;
+    const callbackResult = Promise.resolve().then(() => (
+      callback(entry.event, entry.session, staleLocalClear ? { staleLocalClear: true } : null)
+    ));
+    callbackResult.catch(() => undefined);
     let accepted = false;
-    let callbackError = null;
     try {
-      if (authCallback) {
-        accepted = await authCallback(entry.event, entry.session, record ? {
-          verifyOperation: record.operation,
-        } : null);
-      }
-    } catch (error) {
-      callbackError = error;
+      const outcome = await Promise.race([
+        callbackResult.then(
+          (value) => ({ kind: 'callback', value }),
+          () => ({ kind: 'callback', value: false }),
+        ),
+        entryLifecycle.invalidated.promise.then(() => ({ kind: 'invalidated', value: false })),
+      ]);
+      accepted = outcome.kind === 'callback' && outcome.value === true;
+    } finally {
+      callbackDepth -= 1;
     }
-    const authoritative = accepted === true && (!record || record.operation.isCurrent());
-    if (authoritative) rememberAcceptedAuthority(entry.event, entry.session);
-    else setRollbackCredentials(previousRollback);
-    if (record) completeRecord(record, authoritative, callbackError);
+
+    const authoritative = accepted
+      && entryLifecycle.active
+      && lifecycle === entryLifecycle
+      && authorityGeneration === generationBeforeCallback;
+    const coincidentReturnedSession = entry.rawOperationsAtArrival?.some((operation) => (
+      entry.session === operation.returnedSession
+    ));
+    if (authoritative && authorityEvents.has(entry.event) && !coincidentReturnedSession) {
+      if (!staleLocalClear) {
+        advanceAuthority(entry.event === 'SIGNED_OUT' ? null : entry.session);
+      }
+      if (
+        entry.event !== 'SIGNED_OUT'
+        && storageGeneration !== entry.storageGenerationAtArrival
+      ) {
+        scheduleReconciliation();
+      }
+    }
+    settleEntry(entry, authoritative);
     return authoritative;
   }
 
   async function drainBufferedEvents() {
     draining = true;
     try {
-      assignSettledRecords();
       while (eventBuffer.length > 0) {
         const entry = eventBuffer[0];
-        if (
-          reconciliationDepth > 0
-          && !entry.suppressed
-          && !entry.barrier
-          && !entry.record
-        ) break;
-        if (entry.suppressed) {
+        if (entry.status === 'suppressed') {
           eventBuffer.shift();
-          if (entry.record) completeRecord(entry.record, false);
+          settleEntry(entry, false);
           continue;
         }
-        if (entry.barrier) {
+        if (entry.status === 'barrier') {
           eventBuffer.shift();
-          completeRecord(entry.barrier, false);
+          settleEntry(entry, true);
           continue;
         }
-        if (!entry.record && (activeRawVerifications > 0 || activeSignOutScope !== null)) break;
+        if (mayBelongToRawOperation(entry)) break;
+        entry.status = 'external';
         eventBuffer.shift();
-        await dispatchEvent(entry);
-        assignSettledRecords();
+        await dispatchExternalEntry(entry);
       }
     } finally {
       draining = false;
+      clearQuiescentCredentials();
     }
   }
 
@@ -218,63 +251,87 @@ export function createAuthService(client, { emailRedirectTo = null } = {}) {
     return pending;
   }
 
-  function markRestoreEvents(scope, restoredSession, requestedCredentials) {
-    for (const entry of eventBuffer) {
-      if (entry.reconciliationScope !== scope || entry.barrier) continue;
-      const matchesSession = restoredSession && sameSessionIdentity(entry.session, restoredSession);
-      const matchesRequest = requestedCredentials
-        && sameCredentials(sessionCredentials(entry.session), requestedCredentials);
-      if (restorationEvents.has(entry.event) && (matchesSession || matchesRequest)) {
-        entry.suppressed = true;
-        break;
-      }
+  function startRawOperation(internalEvents, kind = 'auth') {
+    const operation = {
+      authorityGenerationAtStart: authorityGeneration,
+      internalEvents,
+      kind,
+      lifecycle,
+      signOutEntries: [],
+      startSequence: eventSequence,
+    };
+    rawOperations.add(operation);
+    return operation;
+  }
+
+  function settleRawOperation(operation, returnedSession) {
+    storageGeneration = Object.freeze({});
+    operation.returnedSession = returnedSession;
+    let exactInternalEntry = null;
+    if (returnedSession) {
+      const returnedSnapshot = sessionSnapshot(returnedSession);
+      exactInternalEntry = eventBuffer.find((entry) => (
+        entry.status === 'pending'
+        && entry.lifecycle === operation.lifecycle
+        && entry.sequence > operation.startSequence
+        && operation.internalEvents.has(entry.event)
+        && entry.session === returnedSession
+        && sameSessionSnapshot(entry.snapshot, returnedSnapshot)
+      )) ?? null;
+      if (exactInternalEntry) exactInternalEntry.status = 'suppressed';
     }
+    rawOperations.delete(operation);
+    operation.singleGeneratedSignOut = operation.signOutEntries.length === 1;
+    const barrier = queueBarrier(operation.lifecycle);
+    void requestDrain();
+    return { barrier, exactInternalEntry };
   }
 
-  function markOneSignedOut(scope, minimumSequence, scopeKey = 'reconciliationScope') {
-    const entry = eventBuffer.find((candidate) => (
-      candidate[scopeKey] === scope
-      && candidate.sequence > minimumSequence
-      && candidate.event === 'SIGNED_OUT'
-      && !candidate.suppressed
-    ));
-    if (entry) entry.suppressed = true;
+  async function waitForBarrier(barrier) {
+    if (!barrier.lifecycle.active || lifecycle !== barrier.lifecycle) return false;
+    return Promise.race([
+      barrier.completion.promise,
+      barrier.lifecycle.invalidated.promise.then(() => false),
+    ]);
   }
 
-  async function clearLocalAuth(scope) {
-    const startSequence = eventSequence;
-    let clearError = null;
+  async function performLocalClear({ staleForApp = false } = {}) {
+    const operation = startRawOperation(new Set(['SIGNED_OUT']), 'local-clear');
+    operation.staleForApp = staleForApp;
+    let error = null;
     try {
       unwrap(await client.auth.signOut({ scope: 'local' }));
-    } catch (error) {
-      clearError = error;
-    } finally {
-      storageRevision += 1;
-      markOneSignedOut(scope, startSequence);
+    } catch (caught) {
+      error = caught;
     }
-    return clearError;
+    const { barrier } = settleRawOperation(operation, null);
+    await waitForBarrier(barrier);
+    return error;
   }
 
   function reconcileStaleVerification() {
+    if (reconciliationScheduled) return reconciliationTail;
+    reconciliationScheduled = true;
     const reconcile = async () => {
-      const scope = ++reconciliationScopeId;
+      await drainTail.catch(() => undefined);
       reconciliationDepth += 1;
-      activeReconciliationScope = scope;
       try {
-        let authorityRevisionAtStart;
-        do {
-          authorityRevisionAtStart = authorityRevision;
+        while (true) {
+          const targetGeneration = authorityGeneration;
           const requestedCredentials = rollbackCredentials
             ? { ...rollbackCredentials }
             : null;
           if (!requestedCredentials) {
-            const clearError = await clearLocalAuth(scope);
+            const clearError = await performLocalClear({ staleForApp: true });
             if (clearError) throw clearError;
-            continue;
+            if (authorityGeneration === targetGeneration) advanceAuthority(null);
+            else if (rollbackCredentials) continue;
+            return;
           }
 
           let restoreError = null;
           let restoredSession = null;
+          const operation = startRawOperation(restorationEvents);
           try {
             const restored = unwrap(await client.auth.setSession(requestedCredentials));
             restoredSession = restored?.session ?? null;
@@ -283,39 +340,42 @@ export function createAuthService(client, { emailRedirectTo = null } = {}) {
             }
           } catch (error) {
             restoreError = error;
-          } finally {
-            storageRevision += 1;
-            markRestoreEvents(scope, restoredSession, requestedCredentials);
           }
+          const { barrier } = settleRawOperation(operation, restoredSession);
+          await waitForBarrier(barrier);
 
-          const restoreTargetIsCurrent = authorityRevisionAtStart === authorityRevision
-            && sameCredentials(rollbackCredentials, requestedCredentials);
-          if (!restoreTargetIsCurrent) continue;
+          if (authorityGeneration !== targetGeneration) continue;
 
           if (!restoreError) {
-            if (rollbackCredentials) {
-              setRollbackCredentials(sessionCredentials(restoredSession));
-            }
-            continue;
+            const restoredCredentials = sessionCredentials(restoredSession);
+            if (restoredCredentials) rollbackCredentials = { ...restoredCredentials };
+            return;
           }
 
-          const clearError = await clearLocalAuth(scope);
-          setRollbackCredentials(null);
+          const clearError = await performLocalClear();
           if (clearError) {
+            if (
+              authorityGeneration !== targetGeneration
+              && rollbackCredentials
+            ) continue;
             throw new AggregateError(
               [restoreError, clearError],
               'Auth session restoration and local cleanup failed',
             );
           }
+          if (authorityGeneration === targetGeneration) advanceAuthority(null);
+          else if (rollbackCredentials) continue;
           throw restoreError;
-        } while (authorityRevisionAtStart !== authorityRevision);
+        }
       } finally {
-        activeReconciliationScope = null;
         reconciliationDepth -= 1;
-        maybeClearRollbackCredentials();
+        pendingReconciliations -= 1;
+        reconciliationScheduled = false;
+        clearQuiescentCredentials();
         void requestDrain();
       }
     };
+    pendingReconciliations += 1;
     const pending = reconciliationTail.catch(() => undefined).then(reconcile);
     reconciliationTail = pending.catch(() => undefined);
     return pending;
@@ -326,56 +386,58 @@ export function createAuthService(client, { emailRedirectTo = null } = {}) {
       return unwrap(await client.auth.verifyOtp({ email, token, type: 'email' }));
     }
 
-    const completion = deferred();
     const record = {
-      callbackAccepted: false,
-      callbackComplete: false,
-      callbackError: null,
-      callbackObserved: false,
-      completion,
-      eventAssigned: false,
+      authorityGenerationAtStart: authorityGeneration,
+      lifecycle,
       operation,
-      rawSettled: false,
-      resultSession: null,
-      storageRevisionAtStart: storageRevision,
     };
     verificationRecords.add(record);
-    activeRawVerifications += 1;
+    const rawOperation = startRawOperation(verificationEvents);
 
     let result = null;
     let rawError = null;
     try {
       try {
         result = unwrap(await client.auth.verifyOtp({ email, token, type: 'email' }));
-        record.resultSession = result?.session ?? null;
       } catch (error) {
         rawError = error;
-      } finally {
-        record.rawSettled = true;
-        record.overlappedReconciliation = reconciliationDepth > 0
-          || storageRevision !== record.storageRevisionAtStart;
-        activeRawVerifications -= 1;
-        assignRecordEvent(record);
-        void requestDrain();
+      }
+      const { barrier } = settleRawOperation(rawOperation, result?.session ?? null);
+
+      const provisionallyCurrent = record.lifecycle.active
+        && lifecycle === record.lifecycle
+        && operation.isCurrent()
+        && authorityGeneration === record.authorityGenerationAtStart;
+      if (provisionallyCurrent && result?.session) {
+        advanceAuthority(result.session);
+        record.provisionalAuthorityGeneration = authorityGeneration;
       }
 
-      await completion.promise;
+      if (callbackDepth === 0) await waitForBarrier(barrier);
       if (rawError) throw rawError;
 
-      const current = operation.isCurrent();
-      const needsReconciliation = !current
-        || (record.callbackObserved && !record.callbackAccepted)
-        || (current && record.callbackAccepted && (
-          record.overlappedReconciliation
-          || storageRevision !== record.storageRevisionAtStart
-        ) && reconciliationDepth === 0);
-      if (needsReconciliation) await reconcileStaleVerification();
-      if (record.callbackError) throw record.callbackError;
+      const operationIsCurrent = record.lifecycle.active
+        && lifecycle === record.lifecycle
+        && operation.isCurrent();
+      const authorityChangedAfterProvisional = record.provisionalAuthorityGeneration
+        ? authorityGeneration !== record.provisionalAuthorityGeneration
+        : authorityGeneration !== record.authorityGenerationAtStart;
+      if (operationIsCurrent && !authorityChangedAfterProvisional && result?.session) {
+        const activeReconciliation = reconciliationDepth > 0
+          ? reconciliationTail
+          : null;
+        if (!record.provisionalAuthorityGeneration) advanceAuthority(result.session);
+        if (activeReconciliation && callbackDepth === 0) {
+          await activeReconciliation.catch(() => undefined);
+        }
+      } else if (result?.session) {
+        const reconciliation = scheduleReconciliation();
+        if (callbackDepth === 0) await reconciliation;
+      }
       return result;
     } finally {
-      record.resultSession = null;
       verificationRecords.delete(record);
-      maybeClearRollbackCredentials();
+      clearQuiescentCredentials();
     }
   }
 
@@ -402,46 +464,56 @@ export function createAuthService(client, { emailRedirectTo = null } = {}) {
     },
 
     onAuthStateChange(callback) {
+      if (!lifecycle.active) lifecycle = createLifecycle();
       authCallback = callback;
       const result = client.auth.onAuthStateChange(async (event, session) => {
+        const entryLifecycle = lifecycle;
         if (
-          activeRawVerifications > 0
+          rawOperations.size > 0
           || reconciliationDepth > 0
-          || activeSignOutScope !== null
           || draining
+          || callbackDepth > 0
           || eventBuffer.length > 0
         ) {
-          queueEvent(event, session);
+          queueEntry(event, session, entryLifecycle);
           void requestDrain();
           return false;
         }
-        return dispatchEvent({ event, record: null, session });
+        return dispatchExternalEntry(createEntry(event, session, entryLifecycle));
       });
       const subscription = result?.data?.subscription;
       return () => {
+        const invalidatedLifecycle = lifecycle;
+        invalidatedLifecycle.active = false;
+        invalidatedLifecycle.invalidated.resolve();
         authCallback = null;
-        setRollbackCredentials(null);
-        for (const entry of eventBuffer.splice(0)) {
-          if (entry.record) completeRecord(entry.record, false);
-          if (entry.barrier) completeRecord(entry.barrier, false);
+        authorityGeneration = Object.freeze({});
+        rollbackCredentials = null;
+        for (let index = eventBuffer.length - 1; index >= 0; index -= 1) {
+          const entry = eventBuffer[index];
+          if (entry.lifecycle !== invalidatedLifecycle) continue;
+          eventBuffer.splice(index, 1);
+          settleEntry(entry, false);
         }
         subscription?.unsubscribe();
       };
     },
 
     async signOut() {
-      const scope = ++signOutScopeId;
-      const previousScope = activeSignOutScope;
-      const startSequence = eventSequence;
-      activeSignOutScope = scope;
+      const operation = startRawOperation(new Set(['SIGNED_OUT']), 'sign-out');
+      let result;
+      let error = null;
       try {
-        return unwrap(await client.auth.signOut());
-      } finally {
-        markOneSignedOut(scope, startSequence, 'signOutScope');
-        activeSignOutScope = previousScope;
-        setRollbackCredentials(null);
-        void requestDrain();
+        result = unwrap(await client.auth.signOut());
+      } catch (caught) {
+        error = caught;
       }
+      const { barrier } = settleRawOperation(operation, null);
+      if (callbackDepth === 0) await waitForBarrier(barrier);
+      advanceAuthority(null);
+      clearQuiescentCredentials();
+      if (error) throw error;
+      return result;
     },
   };
 }
