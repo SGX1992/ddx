@@ -565,11 +565,12 @@ describe('DDX semantic theme source', () => {
     expect(css).toContain('env(safe-area-inset-bottom)')
     expect(css).toContain('env(safe-area-inset-left)')
     expect(css).toContain('@media (prefers-reduced-motion: reduce)')
-    expect(css).toMatch(/:focus-visible\s*{[^}]*outline:[^;]+;[^}]*outline-offset:[^;]+;/s)
+    expect(css).toMatch(/:focus-visible:not\(\[tabindex="-1"\]\)\s*{[^}]*outline:[^;]+;[^}]*outline-offset:[^;]+;/s)
+    expect(css).toMatch(/\[tabindex="-1"\]:focus\s*{[^}]*outline:\s*none;[^}]*box-shadow:\s*none;/s)
   })
 
   it('keeps the focus indicator effective across both DDX surface modes', () => {
-    const focusRule = css.match(/:focus-visible\s*{([^}]*)}/s)?.[1] ?? ''
+    const focusRule = css.match(/:focus-visible:not\(\[tabindex="-1"\]\)\s*{([^}]*)}/s)?.[1] ?? ''
     const outlineToken = focusRule.match(/outline:[^;]*var\((--[\w-]+)\)/)?.[1]
 
     expect(outlineToken).toBeDefined()

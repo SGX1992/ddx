@@ -4,6 +4,7 @@ import { EventHeader } from '../components/ddx/event-header'
 import { EventUtilityRow } from '../components/ddx/event-utility-row'
 import { SafeAreaPage } from '../components/ddx/safe-area-page'
 import { EventLens, UtilitySheet } from '../components/ddx/surfaces'
+import { DDX_PARTNERS } from '../legacy-visuals'
 import type { ScreenComponentProps } from './screen-registry'
 
 type EventScreenProps = Pick<ScreenComponentProps, 'actions' | 'headingRef' | 'id' | 'view'>
@@ -52,6 +53,27 @@ function EventScreen({ actions, headingRef, id, view }: EventScreenProps) {
               />
             </div>
           </UtilitySheet>
+          <section aria-labelledby="event-partners-title" className="mt-8 pb-4">
+            <div className="flex items-end justify-between gap-4">
+              <h2 className="text-lg font-extrabold" id="event-partners-title">Partners</h2>
+              <span className="text-xs text-white/55">DDX San Diego ’26</span>
+            </div>
+            <div className="mt-3 grid grid-cols-2 gap-2.5">
+              {DDX_PARTNERS.map((partner) => (
+                <div
+                  className={partner.presenting
+                    ? 'col-span-2 min-h-[82px] rounded-[18px] border border-primary/35 bg-[#111] p-4'
+                    : 'flex min-h-[72px] items-center rounded-[16px] border border-white/10 bg-[#111] p-3.5'}
+                  key={partner.name}
+                >
+                  <div>
+                    {partner.presenting ? <span className="mb-1 block text-[10px] font-extrabold uppercase tracking-[0.14em] text-primary">Presenting partner</span> : null}
+                    <b className="text-[15px] text-white">{partner.name}</b>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </section>
         </div>
       </SafeAreaPage>
     </EventLens>

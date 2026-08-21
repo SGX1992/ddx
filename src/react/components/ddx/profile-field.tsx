@@ -4,8 +4,6 @@ import { Input } from '@/components/ui/input'
 import { Textarea } from '@/components/ui/textarea'
 import { cn } from '@/lib/utils'
 
-import { IconFrame } from './icon-frame'
-
 type ProfileFieldProps = {
   autoComplete?: string
   className?: string
@@ -43,20 +41,23 @@ function ProfileField({
 }: ProfileFieldProps) {
   const descriptionId = description ? `${name}-description` : undefined
   const controlClassName = cn(
-    'ddx-profile-control min-h-11 border-0 bg-transparent px-0 py-2 text-base font-semibold text-foreground shadow-none placeholder:text-muted-foreground focus-visible:ring-0 disabled:opacity-60',
-    multiline && 'min-h-20 resize-y leading-relaxed',
+    'ddx-profile-control min-h-11 border-0 bg-transparent px-0 py-0 text-sm font-semibold text-foreground shadow-none placeholder:font-medium placeholder:text-[#AAA9A2] focus-visible:ring-0 disabled:opacity-60',
+    multiline && 'min-h-[60px] resize-y py-2 leading-relaxed',
     className,
   )
 
   return (
-    <div className="grid grid-cols-[44px_minmax(0,1fr)] items-start gap-3 border-b border-foreground/10 px-3 py-2.5 last:border-b-0 focus-within:bg-primary/[0.06]">
-      <IconFrame className="bg-foreground/[0.06]">
+    <div className="ddx-profile-field grid min-h-[62px] grid-cols-[32px_minmax(0,1fr)] items-center gap-2.5 border-b border-foreground/10 px-3 py-2 last:border-b-0">
+      <span
+        className={cn('ddx-profile-icon inline-flex size-8 shrink-0 items-center justify-center rounded-[10px] bg-[#EEEDE8] text-foreground [&_svg]:size-[17px]', iconClassName)}
+        data-profile-icon={iconClassName ? 'linkedin' : undefined}
+      >
         {iconClassName ? (
-          <span className={cn('flex size-11 items-center justify-center', iconClassName)}>
+          <span className="flex size-8 items-center justify-center">
             {icon}
           </span>
         ) : icon}
-      </IconFrame>
+      </span>
       <div className="min-w-0">
         <label className="block text-xs font-bold text-foreground" htmlFor={name}>
           {label}
@@ -92,7 +93,7 @@ function ProfileField({
           />
         )}
         {description ? (
-          <p className="pb-1 text-xs leading-relaxed text-foreground" id={descriptionId}>
+          <p className="text-xs leading-relaxed text-foreground" id={descriptionId}>
             {description}
           </p>
         ) : null}

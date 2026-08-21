@@ -170,18 +170,25 @@ afterEach(() => {
 })
 
 describe('DDX identity flows', () => {
-  it('uses a compact inset focus state for profile fields', () => {
+  it('preserves the original compact DDX profile field focus treatment', () => {
     renderIdentity({ profile: PROFILE, screen: 'settings' })
     const firstName = screen.getByLabelText('First name')
     const fieldRow = firstName.parentElement?.parentElement
     const css = readFileSync(resolve('src/react/styles/globals.css'), 'utf8')
     const focusRule = css.match(/\.ddx-profile-control:focus-visible\s*{([^}]*)}/s)?.[1] ?? ''
+    const rowRule = css.match(/\.ddx-profile-field:focus-within\s*{([^}]*)}/s)?.[1] ?? ''
+    const iconRule = css.match(/\.ddx-profile-field:focus-within \.ddx-profile-icon\s*{([^}]*)}/s)?.[1] ?? ''
 
     expect(firstName).toHaveClass('ddx-profile-control')
-    expect(fieldRow).toHaveClass('focus-within:bg-primary/[0.06]')
-    expect(focusRule).toMatch(/outline:\s*2px solid var\(--ddx-ink\) !important;/)
-    expect(focusRule).toMatch(/outline-offset:\s*-2px !important;/)
-    expect(focusRule).toMatch(/box-shadow:\s*inset 0 -3px 0 var\(--ddx-yellow\) !important;/)
+    expect(fieldRow).toHaveClass('ddx-profile-field')
+    expect(fieldRow?.firstElementChild).toHaveClass('ddx-profile-icon')
+    expect(rowRule).toMatch(/background:\s*#f7f6f1;/)
+    expect(rowRule).toMatch(/box-shadow:\s*inset 3px 0 0 var\(--ddx-yellow\);/)
+    expect(iconRule).toMatch(/background:\s*var\(--ddx-ink\);/)
+    expect(iconRule).toMatch(/color:\s*var\(--ddx-yellow\);/)
+    expect(focusRule).toMatch(/outline:\s*0 !important;/)
+    expect(focusRule).toMatch(/border-radius:\s*0;/)
+    expect(focusRule).toMatch(/box-shadow:\s*inset 0 -2px 0 var\(--ddx-ink\) !important;/)
     expect(focusRule).not.toContain('0 0 0 6px')
   })
 
@@ -572,7 +579,7 @@ describe('DDX identity flows', () => {
 
     const linkedinIcon = screen.getByTitle('LinkedIn').closest('svg')
     expect(linkedinIcon).toHaveAttribute('viewBox', '0 0 24 24')
-    expect(linkedinIcon?.parentElement).toHaveClass('size-11', 'text-linkedin')
+    expect(linkedinIcon?.closest('[data-profile-icon="linkedin"]')).toHaveClass('size-8', 'text-linkedin')
     expect(screen.getByText('Before you connect')).toBeVisible()
     expect(screen.getByText(/name, company, location, and LinkedIn/i)).toBeVisible()
     expect(screen.getByText('After you connect')).toBeVisible()

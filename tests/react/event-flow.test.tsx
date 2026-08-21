@@ -58,12 +58,33 @@ const AGENDA = [
   },
 ] as const
 
+const ORIGINAL_EVENT_PHOTO = 'https://images.squarespace-cdn.com/content/v1/6484538437497e658ccebff0/1768757562327-RN33JOR9JU39MCMUMYZO/22_ASA5590.jpg?format=1500w'
+const ORIGINAL_PARTNERS = ['FreshForm', 'dscout', 'GAIN Conversion', 'SD Design Week', 'Burnham Center']
+
 afterEach(() => {
   cleanup()
   vi.restoreAllMocks()
 })
 
 describe('DDX Event, My QR, and Agenda', () => {
+  it('restores the original event photography and partner identities', () => {
+    const rendered = renderDdx({ screen: 'home' })
+    const homePhoto = screen.getByTestId('legacy-event-photo')
+    expect(homePhoto).toHaveStyle({ backgroundImage: expect.stringContaining(ORIGINAL_EVENT_PHOTO) })
+
+    act(() => rendered.store.views.showScreen('connected'))
+    const connectionPhoto = screen.getByTestId('legacy-connection-photo')
+    expect(connectionPhoto).toHaveStyle({ backgroundImage: expect.stringContaining(ORIGINAL_EVENT_PHOTO) })
+
+    act(() => {
+      rendered.store.views.renderEvent({ event: EVENT, agendaCount: AGENDA.length, nextSession: AGENDA[0] })
+      rendered.store.views.showScreen('event')
+    })
+    expect(screen.getByRole('heading', { name: 'Partners' })).toBeVisible()
+    for (const partner of ORIGINAL_PARTNERS) expect(screen.getByText(partner)).toBeVisible()
+    expect(screen.getByText('Presenting partner')).toBeVisible()
+  })
+
   it('opens only validated event utilities and copies available venue Wi-Fi', async () => {
     const user = userEvent.setup()
     const { actions, store } = renderDdx({ screen: 'event' })

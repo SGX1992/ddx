@@ -11,4 +11,11 @@ describe('React migration foundation', () => {
     expect(react).toContain('/src/react/main.tsx')
     expect(react).not.toContain('/src/app.js')
   })
+
+  it('loads the original DDX interface and editorial font families', () => {
+    const react = readFileSync(resolve('design/ddx-connect-react.html'), 'utf8')
+
+    expect(react).toContain('family=Archivo:ital,wght@0,400;0,500;0,600;0,700;0,800;0,900;1,400')
+    expect(react).toContain('family=Playfair+Display:ital,wght@1,500;1,600;1,700')
+  })
 })

@@ -95,17 +95,45 @@ body {
   font-weight: 600;
 }
 
-:focus-visible {
+:focus-visible:not([tabindex="-1"]) {
   outline: 3px solid var(--ddx-ink) !important;
   outline-offset: 3px !important;
   box-shadow: 0 0 0 6px var(--ddx-yellow) !important;
 }
 
+[tabindex="-1"]:focus {
+  outline: none;
+  box-shadow: none;
+}
+
 .ddx-profile-control:focus-visible {
-  outline: 2px solid var(--ddx-ink) !important;
-  outline-offset: -2px !important;
-  border-radius: 10px;
-  box-shadow: inset 0 -3px 0 var(--ddx-yellow) !important;
+  outline: 0 !important;
+  outline-offset: 0 !important;
+  border-radius: 0;
+  box-shadow: inset 0 -2px 0 var(--ddx-ink) !important;
+}
+
+.ddx-profile-field {
+  transition: background 160ms ease, box-shadow 160ms ease;
+}
+
+.ddx-profile-field:focus-within {
+  background: #f7f6f1;
+  box-shadow: inset 3px 0 0 var(--ddx-yellow);
+}
+
+.ddx-profile-icon {
+  transition: background 160ms ease, color 160ms ease;
+}
+
+.ddx-profile-field:focus-within .ddx-profile-icon {
+  background: var(--ddx-ink);
+  color: var(--ddx-yellow);
+}
+
+.ddx-profile-field:focus-within .ddx-profile-icon[data-profile-icon="linkedin"] {
+  background: var(--ddx-linkedin);
+  color: white;
 }
 
 .safe-area-page {
