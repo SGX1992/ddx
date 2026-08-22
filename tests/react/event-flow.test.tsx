@@ -120,7 +120,7 @@ describe('DDX Event, My QR, and Agenda', () => {
     expect(logo).toHaveClass('h-[30px]', 'w-[92px]', 'invert')
   })
 
-  it('restores the original event photography and partner identities', () => {
+  it('restores the original event photography and partner artwork', () => {
     const rendered = renderDdx({ screen: 'home' })
     const homePhoto = screen.getByTestId('legacy-event-photo')
     expect(homePhoto).toHaveStyle({ backgroundImage: expect.stringContaining(ORIGINAL_EVENT_PHOTO) })
@@ -134,26 +134,20 @@ describe('DDX Event, My QR, and Agenda', () => {
       rendered.store.views.showScreen('event')
     })
     expect(screen.getByRole('heading', { name: 'Partners' })).toBeVisible()
-    for (const partner of ORIGINAL_PARTNERS) expect(screen.getByText(partner)).toBeVisible()
-    expect(screen.getByText('Presenting partner')).toBeVisible()
+    expect(screen.getByRole('img', { name: 'DDX San Diego partner logos' })).toBeVisible()
+    for (const partner of ORIGINAL_PARTNERS) expect(screen.queryByText(partner)).toBeNull()
+    expect(screen.queryByText('Presenting partner')).toBeNull()
   })
 
-  it('renders every supplied partner logo in a compact featured grid', () => {
+  it('renders the supplied partner artwork once without cropped duplicate tiles', () => {
     const { store } = renderDdx({ screen: 'event' })
     act(() => store.views.renderEvent({ event: EVENT }))
 
     const partners = screen.getByTestId('event-partners')
-    expect(partners).toHaveClass('grid-cols-2')
-    expect(within(partners).getByTestId('partner-FreshForm')).toHaveClass('col-span-2')
-
-    for (const partner of ORIGINAL_PARTNERS) {
-      const logo = within(partners).getByRole('img', { name: `${partner} logo` })
-      expect(logo).toBeVisible()
-      expect(within(logo).getByTestId(`partner-art-${partner}`)).toHaveAttribute(
-        'href',
-        '/assets/ddx-san-diego-partners.webp',
-      )
-    }
+    const logos = within(partners).getAllByRole('img')
+    expect(logos).toHaveLength(1)
+    expect(logos[0]).toHaveAttribute('src', '/assets/ddx-san-diego-partners.webp')
+    expect(logos[0]).toHaveClass('object-contain')
 
     expect(existsSync(resolve('public/assets/ddx-san-diego-partners.webp'))).toBe(true)
   })
