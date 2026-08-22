@@ -1,4 +1,4 @@
-import type { LucideIcon } from 'lucide-react'
+import type * as React from 'react'
 import { ArrowUpRight } from 'lucide-react'
 
 import { cn } from '../../lib/utils'
@@ -7,7 +7,7 @@ type EventUtilityRowProps = {
   detail?: string | null
   disabled?: boolean
   href?: string | null
-  icon: LucideIcon
+  icon: React.ComponentType<React.SVGProps<SVGSVGElement>>
   label: string
   onClick?: () => void
 }

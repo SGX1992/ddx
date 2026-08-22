@@ -1,9 +1,10 @@
-import { CalendarDays, Map, MapPin, MessageCircle, Wifi } from 'lucide-react'
+import { CalendarDays, Map, MapPin, Wifi } from 'lucide-react'
 
 import { EventHeader } from '../components/ddx/event-header'
 import { EventUtilityRow } from '../components/ddx/event-utility-row'
 import { SafeAreaPage } from '../components/ddx/safe-area-page'
 import { EventLens } from '../components/ddx/surfaces'
+import { WhatsAppIcon } from '../components/ddx/whatsapp-icon'
 import type { ScreenComponentProps } from './screen-registry'
 
 type EventScreenProps = Pick<ScreenComponentProps, 'actions' | 'headingRef' | 'id' | 'view'>
@@ -37,7 +38,7 @@ function EventScreen({ actions, headingRef, id, view }: EventScreenProps) {
             <EventUtilityRow href={agendaUrl} icon={CalendarDays} label="Agenda" />
             <EventUtilityRow href={mapsUrl} icon={MapPin} label="Find venue" />
             <EventUtilityRow href={venueMapUrl} icon={Map} label="Venue map" />
-            <EventUtilityRow href={whatsappUrl} icon={MessageCircle} label="WhatsApp group" />
+            <EventUtilityRow href={whatsappUrl} icon={WhatsAppIcon} label="WhatsApp group" />
             <EventUtilityRow
               detail={hub.wifiName
                 ? `${hub.wifiName}${hub.wifiPasswordRequired ? '' : ' · No password required'}`

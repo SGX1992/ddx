@@ -213,6 +213,18 @@ describe('DDX Event, My QR, and Agenda', () => {
     expect(actions.copyWifi).toHaveBeenCalledOnce()
   })
 
+  it('uses the WhatsApp logo for the WhatsApp group link', () => {
+    const { store } = renderDdx({ screen: 'event' })
+
+    act(() => {
+      store.views.renderEvent({ event: EVENT })
+      store.views.renderEventHub({ whatsappUrl: 'https://chat.whatsapp.com/example' })
+    })
+
+    const link = screen.getByRole('link', { name: 'WhatsApp group' })
+    expect(link.querySelector('svg[data-brand-icon="whatsapp"]')).not.toBeNull()
+  })
+
   it('renders unavailable event utilities as disabled non-links', () => {
     const { store } = renderDdx({ screen: 'event' })
 
