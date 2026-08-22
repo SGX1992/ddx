@@ -61,7 +61,7 @@ const AGENDA = [
 ] as const
 
 const ORIGINAL_EVENT_PHOTO = 'https://images.squarespace-cdn.com/content/v1/6484538437497e658ccebff0/1768757562327-RN33JOR9JU39MCMUMYZO/22_ASA5590.jpg?format=1500w'
-const ORIGINAL_PARTNERS = ['FreshForm', 'dscout', 'GAIN Conversion', 'SD Design Week', 'Burnham Center']
+const ORIGINAL_PARTNERS = ['FreshForm', 'San Diego Design Week', 'dscout', 'GAIN Conversion', 'Burnham Center']
 
 afterEach(() => {
   cleanup()
@@ -80,6 +80,23 @@ describe('DDX Event, My QR, and Agenda', () => {
 
     expect(screen.getByRole('heading', { name: 'Gauravi Linjara' })).toBeVisible()
     expect(screen.getByText('DDX ’26 · Speaker')).toBeVisible()
+  })
+
+  it('uses the separate first and last names instead of a stale lowercase display name', () => {
+    const { store } = renderDdx({ screen: 'home' })
+    act(() => store.views.renderAuth({ profile: {
+      id: 'attendee-1', displayName: 'gauravilinjara', firstName: 'Gauravi', lastName: 'Linjara',
+    } }))
+
+    expect(screen.getByRole('heading', { name: 'Gauravi Linjara' })).toBeVisible()
+    expect(screen.queryByRole('heading', { name: 'gauravilinjara' })).toBeNull()
+  })
+
+  it('keeps the QR connection explanation to two intentional lines', () => {
+    renderDdx({ screen: 'home' })
+
+    expect(screen.getByText('One person scans. Both of you connect.')).toHaveClass('block')
+    expect(screen.getByText('The moment and session are saved.')).toHaveClass('block')
   })
 
   it('places the supplied DDX logo on the homepage photo', () => {
@@ -119,6 +136,26 @@ describe('DDX Event, My QR, and Agenda', () => {
     expect(screen.getByRole('heading', { name: 'Partners' })).toBeVisible()
     for (const partner of ORIGINAL_PARTNERS) expect(screen.getByText(partner)).toBeVisible()
     expect(screen.getByText('Presenting partner')).toBeVisible()
+  })
+
+  it('renders every supplied partner logo in a compact featured grid', () => {
+    const { store } = renderDdx({ screen: 'event' })
+    act(() => store.views.renderEvent({ event: EVENT }))
+
+    const partners = screen.getByTestId('event-partners')
+    expect(partners).toHaveClass('grid-cols-2')
+    expect(within(partners).getByTestId('partner-FreshForm')).toHaveClass('col-span-2')
+
+    for (const partner of ORIGINAL_PARTNERS) {
+      const logo = within(partners).getByRole('img', { name: `${partner} logo` })
+      expect(logo).toBeVisible()
+      expect(within(logo).getByTestId(`partner-art-${partner}`)).toHaveAttribute(
+        'href',
+        '/assets/ddx-san-diego-partners.webp',
+      )
+    }
+
+    expect(existsSync(resolve('public/assets/ddx-san-diego-partners.webp'))).toBe(true)
   })
 
   it('opens only validated event utilities and copies available venue Wi-Fi', async () => {

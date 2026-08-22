@@ -16,6 +16,7 @@ import type { ProfileView } from '../../model'
 import { DdxButton } from './ddx-button'
 import { IconFrame } from './icon-frame'
 import { LinkedInIcon } from './linkedin-icon'
+import { LoadingOverlay } from './loading-overlay'
 import { ProfileField } from './profile-field'
 import { ProfilePhotoPicker } from './profile-photo-picker'
 
@@ -49,11 +50,20 @@ const EMPTY_DRAFT: ProfileDraft = {
   profileTags: '',
 }
 
-const LINKEDIN_PATTERN = '(?:https://)?(?:[a-z0-9\\-]+\\.)*linkedin\\.com/in/.+'
+const LINKEDIN_PATTERN = '(?:[Hh][Tt][Tt][Pp][Ss]?://)?(?:[A-Za-z0-9\\-]+\\.)*[Ll][Ii][Nn][Kk][Ee][Dd][Ii][Nn](?:\\.com)?/in/.+'
 
 function normalizeLinkedInUrl(value: string): string {
   const trimmed = value.trim()
-  if (!trimmed || /^[a-z][a-z\d+.-]*:\/\//i.test(trimmed)) return trimmed
+  if (!trimmed) return ''
+
+  const withoutScheme = trimmed.replace(/^https?:\/\//i, '')
+  const shorthand = withoutScheme.match(/^(www\.)?linkedin(\.com)?\/in\/(.+)$/i)
+  if (shorthand) {
+    const host = shorthand[2] ? `${shorthand[1] ?? ''}linkedin.com` : 'www.linkedin.com'
+    return `https://${host}/in/${shorthand[3]}`
+  }
+
+  if (/^[a-z][a-z\d+.-]*:\/\//i.test(trimmed)) return trimmed
   return `https://${trimmed}`
 }
 
@@ -149,6 +159,9 @@ function ProfileForm({
           })
       }}
     >
+      {submitting ? (
+        <LoadingOverlay label={submitLabel === 'Create my badge' ? 'Creating your profile' : 'Saving your profile'} />
+      ) : null}
       <ProfilePhotoPicker
         currentUrl={profile?.avatarUrl ?? null}
         disabled={disabled || submitting}

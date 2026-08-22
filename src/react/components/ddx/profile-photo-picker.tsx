@@ -2,7 +2,6 @@ import { useEffect, useRef, useState } from 'react'
 import { Camera } from 'lucide-react'
 
 import { prepareProfilePhoto } from '../../lib/profile-photo'
-import { DdxButton } from './ddx-button'
 
 type ProfilePhotoPickerProps = {
   currentUrl: string | null
@@ -41,7 +40,14 @@ function ProfilePhotoPicker({
 
   return (
     <div className="flex flex-col items-center gap-2 py-1">
-      <div className="relative">
+      <button
+        aria-busy={preparing}
+        aria-label="Change profile photo"
+        className="relative rounded-full outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:opacity-50"
+        disabled={disabled || preparing}
+        onClick={() => inputRef.current?.click()}
+        type="button"
+      >
         {previewUrl ? (
           <img
             alt={selected ? 'New profile photo preview' : displayName}
@@ -60,7 +66,7 @@ function ProfilePhotoPicker({
         <span className="absolute -bottom-1 -right-1 flex size-8 items-center justify-center rounded-full border-2 border-background bg-foreground text-background">
           <Camera aria-hidden="true" className="size-4" />
         </span>
-      </div>
+      </button>
       <input
         accept="image/jpeg,image/png,image/webp"
         aria-label="Profile photo"
@@ -92,15 +98,7 @@ function ProfilePhotoPicker({
         ref={inputRef}
         type="file"
       />
-      <DdxButton
-        className="h-9 min-h-9 rounded-full px-4 text-xs"
-        disabled={disabled || preparing}
-        onClick={() => inputRef.current?.click()}
-        type="button"
-        variant="secondary"
-      >
-        {preparing ? 'Preparing…' : 'Edit photo'}
-      </DdxButton>
+      {preparing ? <span className="text-xs font-bold text-foreground/60">Preparing…</span> : null}
       <p aria-live="polite" className="min-h-4 text-center text-xs text-destructive">
         {error}
       </p>

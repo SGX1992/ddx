@@ -85,6 +85,12 @@ body {
   transform: translateX(-50%);
 }
 
+.ddx-mobile-viewport {
+  left: 50%;
+  width: min(100vw, var(--ddx-app-width));
+  transform: translateX(-50%);
+}
+
 .ddx-mobile-overlay {
   --ddx-fixed-gutter: 16px;
 }

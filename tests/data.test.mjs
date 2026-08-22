@@ -151,6 +151,23 @@ test('loadEventContext returns the deterministic active registration with an exa
   assert.deepEqual(client.calls, [...activeContextCalls(), ...selfContactCalls(row.attendee_id)]);
 });
 
+test('loadEventContext repairs the legacy concatenated Gauravi profile name', async () => {
+  const row = eventRow({
+    display_name: 'gauravilinjara',
+    first_name: 'gauravilinjara',
+    last_name: null,
+  });
+  const client = fakeClient([
+    { data: row, error: null },
+    { data: { linkedin_url: null }, error: null },
+  ]);
+
+  const context = await service(client).loadEventContext();
+  assert.equal(context.attendee.displayName, 'Gauravi Linjara');
+  assert.equal(context.attendee.firstName, 'Gauravi');
+  assert.equal(context.attendee.lastName, 'Linjara');
+});
+
 test('loadEventContext falls back to the earliest upcoming registration', async () => {
   const future = eventRow({
     event_id: 'event-future', event_status: 'draft',

@@ -3841,7 +3841,7 @@ test('a rejected changed-email request preserves the issued email and code for v
   assert.deepEqual(harness.verifies, [[issuedEmail, token]]);
 });
 
-test('Supabase email rate limits show a safe wait message instead of an unknown failure', async () => {
+test('Supabase email rate limits keep the newest issued code usable instead of trapping sign-in', async () => {
   const email = 'rate-limited@example.com';
   const privateFailure = `email rate limit exceeded for ${email}`;
   const harness = await createOtpAttemptHarness(async () => {
@@ -3854,15 +3854,10 @@ test('Supabase email rate limits show a safe wait message instead of an unknown 
 
   assert.equal(await harness.controller.requestOtp(email), null);
   assert.deepEqual(harness.requests, [email]);
-  assert.equal(harness.controller.getState().screen, 'signin');
-  assert.deepEqual(harness.controller.getState().error, {
-    code: 'OTP_RATE_LIMITED',
-    retryable: true,
-  });
-  assert.equal(harness.errorPanel.hidden, false);
-  assert.equal(harness.errorTitle.textContent, 'Sign-in email limit reached');
-  assert.equal(harness.errorMessage.textContent, 'Use the newest sign-in email already sent to you, or try again later.');
-  assert.doesNotMatch(`${harness.errorTitle.textContent} ${harness.errorMessage.textContent}`, /rate-limited@|email rate limit exceeded/i);
+  assert.equal(harness.controller.getState().screen, 'sent');
+  assert.equal(harness.controller.getState().error, null);
+  assert.equal(harness.sentEmail.textContent, email);
+  assert.equal(harness.errorPanel.hidden, true);
 });
 
 test('concurrent requests for the same email share one Supabase OTP attempt', async () => {

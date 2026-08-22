@@ -12,6 +12,7 @@ import { renderDdx } from '../../src/react/test/render-ddx'
 afterEach(() => {
   cleanup()
   vi.restoreAllMocks()
+  vi.useRealTimers()
 })
 
 async function compileElementClasses(element: HTMLElement) {
@@ -73,6 +74,22 @@ function contrastRatio(first: string, second: string) {
 }
 
 describe('DDX React shell', () => {
+  it('uses the DDX logo for startup and global loading states', async () => {
+    vi.useFakeTimers()
+    const { store } = renderDdx({ screen: 'signin' })
+
+    expect(screen.getByRole('status', { name: 'Opening DDX' })).toBeVisible()
+    expect(screen.getByRole('status', { name: 'Opening DDX' }).querySelector('img'))
+      .toHaveAttribute('src', '/assets/ddx-logo-black.png')
+    expect(screen.getByRole('status', { name: 'Opening DDX' })).toHaveClass('ddx-mobile-viewport')
+    expect(screen.getByRole('status', { name: 'Opening DDX' })).not.toHaveClass('inset-0')
+
+    await act(async () => vi.advanceTimersByTime(900))
+    expect(screen.queryByRole('status', { name: 'Opening DDX' })).toBeNull()
+    act(() => store.views.setLoading(true))
+    expect(screen.getByRole('status', { name: 'Loading DDX' })).toBeVisible()
+    vi.useRealTimers()
+  })
   it('renders every explicit route as the only active screen', () => {
     expect(Object.keys(SCREEN_COMPONENTS)).toEqual([...SCREEN_IDS])
 
@@ -128,6 +145,7 @@ describe('DDX React shell', () => {
     expect(css).toContain('--ddx-app-width: 430px;')
     expect(css).toMatch(/\.ddx-mobile-shell\s*{[^}]*max-width:\s*var\(--ddx-app-width\);/s)
     expect(css).toMatch(/\.ddx-mobile-fixed\s*{[^}]*width:\s*calc\(min\(100vw, var\(--ddx-app-width\)\) - \(2 \* var\(--ddx-fixed-gutter\)\)\);/s)
+    expect(css).toMatch(/\.ddx-mobile-viewport\s*{[^}]*width:\s*min\(100vw, var\(--ddx-app-width\)\);/s)
   })
 
   it('adds ordinary screen spacing inside zero and nonzero safe-area insets', async () => {

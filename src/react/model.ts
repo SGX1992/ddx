@@ -71,6 +71,7 @@ export type ConnectionView = Readonly<{
   avatarUrl: string | null
   conversationPrompt: string | null
   profileTags: readonly string[]
+  attendeeType: string | null
   context: string | null
   hasNote: boolean
 }>
@@ -107,6 +108,7 @@ export type ConnectedPersonView = Readonly<{
   avatarUrl: string | null
   conversationPrompt: string | null
   profileTags: readonly string[]
+  attendeeType: string | null
   context: string | null
   email: string | null
   phone: string | null

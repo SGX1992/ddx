@@ -337,6 +337,7 @@ export function createAppController(options = {}) {
         ...person,
         ...index,
         ...(contactViews.get(index.attendeeId) ?? {}),
+        attendeeType: directoryViews.get(index.attendeeId)?.attendeeType ?? person.attendeeType ?? null,
         context: session?.title ?? currentEventView(state)?.name ?? null,
       };
     });
@@ -846,6 +847,24 @@ export function createAppController(options = {}) {
         return result;
       } catch (error) {
         if (destroyed || attemptId !== otpRequestAttemptId) return null;
+        const uiError = toUiError(error);
+        if (uiError.code === 'OTP_RATE_LIMITED') {
+          currentEmail = normalizedEmail;
+          cachedError = null;
+          views.renderAuth({
+            email: normalizedEmail,
+            currentUser: null,
+            profile: null,
+            clearSensitive: false,
+          });
+          store.setState({
+            syncState: store.getState().session ? 'synced' : 'idle',
+            error: null,
+          });
+          store.route('sent');
+          views.showToast?.('Use the newest code already sent to you');
+          return null;
+        }
         showFailure(error);
         return null;
       }

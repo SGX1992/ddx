@@ -1,9 +1,10 @@
-import { useEffect, useLayoutEffect, useRef, useSyncExternalStore } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { toast } from 'sonner'
 
 import type { ScreenId } from '../state.js'
 import { BottomNavigation } from './components/ddx/bottom-navigation'
 import { GlobalError } from './components/ddx/global-error'
+import { LoadingOverlay } from './components/ddx/loading-overlay'
 import { ReviewDialog } from './components/ddx/review-dialog'
 import { Toaster } from './components/ui/sonner'
 import type { ControllerBridge } from './controller-bridge'
@@ -19,6 +20,7 @@ const NAVIGATION_SCREENS = new Set<ScreenId>([
 ])
 
 export function App({ bridge }: { bridge: ControllerBridge }) {
+  const [introVisible, setIntroVisible] = useState(true)
   const view = useSyncExternalStore(
     bridge.store.subscribe,
     bridge.store.getSnapshot,
@@ -29,6 +31,11 @@ export function App({ bridge }: { bridge: ControllerBridge }) {
   const activeToastId = useRef<string | null>(null)
   const scenarioRouteFocusPending = useRef(false)
   const Screen = SCREEN_COMPONENTS[view.screen]
+
+  useEffect(() => {
+    const timer = globalThis.setTimeout(() => setIntroVisible(false), 800)
+    return () => globalThis.clearTimeout(timer)
+  }, [])
 
   useLayoutEffect(() => {
     if (focusedScreen.current === view.screen) return
@@ -82,6 +89,11 @@ export function App({ bridge }: { bridge: ControllerBridge }) {
           }}
           open={view.reviewMenuOpen}
         />
+      ) : null}
+      {introVisible ? (
+        <LoadingOverlay label="Opening DDX" />
+      ) : view.loading ? (
+        <LoadingOverlay label="Loading DDX" />
       ) : null}
       <Toaster position="bottom-center" />
     </div>

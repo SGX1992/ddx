@@ -456,7 +456,6 @@ describe('DDX identity flows', () => {
     const settings = renderIdentity({ profile: PROFILE, screen: 'settings' })
     for (const copy of [
       screen.getByText('Your DDX badge'),
-      screen.getByText('Identity'),
       screen.getByText('What others receive'),
       screen.getByText('What people see when you connect'),
       screen.getByText('Comma-separated and searchable'),
@@ -625,6 +624,21 @@ describe('DDX identity flows', () => {
     expect(linkedin).toHaveValue('https://linkedin.com/in/Sebastiangier')
   })
 
+  it('repairs the common mobile LinkedIn address without dot-com', async () => {
+    const user = userEvent.setup()
+    const { actions } = renderIdentity({ profile: PROFILE, screen: 'settings' })
+    const linkedin = screen.getByLabelText('LinkedIn profile URL')
+
+    await user.clear(linkedin)
+    await user.type(linkedin, 'https://Linkedin/in/gauravi-linjara')
+    await user.click(screen.getByRole('button', { name: 'Save profile' }))
+
+    expect(actions.saveProfile).toHaveBeenCalledWith(expect.objectContaining({
+      linkedinUrl: 'https://www.linkedin.com/in/gauravi-linjara',
+    }))
+    expect(linkedin).toHaveValue('https://www.linkedin.com/in/gauravi-linjara')
+  })
+
   it('rejects a non-LinkedIn profile address before saving', async () => {
     const user = userEvent.setup()
     const { actions } = renderIdentity({ profile: PROFILE, screen: 'settings' })
@@ -665,11 +679,26 @@ describe('DDX identity flows', () => {
       'src',
       'https://images.example/gauravi.webp',
     )
-    expect(screen.getByRole('button', { name: 'Edit photo' })).toBeVisible()
+    expect(screen.queryByRole('button', { name: 'Edit photo' })).toBeNull()
+    expect(screen.getByRole('button', { name: 'Change profile photo' })).toBeVisible()
     expect(screen.getByLabelText('Profile photo')).toHaveAttribute(
       'accept',
       'image/jpeg,image/png,image/webp',
     )
+    expect(screen.queryByText('Identity')).toBeNull()
+  })
+
+  it('shows the branded loading state while a profile save is pending', async () => {
+    const user = userEvent.setup()
+    const save = deferred<unknown>()
+    renderIdentity({ actions: { saveProfile: vi.fn(() => save.promise) }, profile: PROFILE, screen: 'settings' })
+
+    await user.click(screen.getByRole('button', { name: 'Save profile' }))
+    expect(screen.getByRole('status', { name: 'Saving your profile' })).toBeVisible()
+
+    save.resolve(null)
+    await act(async () => save.promise)
+    expect(screen.queryByRole('status', { name: 'Saving your profile' })).toBeNull()
   })
 
   it('includes a prepared profile photo only after the attendee selects one', async () => {

@@ -62,13 +62,7 @@ function SettingsScreen({ actions, headingRef, id, view }: SettingsScreenProps) 
             </div>
           ) : (
             <>
-              <section aria-labelledby="identity-heading" className="mt-8 grid gap-3">
-                <h2
-                  className="text-xs font-extrabold uppercase tracking-[0.14em] text-foreground"
-                  id="identity-heading"
-                >
-                  Identity
-                </h2>
+              <section className="mt-8 grid gap-3">
                 <ProfileForm
                   clearVersion={view.auth.clearVersion}
                   disabled={view.loading}

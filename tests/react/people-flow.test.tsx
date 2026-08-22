@@ -21,6 +21,10 @@ const PUBLIC_MAYA = {
   requestId: null,
   requestStatus: null,
   requestDirection: null,
+  email: 'maya@example.test',
+  phone: '+1 619 555 0142',
+  conversationPrompt: 'Running diary studies with AI agents',
+  note: 'Never expose this note',
 }
 
 const CONNECTED_MAYA = {
@@ -37,6 +41,7 @@ const CONNECTED_MAYA = {
   avatarUrl: null,
   conversationPrompt: 'Running diary studies with AI agents',
   profileTags: ['product design', 'research systems'],
+  attendeeType: 'Partner',
   context: 'Table Talks',
   hasNote: true,
 }
@@ -66,10 +71,12 @@ describe('DDX People and connection privacy', () => {
     act(() => store.views.renderDirectory([PUBLIC_MAYA], { query: '' }))
 
     const card = screen.getByRole('article', { name: 'Maya Chen' })
-    expect(within(card).getByText('Head of Design · Dscout')).toBeVisible()
-    expect(within(card).getByText('Partner')).toBeVisible()
+    expect(within(card).getByText('Dscout')).toBeVisible()
+    expect(within(card).queryByText('Head of Design')).toBeNull()
+    expect(within(card).queryByText('Partner')).toBeNull()
     expect(within(card).getByRole('img', { name: 'Maya Chen' })).toHaveAttribute('src', PUBLIC_MAYA.avatarUrl)
-    expect(within(card).getByText('San Diego, CA')).toBeVisible()
+    expect(within(card).queryByText('San Diego, CA')).toBeNull()
+    expect(within(card).queryByText('product design')).toBeNull()
     const linkedin = within(card).getByRole('link', { name: 'Open Maya Chen on LinkedIn' })
     expect(linkedin).toHaveClass('text-linkedin', 'rounded-full')
     expect(linkedin.parentElement).toContainElement(
@@ -80,6 +87,105 @@ describe('DDX People and connection privacy', () => {
 
     await user.click(within(card).getByRole('button', { name: 'Request to connect with Maya Chen' }))
     expect(actions.requestConnection).toHaveBeenCalledWith(MAYA_ID)
+  })
+
+  it('opens an unconnected public profile and keeps private details hidden', async () => {
+    const user = userEvent.setup()
+    const { actions, store } = renderDdx({ screen: 'list' })
+    act(() => store.views.renderDirectory([PUBLIC_MAYA], { query: '' }))
+
+    await user.click(screen.getByRole('button', { name: "View Maya Chen's public profile" }))
+
+    const publicProfile = screen.getByRole('dialog')
+    expect(publicProfile).toHaveClass('ddx-mobile-viewport')
+    expect(publicProfile).not.toHaveClass('inset-0')
+    expect(within(publicProfile).getByRole('heading', { name: 'Maya Chen' })).toBeVisible()
+    expect(within(publicProfile).getByText('Head of Design · Dscout')).toBeVisible()
+    expect(within(publicProfile).getByText('product design')).toBeVisible()
+    expect(within(publicProfile).getByText('research systems')).toBeVisible()
+    expect(within(publicProfile).getByText('Partner')).toBeVisible()
+    expect(within(publicProfile).getByRole('region', { name: 'Public profile details' })).toBeVisible()
+    expect(within(publicProfile).queryByText('maya@example.test')).toBeNull()
+    expect(within(publicProfile).queryByText('+1 619 555 0142')).toBeNull()
+    expect(within(publicProfile).queryByText(/Running diary studies with AI agents/)).toBeNull()
+    expect(within(publicProfile).queryByText('Never expose this note')).toBeNull()
+
+    await user.click(screen.getByRole('button', { name: 'Connect with Maya Chen' }))
+    expect(actions.requestConnection).toHaveBeenCalledWith(MAYA_ID)
+    await user.click(screen.getByRole('button', { name: 'Back to people' }))
+    expect(screen.getByRole('heading', { name: 'People' })).toBeVisible()
+  })
+
+  it('renders every public field as a labeled profile component instead of explanatory copy', async () => {
+    const user = userEvent.setup()
+    const { store } = renderDdx({ screen: 'list' })
+    act(() => store.views.renderDirectory([PUBLIC_MAYA], { query: '' }))
+
+    await user.click(screen.getByRole('button', { name: "View Maya Chen's public profile" }))
+
+    const publicProfile = screen.getByRole('dialog')
+    const details = within(publicProfile).getByRole('region', { name: 'Public profile details' })
+    expect(within(details).getByText('Role')).toBeVisible()
+    expect(within(details).getByText('Head of Design')).toBeVisible()
+    expect(within(details).getByText('Company')).toBeVisible()
+    expect(within(details).getByText('Dscout')).toBeVisible()
+    expect(within(details).getByText('Location')).toBeVisible()
+    expect(within(details).getByText('San Diego, CA')).toBeVisible()
+    expect(within(details).getByText('Attendee type')).toBeVisible()
+    expect(within(details).getByText('Partner')).toBeVisible()
+    expect(within(details).getByText('Interests')).toBeVisible()
+    expect(within(details).getByText('product design')).toBeVisible()
+    expect(within(details).getByText('research systems')).toBeVisible()
+    expect(within(details).getByRole('link', { name: 'Open Maya Chen on LinkedIn' })).toHaveAttribute(
+      'href',
+      PUBLIC_MAYA.linkedinUrl,
+    )
+    expect(within(publicProfile).queryByText(/Attendees see your photo/)).toBeNull()
+    expect(within(publicProfile).queryByText('maya@example.test')).toBeNull()
+    expect(within(publicProfile).queryByText('+1 619 555 0142')).toBeNull()
+  })
+
+  it('presents public details as one readable profile information list', async () => {
+    const user = userEvent.setup()
+    const { store } = renderDdx({ screen: 'list' })
+    act(() => store.views.renderDirectory([PUBLIC_MAYA], { query: '' }))
+
+    await user.click(screen.getByRole('button', { name: "View Maya Chen's public profile" }))
+
+    const publicProfile = screen.getByRole('dialog')
+    const information = within(publicProfile).getByRole('list', { name: 'Public profile information' })
+    expect(within(information).getAllByRole('listitem')).toHaveLength(6)
+    expect(within(information).getByRole('link', { name: 'Open Maya Chen on LinkedIn' })).toBeVisible()
+  })
+
+  it('keeps every public field visible while an outgoing request is pending', async () => {
+    const user = userEvent.setup()
+    const { store } = renderDdx({ screen: 'list' })
+    act(() => store.views.renderDirectory([{
+      ...PUBLIC_MAYA,
+      requestId: '91111111-1111-4111-8111-111111111111',
+      requestStatus: 'pending',
+      requestDirection: 'outgoing',
+    }], { query: '' }))
+
+    await user.click(screen.getByRole('button', { name: "View Maya Chen's public profile" }))
+
+    const publicProfile = screen.getByRole('dialog')
+    expect(within(publicProfile).getByRole('img', { name: 'Maya Chen' })).toHaveAttribute('src', PUBLIC_MAYA.avatarUrl)
+    expect(within(publicProfile).getByRole('heading', { name: 'Maya Chen' })).toBeVisible()
+    expect(within(publicProfile).getByText('Head of Design · Dscout')).toBeVisible()
+    expect(within(publicProfile).getByText('San Diego, CA')).toBeVisible()
+    expect(within(publicProfile).getByText('product design')).toBeVisible()
+    expect(within(publicProfile).getByText('research systems')).toBeVisible()
+    expect(within(publicProfile).getByText('Partner')).toBeVisible()
+    expect(within(publicProfile).getByRole('link', { name: 'Open Maya Chen on LinkedIn' })).toHaveAttribute(
+      'href',
+      PUBLIC_MAYA.linkedinUrl,
+    )
+    expect(within(publicProfile).getByRole('button', { name: 'Connection requested from Maya Chen' })).toBeDisabled()
+    expect(within(publicProfile).queryByText('maya@example.test')).toBeNull()
+    expect(within(publicProfile).queryByText('+1 619 555 0142')).toBeNull()
+    expect(within(publicProfile).queryByText(/Running diary studies with AI agents/)).toBeNull()
   })
 
   it('renders incoming, outgoing, and connected request states with exact actions', async () => {
@@ -136,6 +242,14 @@ describe('DDX People and connection privacy', () => {
 
     expect(screen.getByText('maya@example.test')).toBeVisible()
     expect(screen.getByText('+1 619 555 0142')).toBeVisible()
+    expect(screen.getByText(/Running diary studies with AI agents/)).toBeVisible()
+    expect(screen.getByText('product design')).toBeVisible()
+    expect(screen.getByText('research systems')).toBeVisible()
+    expect(screen.getByText('Partner')).toBeVisible()
+    expect(screen.getByText(
+      'Your email, phone when provided, and conversation prompt become available to that person.',
+    )).toBeVisible()
+    expect(screen.getByDisplayValue('Met after the research panel')).toBeVisible()
     expect(screen.getByRole('img', { name: 'Maya Chen' })).toHaveAttribute('src', MAYA_PERSON.avatarUrl)
     expect(screen.getByRole('link', { name: 'Open Maya Chen on LinkedIn' })).toHaveClass('text-linkedin')
 

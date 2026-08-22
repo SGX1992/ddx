@@ -7,6 +7,7 @@ type PersonRowProps = {
   company?: string | null
   displayName: string
   location?: string | null
+  onOpen?: () => void
   role?: string | null
   tags?: readonly string[]
 }
@@ -16,11 +17,10 @@ function initials(name: string) {
   return value || 'DDX'
 }
 
-function PersonRow({ action, attendeeType, avatarUrl, company, displayName, location, role, tags = [] }: PersonRowProps) {
+function PersonRow({ action, attendeeType, avatarUrl, company, displayName, location, onOpen, role, tags = [] }: PersonRowProps) {
   const details = [role, company].filter(Boolean).join(' · ')
-
-  return (
-    <div className="flex min-w-0 items-center gap-3">
+  const identity = (
+    <>
       {avatarUrl ? (
         <img alt={displayName} className="size-10 shrink-0 rounded-full bg-night object-cover" src={avatarUrl} />
       ) : (
@@ -37,6 +37,23 @@ function PersonRow({ action, attendeeType, avatarUrl, company, displayName, loca
         {location ? <span className="mt-0.5 block truncate text-xs text-foreground/55">{location}</span> : null}
         {tags.length ? <span className="mt-1 block truncate text-[10px] font-bold text-foreground/55">{tags.slice(0, 3).join(' · ')}</span> : null}
       </span>
+    </>
+  )
+
+  return (
+    <div className="flex min-w-0 items-center gap-3">
+      {onOpen ? (
+        <button
+          aria-label={`View ${displayName}'s public profile`}
+          className="flex min-w-0 flex-1 items-center gap-3 rounded-xl text-left outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+          onClick={onOpen}
+          type="button"
+        >
+          {identity}
+        </button>
+      ) : (
+        <div className="flex min-w-0 flex-1 items-center gap-3">{identity}</div>
+      )}
       {action ? <span className="flex shrink-0 items-center gap-1.5">{action}</span> : null}
     </div>
   )

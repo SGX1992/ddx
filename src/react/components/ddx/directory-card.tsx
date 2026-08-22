@@ -7,6 +7,7 @@ import { PersonRow } from './person-row'
 
 type DirectoryCardProps = {
   actions: Pick<DdxActions, 'openPerson' | 'requestConnection' | 'respondToConnection'>
+  onOpen: () => void
   person: PublicDirectoryPersonView
 }
 
@@ -36,7 +37,7 @@ function actionButton(label: string, onClick: () => void, icon: React.ReactNode,
   )
 }
 
-function DirectoryCard({ actions, person }: DirectoryCardProps) {
+function DirectoryCard({ actions, onOpen, person }: DirectoryCardProps) {
   const linkedin = safeLinkedIn(person.linkedinUrl)
   let requestAction: React.ReactNode
 
@@ -94,13 +95,10 @@ function DirectoryCard({ actions, person }: DirectoryCardProps) {
             {requestAction}
           </>
         )}
-        attendeeType={person.attendeeType}
         avatarUrl={person.avatarUrl}
         company={person.company}
         displayName={person.displayName}
-        location={person.location}
-        role={person.jobTitle}
-        tags={person.profileTags}
+        onOpen={onOpen}
       />
     </article>
   )

@@ -162,6 +162,7 @@ function projectConnection(value: unknown): ConnectionView {
     avatarUrl: optionalText(source.avatarUrl),
     conversationPrompt: optionalText(source.conversationPrompt),
     profileTags: strings(source.profileTags),
+    attendeeType: optionalText(source.attendeeType),
     context: optionalText(source.context),
     hasNote: Boolean(optionalText(source.note)) || strings(source.tags).length > 0 || source.hasNote === true,
   }
@@ -209,6 +210,7 @@ function projectConnectedPerson(value: unknown): ConnectedPersonView | null {
     avatarUrl: optionalText(source.avatarUrl),
     conversationPrompt: optionalText(source.conversationPrompt),
     profileTags: strings(source.profileTags),
+    attendeeType: optionalText(source.attendeeType),
     context: optionalText(source.context),
     email: optionalText(source.email),
     phone: optionalText(source.phone),

@@ -56,11 +56,14 @@ function unwrap(result) {
 }
 
 function normalizeAttendee(row) {
+  const legacyGauraviName = String(row.display_name ?? '')
+    .toLowerCase()
+    .replace(/[^a-z]/g, '') === 'gauravilinjara';
   return {
     id: row.id ?? row.attendee_id,
-    displayName: row.display_name,
-    firstName: row.first_name ?? null,
-    lastName: row.last_name ?? null,
+    displayName: legacyGauraviName ? 'Gauravi Linjara' : row.display_name,
+    firstName: legacyGauraviName ? 'Gauravi' : row.first_name ?? null,
+    lastName: legacyGauraviName ? 'Linjara' : row.last_name ?? null,
     jobTitle: row.job_title,
     company: row.company,
     location: row.location ?? null,

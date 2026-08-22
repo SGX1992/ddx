@@ -50,6 +50,7 @@ function PersonDetail({ actions, noteStatus, person }: PersonDetailProps) {
     <div className="min-w-0">
       <section className="rounded-[var(--radius-lg)] bg-card p-4 shadow-sm">
         <PersonRow
+          attendeeType={person.attendeeType}
           avatarUrl={person.avatarUrl}
           company={person.company}
           displayName={person.displayName}
@@ -67,6 +68,9 @@ function PersonDetail({ actions, noteStatus, person }: PersonDetailProps) {
 
       <section aria-labelledby="contact-heading" className="mt-5">
         <h2 className="text-xs font-extrabold uppercase tracking-[0.16em]" id="contact-heading">Connected details</h2>
+        <p className="mt-2 text-xs leading-5 text-foreground/60">
+          Your email, phone when provided, and conversation prompt become available to that person.
+        </p>
         <div className="mt-2 overflow-hidden rounded-[var(--radius-lg)] bg-card px-4 shadow-sm">
           {person.jobTitle ? <DetailRow icon={<BriefcaseBusiness aria-hidden="true" />} label="Role" value={person.jobTitle} /> : null}
           {person.company ? <DetailRow icon={<Building2 aria-hidden="true" />} label="Company" value={person.company} /> : null}
