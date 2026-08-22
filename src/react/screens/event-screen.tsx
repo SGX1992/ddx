@@ -39,7 +39,9 @@ function EventScreen({ actions, headingRef, id, view }: EventScreenProps) {
             <EventUtilityRow href={venueMapUrl} icon={Map} label="Venue map" />
             <EventUtilityRow href={whatsappUrl} icon={MessageCircle} label="WhatsApp group" />
             <EventUtilityRow
-              detail={hub.wifiName || 'Ask the event team'}
+              detail={hub.wifiName
+                ? `${hub.wifiName}${hub.wifiPasswordRequired ? '' : ' · No password required'}`
+                : 'Ask the event team'}
               disabled={!hub.wifiAvailable}
               icon={Wifi}
               label="Copy venue Wi-Fi"

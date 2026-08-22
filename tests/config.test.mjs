@@ -71,14 +71,14 @@ test('builds the legacy and parallel React HTML entries', () => {
   });
 });
 
-test('provides the approved San Diego event links while leaving pending details unavailable', () => {
+test('provides the approved San Diego event links and passwordless guest Wi-Fi', () => {
   assert.equal(typeof configModule.readEventHubConfig, 'function');
   assert.deepEqual(configModule.readEventHubConfig({}), {
     agendaUrl: 'https://www.ddxconference.com/sd-agenda',
     mapsUrl: 'https://maps.app.goo.gl/kp8mMvWGzbiZmq7y5',
     venueMapUrl: null,
     whatsappUrl: 'https://chat.whatsapp.com/DCOyhIDPwf74sGdLn7AFjG?s=cl&p=i&ilr=2',
-    wifiName: null,
+    wifiName: 'UCSD-GUEST',
     wifiPassword: null,
   });
 });

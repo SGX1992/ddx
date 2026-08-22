@@ -1452,11 +1452,13 @@ export function createAppController(options = {}) {
 
   async function copyWifi() {
     const password = eventHub.wifiPassword;
-    if (!password) return;
+    const networkName = eventHub.wifiName;
+    const value = password || networkName;
+    if (!value) return;
     const clipboard = windowObject.navigator?.clipboard ?? globalThis.navigator?.clipboard;
     try {
-      await clipboard?.writeText?.call(clipboard, password);
-      views.showToast?.('Wi-Fi password copied ✓');
+      await clipboard?.writeText?.call(clipboard, value);
+      views.showToast?.(password ? 'Wi-Fi password copied ✓' : 'Wi-Fi network copied ✓');
     } catch {}
   }
 

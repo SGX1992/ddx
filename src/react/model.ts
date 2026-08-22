@@ -41,6 +41,7 @@ export type EventHubView = Readonly<{
   whatsappUrl: string | null
   wifiName: string | null
   wifiAvailable: boolean
+  wifiPasswordRequired: boolean
 }>
 
 export type AgendaView = Readonly<{

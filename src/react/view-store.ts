@@ -142,7 +142,9 @@ function projectEventHub(value: unknown): EventHubView {
     venueMapUrl: optionalText(source.venueMapUrl),
     whatsappUrl: optionalText(source.whatsappUrl),
     wifiName: optionalText(source.wifiName),
-    wifiAvailable: typeof source.wifiPassword === 'string' && source.wifiPassword.length > 0,
+    wifiAvailable: (typeof source.wifiName === 'string' && source.wifiName.length > 0)
+      || (typeof source.wifiPassword === 'string' && source.wifiPassword.length > 0),
+    wifiPasswordRequired: typeof source.wifiPassword === 'string' && source.wifiPassword.length > 0,
   }
 }
 
@@ -264,6 +266,7 @@ const EMPTY_EVENT_HUB: EventHubView = {
   whatsappUrl: null,
   wifiName: null,
   wifiAvailable: false,
+  wifiPasswordRequired: false,
 }
 
 function initialSnapshot(): DdxViewSnapshot {

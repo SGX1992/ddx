@@ -196,6 +196,23 @@ describe('DDX Event, My QR, and Agenda', () => {
     expect(screen.getByText('Park & Market Guest')).toBeVisible()
   })
 
+  it('shows passwordless UCSD guest Wi-Fi and copies the network name', async () => {
+    const user = userEvent.setup()
+    const { actions, store } = renderDdx({ screen: 'event' })
+
+    act(() => {
+      store.views.renderEvent({ event: EVENT })
+      store.views.renderEventHub({ wifiName: 'UCSD-GUEST', wifiPassword: null })
+    })
+
+    const wifiButton = screen.getByRole('button', { name: /copy.*Wi-Fi/i })
+    expect(wifiButton).toBeEnabled()
+    expect(screen.getByText('UCSD-GUEST · No password required')).toBeVisible()
+
+    await user.click(wifiButton)
+    expect(actions.copyWifi).toHaveBeenCalledOnce()
+  })
+
   it('renders unavailable event utilities as disabled non-links', () => {
     const { store } = renderDdx({ screen: 'event' })
 

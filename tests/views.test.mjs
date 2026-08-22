@@ -790,6 +790,51 @@ test('controller renders configured event utilities and copies only the configur
   assert.ok(views.calls.some(([name, message]) => name === 'showToast' && message === 'Wi-Fi password copied ✓'));
 });
 
+test('controller copies the network name when venue Wi-Fi requires no password', async () => {
+  const documentObject = new FakeDocument();
+  const views = viewSpy();
+  const clipboardWrites = [];
+  const session = { user: { id: USER_ID, email: 'ari@example.com' } };
+  const eventHub = {
+    agendaUrl: null,
+    mapsUrl: null,
+    venueMapUrl: null,
+    whatsappUrl: null,
+    wifiName: 'UCSD-GUEST',
+    wifiPassword: null,
+  };
+  const controller = appModule.createAppController({
+    document: documentObject,
+    location: { hash: '#event', search: '' },
+    window: {
+      addEventListener() {},
+      removeEventListener() {},
+      navigator: { clipboard: { async writeText(value) { clipboardWrites.push(value); } } },
+    },
+    config: { isDevelopment: false },
+    eventHub,
+    client: {},
+    auth: {
+      async getSession() { return session; },
+      onAuthStateChange() { return () => {}; },
+      async requestOtp() {}, async verifyEmailOtp() {}, async signOut() {},
+    },
+    data: completeServices(),
+    views,
+    offlineQueue: { list: () => [], enqueue() {}, removeTerminal() {}, clear() {} },
+    renderQr: async () => {},
+  });
+
+  await controller.start();
+  const copy = new FakeElement('button', documentObject);
+  copy.dataset.action = 'copy-wifi';
+  await documentObject.emit('click', { target: copy });
+  await Promise.resolve();
+
+  assert.deepEqual(clipboardWrites, ['UCSD-GUEST']);
+  assert.ok(views.calls.some(([name, message]) => name === 'showToast' && message === 'Wi-Fi network copied ✓'));
+});
+
 test('controller loads attendee discovery and completes request and accept actions', async () => {
   const documentObject = new FakeDocument();
   const views = viewSpy();
