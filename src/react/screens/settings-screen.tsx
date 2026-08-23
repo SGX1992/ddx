@@ -66,6 +66,7 @@ function SettingsScreen({ actions, headingRef, id, view }: SettingsScreenProps) 
                 <ProfileForm
                   clearVersion={view.auth.clearVersion}
                   disabled={view.loading}
+                  email={view.auth.email}
                   onSubmit={(input) => actions.saveProfile(input)}
                   profile={view.auth.profile}
                   submitLabel="Save profile"

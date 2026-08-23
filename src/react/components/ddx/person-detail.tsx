@@ -27,14 +27,15 @@ function safeLinkedIn(value: string | null) {
   }
 }
 
-function DetailRow({ icon, label, value }: { icon: React.ReactElement; label: string; value: string }) {
+function DetailRow({ action, icon, label, value }: { action?: React.ReactNode; icon: React.ReactElement; label: string; value: string }) {
   return (
-    <div className="flex min-w-0 items-center gap-3 border-b border-foreground/10 py-3 last:border-b-0">
+    <div aria-label={label} className="flex min-w-0 items-center gap-3 border-b border-foreground/10 py-3 last:border-b-0" role="group">
       <IconFrame className="size-10 rounded-xl bg-muted">{icon}</IconFrame>
-      <span className="min-w-0">
+      <span className="min-w-0 flex-1">
         <span className="block text-xs font-bold text-foreground/60">{label}</span>
         <span className="mt-0.5 block break-words text-sm font-extrabold">{value}</span>
       </span>
+      {action}
     </div>
   )
 }
@@ -75,22 +76,34 @@ function PersonDetail({ actions, noteStatus, person }: PersonDetailProps) {
           {person.jobTitle ? <DetailRow icon={<BriefcaseBusiness aria-hidden="true" />} label="Role" value={person.jobTitle} /> : null}
           {person.company ? <DetailRow icon={<Building2 aria-hidden="true" />} label="Company" value={person.company} /> : null}
           {person.location ? <DetailRow icon={<MapPin aria-hidden="true" />} label="Location" value={person.location} /> : null}
-          {person.email ? <DetailRow icon={<Mail aria-hidden="true" />} label="Email" value={person.email} /> : null}
-          {person.phone ? <DetailRow icon={<Phone aria-hidden="true" />} label="Phone" value={person.phone} /> : null}
+          {person.email ? (
+            <DetailRow
+              action={(
+                <DdxButton aria-label={`Copy ${person.displayName}'s email`} onClick={() => void actions.copyContact(person.connectionId, 'email')} type="button" variant="icon">
+                  <Copy aria-hidden="true" />
+                </DdxButton>
+              )}
+              icon={<Mail aria-hidden="true" />}
+              label="Email"
+              value={person.email}
+            />
+          ) : null}
+          {person.phone ? (
+            <DetailRow
+              action={(
+                <DdxButton aria-label={`Copy ${person.displayName}'s phone number`} onClick={() => void actions.copyContact(person.connectionId, 'phone')} type="button" variant="icon">
+                  <Copy aria-hidden="true" />
+                </DdxButton>
+              )}
+              icon={<Phone aria-hidden="true" />}
+              label="Phone"
+              value={person.phone}
+            />
+          ) : null}
         </div>
       </section>
 
       <div className="mt-3 grid grid-cols-2 gap-2">
-        {person.email ? (
-          <DdxButton aria-label={`Copy ${person.displayName}'s email`} className="gap-2" onClick={() => void actions.copyContact(person.connectionId, 'email')} type="button" variant="secondary">
-            <Copy aria-hidden="true" className="size-4" /> Copy email
-          </DdxButton>
-        ) : null}
-        {person.phone ? (
-          <DdxButton aria-label={`Copy ${person.displayName}'s phone number`} className="gap-2" onClick={() => void actions.copyContact(person.connectionId, 'phone')} type="button" variant="secondary">
-            <Copy aria-hidden="true" className="size-4" /> Copy phone
-          </DdxButton>
-        ) : null}
         {person.email ? (
           <DdxButton aria-label={`Email ${person.displayName}`} className="col-span-2 gap-2" onClick={() => actions.emailPerson(person.connectionId)} type="button">
             <Mail aria-hidden="true" className="size-4" /> Email {person.firstName || person.displayName}

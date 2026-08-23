@@ -64,6 +64,7 @@ function OnboardScreen({ actions, headingRef, id, view }: OnboardScreenProps) {
           <ProfileForm
             clearVersion={view.auth.clearVersion}
             disabled={view.loading}
+            email={view.auth.email}
             onSubmit={(input) => actions.finishOnboarding(input)}
             profile={profile}
             submitLabel="Create my badge"

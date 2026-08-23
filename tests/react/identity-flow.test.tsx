@@ -604,6 +604,7 @@ describe('DDX identity flows', () => {
       company: '',
       location: '',
       linkedinUrl: 'https://www.linkedin.com/in/gauravi',
+      phone: '',
       profileTags: ['product design', 'UI strategist'],
       conversationPrompt: '',
     })
@@ -663,6 +664,25 @@ describe('DDX identity flows', () => {
     expect(screen.getByText('After you connect')).toBeVisible()
     expect(screen.getByText(/email, phone when provided, and conversation prompt/i)).toBeVisible()
     expect(screen.getByText('Your notes stay private')).toBeVisible()
+  })
+
+  it('shows the sign-in email as read-only and saves an optional phone number', async () => {
+    const user = userEvent.setup()
+    const { actions } = renderIdentity({
+      email: 'gauravi@example.test',
+      profile: PROFILE,
+      screen: 'settings',
+    })
+
+    expect(screen.getByLabelText('Email')).toHaveValue('gauravi@example.test')
+    expect(screen.getByLabelText('Email')).toHaveAttribute('readonly')
+    const phone = screen.getByLabelText('Phone number')
+    await user.type(phone, '+1 619 555 0188')
+    await user.click(screen.getByRole('button', { name: 'Save profile' }))
+
+    expect(actions.saveProfile).toHaveBeenCalledWith(expect.objectContaining({
+      phone: '+1 619 555 0188',
+    }))
   })
 
   it('uses the supplied black DDX logo and offers an accessible profile photo editor', () => {
@@ -814,6 +834,7 @@ describe('DDX identity flows', () => {
       company: '',
       location: '',
       linkedinUrl: 'https://www.linkedin.com/in/gauravi',
+      phone: '',
       profileTags: ['product design', 'UI strategist'],
       conversationPrompt: '',
     })

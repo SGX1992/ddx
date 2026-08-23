@@ -84,6 +84,7 @@ function projectProfile(value: unknown): ProfileView | null {
     avatarUrl: optionalText(source.avatarUrl),
     conversationPrompt: optionalText(source.conversationPrompt),
     linkedinUrl: optionalText(source.linkedinUrl),
+    phone: optionalText(source.phone),
     profileTags: strings(source.profileTags),
   }
 }

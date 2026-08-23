@@ -1021,6 +1021,7 @@ test('OTP and profile actions use the real adapters with approved discovery fiel
     ['updateProfile', {
       firstName: 'Tester', lastName: 'Example', jobTitle: 'Designer', company: 'DDX',
       location: 'San Diego', linkedinUrl: 'https://linkedin.com/in/tester',
+      phone: null,
       profileTags: ['product design', 'prototyping'], conversationPrompt: 'Ask about testing.',
     }],
   ]);
@@ -1086,6 +1087,7 @@ test('profile submit reads only the fields in the form that triggered the action
 
   assert.deepEqual(submitted, [{
     ...values,
+    phone: null,
     profileTags: ['product design', 'UI strategy'],
   }]);
 });

@@ -61,7 +61,7 @@ const EVENT_KEYS = [
 ];
 const ATTENDEE_KEYS = [
   'avatarUrl', 'company', 'conversationPrompt', 'displayName', 'firstName', 'id',
-  'jobTitle', 'lastName', 'linkedinUrl', 'location', 'profileTags',
+  'jobTitle', 'lastName', 'linkedinUrl', 'location', 'phone', 'profileTags',
 ];
 const REGISTRATION_KEYS = [
   'attendeeType', 'badgeNumber', 'checkedInAt', 'id', 'qrToken',
@@ -320,7 +320,7 @@ function assertEventContext(value) {
     || !attendee
     || !isUuid(attendee.id)
     || !isText(attendee.displayName)
-    || ['avatarUrl', 'company', 'conversationPrompt', 'firstName', 'jobTitle', 'lastName', 'linkedinUrl', 'location']
+    || ['avatarUrl', 'company', 'conversationPrompt', 'firstName', 'jobTitle', 'lastName', 'linkedinUrl', 'location', 'phone']
       .some((key) => !isNullableText(attendee[key]))
     || profileTags === null
     || profileTags.some((tag) => !isText(tag))

@@ -23,7 +23,7 @@ const PROFILE_COLUMNS = [
   'location', 'avatar_url', 'conversation_prompt', 'tags',
 ].join(',');
 
-const SELF_CONTACT_COLUMNS = 'linkedin_url';
+const SELF_CONTACT_COLUMNS = 'phone,linkedin_url';
 
 const SPONSOR_CONTEXT_COLUMNS = [
   'sponsor_id', 'event_id', 'event_name', 'sponsor_slug', 'sponsor_name',
@@ -48,6 +48,7 @@ const PROFILE_FIELD_MAP = Object.freeze({
 
 const CONTACT_FIELD_MAP = Object.freeze({
   linkedinUrl: 'linkedin_url',
+  phone: 'phone',
 });
 
 function unwrap(result) {
@@ -89,6 +90,7 @@ function normalizeEventContext(row, contact = null) {
     attendee: {
       ...normalizeAttendee(row),
       linkedinUrl: contact?.linkedin_url ?? null,
+      phone: contact?.phone ?? null,
     },
     registration: {
       id: row.registration_id,
@@ -375,7 +377,11 @@ export function createDataService(
           .select(SELF_CONTACT_COLUMNS)
           .single());
       }
-      return { ...normalizeAttendee(row), linkedinUrl: contact?.linkedin_url ?? null };
+      return {
+        ...normalizeAttendee(row),
+        linkedinUrl: contact?.linkedin_url ?? null,
+        phone: contact?.phone ?? null,
+      };
     },
 
     async upsertConnectionNote(connectionId, note, tags) {

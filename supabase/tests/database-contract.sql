@@ -609,6 +609,7 @@ begin
   into expected_column_acls
   from pg_catalog.unnest(array[
     'attendee_contacts.linkedin_url|authenticated|UPDATE|false',
+    'attendee_contacts.phone|authenticated|UPDATE|false',
     'attendee_profiles.avatar_url|authenticated|UPDATE|false',
     'attendee_profiles.company|authenticated|UPDATE|false',
     'attendee_profiles.conversation_prompt|authenticated|UPDATE|false',

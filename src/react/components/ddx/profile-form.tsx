@@ -7,6 +7,7 @@ import {
   MapPin,
   MessageCircle,
   NotebookPen,
+  Phone,
   Tags,
   UserRound,
 } from 'lucide-react'
@@ -28,12 +29,14 @@ type ProfileDraft = {
   lastName: string
   linkedinUrl: string
   location: string
+  phone: string
   profileTags: string
 }
 
 type ProfileFormProps = {
   clearVersion: number
   disabled?: boolean
+  email?: string
   onSubmit(input: ProfileInput): Promise<unknown> | unknown
   profile: ProfileView | null
   submitLabel: string
@@ -47,6 +50,7 @@ const EMPTY_DRAFT: ProfileDraft = {
   lastName: '',
   linkedinUrl: '',
   location: '',
+  phone: '',
   profileTags: '',
 }
 
@@ -77,6 +81,7 @@ function profileDraft(profile: ProfileView | null): ProfileDraft {
     lastName: profile.lastName ?? '',
     linkedinUrl: profile.linkedinUrl ?? '',
     location: profile.location ?? '',
+    phone: profile.phone ?? '',
     profileTags: profile.profileTags.join(', '),
   }
 }
@@ -89,6 +94,7 @@ function profilePayload(draft: ProfileDraft, avatarFile: Blob | null): ProfileIn
     company: draft.company.trim(),
     location: draft.location.trim(),
     linkedinUrl: normalizeLinkedInUrl(draft.linkedinUrl),
+    phone: draft.phone.trim(),
     profileTags: draft.profileTags
       .split(',')
       .map((tag) => tag.trim())
@@ -103,6 +109,7 @@ function profilePayload(draft: ProfileDraft, avatarFile: Blob | null): ProfileIn
 function ProfileForm({
   clearVersion,
   disabled = false,
+  email = '',
   onSubmit,
   profile,
   submitLabel,
@@ -220,6 +227,32 @@ function ProfileForm({
           onChange={(event) => updateDraft('location', event.target.value)}
           placeholder="Add city or region"
           value={activeDraft.location}
+        />
+        <ProfileField
+          autoComplete="email"
+          className="text-foreground/45"
+          description="Your sign-in email cannot be changed here"
+          disabled={disabled}
+          icon={<Mail aria-hidden="true" />}
+          label="Email"
+          name="profile-email"
+          onChange={() => undefined}
+          readOnly
+          type="email"
+          value={email}
+        />
+        <ProfileField
+          autoComplete="tel"
+          description="Optional · shared only after connecting"
+          disabled={disabled}
+          icon={<Phone aria-hidden="true" />}
+          inputMode="tel"
+          label="Phone number"
+          name="profile-phone"
+          onChange={(event) => updateDraft('phone', event.target.value)}
+          placeholder="Add phone number"
+          type="tel"
+          value={activeDraft.phone}
         />
         <ProfileField
           autoComplete="url"

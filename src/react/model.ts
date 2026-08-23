@@ -12,6 +12,7 @@ export type ProfileView = Readonly<{
   avatarUrl: string | null
   conversationPrompt: string | null
   linkedinUrl: string | null
+  phone?: string | null
   profileTags: readonly string[]
 }>
 

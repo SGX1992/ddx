@@ -154,7 +154,7 @@ describe('DDX People and connection privacy', () => {
 
     const publicProfile = screen.getByRole('dialog')
     const information = within(publicProfile).getByRole('list', { name: 'Public profile information' })
-    expect(within(information).getAllByRole('listitem')).toHaveLength(6)
+    expect(within(information).getAllByRole('listitem')).toHaveLength(8)
     expect(within(information).getByRole('link', { name: 'Open Maya Chen on LinkedIn' })).toBeVisible()
   })
 
@@ -168,6 +168,8 @@ describe('DDX People and connection privacy', () => {
       requestDirection: 'outgoing',
     }], { query: '' }))
 
+    await user.click(screen.getByRole('tab', { name: 'Requests 1' }))
+    await user.click(screen.getByRole('tab', { name: 'Sent 1' }))
     await user.click(screen.getByRole('button', { name: "View Maya Chen's public profile" }))
 
     const publicProfile = screen.getByRole('dialog')
@@ -206,20 +208,79 @@ describe('DDX People and connection privacy', () => {
       requestDirection: 'outgoing',
     }
     const connected = {
-      ...PUBLIC_MAYA,
+      ...CONNECTED_MAYA,
       attendeeId: 'c1111111-1111-4111-8111-111111111111',
       displayName: 'Ari Patel',
       connectionId: 'd1111111-1111-4111-8111-111111111111',
     }
 
-    act(() => store.views.renderDirectory([incoming, outgoing, connected]))
+    act(() => {
+      store.views.renderConnections([connected], { query: '' })
+      store.views.renderDirectory([incoming, outgoing])
+    })
     await user.click(screen.getByRole('button', { name: 'Accept Maya Chen' }))
     expect(actions.respondToConnection).toHaveBeenCalledWith(incoming.requestId, 'accepted')
     await user.click(screen.getByRole('button', { name: 'Decline Maya Chen' }))
     expect(actions.respondToConnection).toHaveBeenCalledWith(incoming.requestId, 'declined')
+    await user.click(screen.getByRole('tab', { name: 'Sent 1' }))
     expect(screen.getByRole('button', { name: 'Connection requested from Jordan Reyes' })).toBeDisabled()
-    await user.click(screen.getByRole('button', { name: 'View connection with Ari Patel' }))
+    await user.click(screen.getByRole('tab', { name: 'Connections 1' }))
+    await user.click(screen.getByRole('button', { name: 'Open Ari Patel' }))
     expect(actions.openPerson).toHaveBeenCalledWith(connected.connectionId)
+  })
+
+  it('organizes discovery, connections, received requests, and sent requests in the People tabs', async () => {
+    const user = userEvent.setup()
+    const { store } = renderDdx({ screen: 'list' })
+    const incoming = {
+      ...PUBLIC_MAYA,
+      requestId: '91111111-1111-4111-8111-111111111111',
+      requestStatus: 'pending',
+      requestDirection: 'incoming',
+    }
+    const outgoing = {
+      ...PUBLIC_MAYA,
+      attendeeId: 'a1111111-1111-4111-8111-111111111111',
+      displayName: 'Jordan Reyes',
+      requestId: 'b1111111-1111-4111-8111-111111111111',
+      requestStatus: 'pending',
+      requestDirection: 'outgoing',
+    }
+
+    act(() => {
+      store.views.renderConnections([CONNECTED_MAYA], { query: '' })
+      store.views.renderDirectory([incoming, outgoing], { query: '' })
+    })
+
+    expect(screen.getByRole('tab', { name: 'Requests 2' })).toHaveAttribute('aria-selected', 'true')
+    expect(screen.getByRole('tab', { name: 'Received 1' })).toHaveAttribute('aria-selected', 'true')
+    expect(screen.getByRole('button', { name: 'Accept Maya Chen' })).toBeVisible()
+    expect(screen.queryByText('Jordan Reyes')).toBeNull()
+
+    await user.click(screen.getByRole('tab', { name: 'Sent 1' }))
+    expect(screen.getByRole('button', { name: 'Connection requested from Jordan Reyes' })).toBeDisabled()
+    expect(screen.queryByText('Maya Chen')).toBeNull()
+
+    await user.click(screen.getByRole('tab', { name: 'Connections 1' }))
+    expect(screen.getByRole('button', { name: 'Open Maya Chen' })).toBeVisible()
+
+    await user.click(screen.getByRole('tab', { name: 'Browse' }))
+    expect(screen.getByText('No attendees to browse right now.')).toBeVisible()
+  })
+
+  it('shows locked email and phone rows on an unconnected public profile', async () => {
+    const user = userEvent.setup()
+    const { store } = renderDdx({ screen: 'list' })
+    act(() => store.views.renderDirectory([PUBLIC_MAYA], { query: '' }))
+
+    await user.click(screen.getByRole('button', { name: "View Maya Chen's public profile" }))
+
+    const information = within(screen.getByRole('dialog')).getByRole('list', { name: 'Public profile information' })
+    expect(within(information).getByText('Email')).toBeVisible()
+    expect(within(information).getByText('Phone')).toBeVisible()
+    expect(within(information).getAllByText('Available after connecting')).toHaveLength(2)
+    expect(within(information).queryByText('maya@example.test')).toBeNull()
+    expect(within(information).queryByText('+1 619 555 0142')).toBeNull()
   })
 
   it('searches name, role, company, and tags through the existing people action', async () => {
@@ -232,7 +293,9 @@ describe('DDX People and connection privacy', () => {
 
     await user.type(screen.getByRole('searchbox', { name: 'Search people' }), 'research systems')
     expect(actions.setPeopleQuery).toHaveBeenLastCalledWith('research systems')
-    expect(screen.getAllByText('Maya Chen')).toHaveLength(2)
+    expect(screen.getByText('Maya Chen')).toBeVisible()
+    await user.click(screen.getByRole('tab', { name: 'Connections 1' }))
+    expect(screen.getByText('Maya Chen')).toBeVisible()
   })
 
   it('shows private details only for a connected person and wires contact actions', async () => {
@@ -253,7 +316,11 @@ describe('DDX People and connection privacy', () => {
     expect(screen.getByRole('img', { name: 'Maya Chen' })).toHaveAttribute('src', MAYA_PERSON.avatarUrl)
     expect(screen.getByRole('link', { name: 'Open Maya Chen on LinkedIn' })).toHaveClass('text-linkedin')
 
-    await user.click(screen.getByRole('button', { name: "Copy Maya Chen's email" }))
+    const emailRow = screen.getByRole('group', { name: 'Email' })
+    expect(within(emailRow).getByText('maya@example.test')).toBeVisible()
+    expect(within(emailRow).getByRole('button', { name: "Copy Maya Chen's email" })).toBeVisible()
+    expect(screen.queryByText('Copy email')).toBeNull()
+    await user.click(within(emailRow).getByRole('button', { name: "Copy Maya Chen's email" }))
     expect(actions.copyContact).toHaveBeenCalledWith(CONNECTION_ID, 'email')
     await user.click(screen.getByRole('button', { name: 'Email Maya Chen' }))
     expect(actions.emailPerson).toHaveBeenCalledWith(CONNECTION_ID)

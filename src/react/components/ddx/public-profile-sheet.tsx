@@ -1,4 +1,4 @@
-import { BriefcaseBusiness, Building2, ChevronLeft, Clock3, ExternalLink, MapPin, Tag, TicketCheck, UserPlus } from 'lucide-react'
+import { BriefcaseBusiness, Building2, ChevronLeft, Clock3, ExternalLink, LockKeyhole, Mail, MapPin, Phone, Tag, TicketCheck, UserPlus } from 'lucide-react'
 
 import type { DdxActions } from '../../actions'
 import type { PublicDirectoryPersonView } from '../../model'
@@ -103,6 +103,12 @@ function PublicProfileSheet({ actions, onClose, person }: PublicProfileSheetProp
                     <ExternalLink aria-hidden="true" className="size-4 shrink-0" />
                   </a>
                 ) : <p className="mt-1 text-[15px] font-bold text-foreground/50">Not provided</p>}
+              </ProfileRow>
+              <ProfileRow icon={<Mail />} label="Email">
+                <p className="mt-1 flex items-center gap-2 text-[14px] font-bold text-foreground/50"><LockKeyhole aria-hidden="true" className="size-3.5" />Available after connecting</p>
+              </ProfileRow>
+              <ProfileRow icon={<Phone />} label="Phone">
+                <p className="mt-1 flex items-center gap-2 text-[14px] font-bold text-foreground/50"><LockKeyhole aria-hidden="true" className="size-3.5" />Available after connecting</p>
               </ProfileRow>
             </ul>
           </section>

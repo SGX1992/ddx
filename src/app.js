@@ -100,6 +100,7 @@ function normalizeProfile(profile) {
     avatarUrl: optionalText(profile.avatarUrl),
     conversationPrompt: optionalText(profile.conversationPrompt),
     linkedinUrl: optionalText(profile.linkedinUrl),
+    phone: optionalText(profile.phone),
     profileTags: Array.isArray(profile.profileTags)
       ? profile.profileTags.map(requiredText).filter(Boolean)
       : [],
@@ -942,6 +943,7 @@ export function createAppController(options = {}) {
       company: optionalText(values?.company),
       location: optionalText(values?.location),
       linkedinUrl: optionalText(values?.linkedinUrl),
+      phone: optionalText(values?.phone),
       profileTags: [...new Set(profileTags.map(requiredText).filter(Boolean))].slice(0, 10),
       conversationPrompt: optionalText(values?.conversationPrompt),
     };

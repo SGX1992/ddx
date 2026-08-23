@@ -4,7 +4,7 @@ export type ConnectionDecision = 'accepted' | 'declined'
 export type ReviewScenario = 'camera-denied' | 'cold-scan' | 'duplicate-scan' | 'expired-code' | 'guest-not-found' | 'invalid-qr' | 'offline-save' | 'people-empty' | 'self-scan' | 'sponsor'
 export type ProfileInput = {
   firstName: string; lastName: string; jobTitle: string; company: string
-  location: string; linkedinUrl: string; profileTags: string[]
+  location: string; linkedinUrl: string; phone: string; profileTags: string[]
   conversationPrompt: string
   avatarFile?: Blob
 }

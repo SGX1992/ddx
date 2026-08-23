@@ -6,7 +6,7 @@ const EVENT_COLUMNS = 'event_id,event_slug,event_name,starts_at,ends_at,timezone
 const AGENDA_COLUMNS = 'id,event_id,title,description,starts_at,ends_at,location,track,speaker_names';
 const CONNECTION_COLUMNS = 'connection_id,event_id,connected_at,attendee_id,display_name,first_name,last_name,job_title,company,location,avatar_url,conversation_prompt,profile_tags,email,phone,linkedin_url,note_id,note,tags,note_updated_at';
 const PROFILE_COLUMNS = 'id,display_name,first_name,last_name,job_title,company,location,avatar_url,conversation_prompt,tags';
-const SELF_CONTACT_COLUMNS = 'linkedin_url';
+const SELF_CONTACT_COLUMNS = 'phone,linkedin_url';
 const SPONSOR_COLUMNS = 'sponsor_id,event_id,event_name,sponsor_slug,sponsor_name,description,logo_url,membership_id,membership_role,lead_count';
 const LEAD_COLUMNS = 'id,sponsor_id,attendee_id,consent_status,captured_at';
 const NOW = '2026-08-13T12:00:00.000Z';
@@ -99,7 +99,7 @@ function eventRow(overrides = {}) {
   };
 }
 
-function normalizedContext(row, linkedinUrl = null) {
+function normalizedContext(row, linkedinUrl = null, phone = null) {
   return {
     event: {
       id: row.event_id, slug: row.event_slug, name: row.event_name,
@@ -111,7 +111,7 @@ function normalizedContext(row, linkedinUrl = null) {
       firstName: row.first_name, lastName: row.last_name, company: row.company,
       location: row.location, avatarUrl: row.avatar_url,
       conversationPrompt: row.conversation_prompt, profileTags: row.profile_tags,
-      linkedinUrl,
+      linkedinUrl, phone,
     },
     registration: {
       id: row.registration_id, badgeNumber: row.badge_number, qrToken: row.qr_token,
@@ -142,11 +142,11 @@ test('loadEventContext returns the deterministic active registration with an exa
   const row = eventRow();
   const client = fakeClient([
     { data: row, error: null },
-    { data: { linkedin_url: 'https://linkedin.com/in/ari' }, error: null },
+    { data: { phone: '+1 619 555 0188', linkedin_url: 'https://linkedin.com/in/ari' }, error: null },
   ]);
   assert.deepEqual(
     await service(client).loadEventContext(),
-    normalizedContext(row, 'https://linkedin.com/in/ari'),
+    normalizedContext(row, 'https://linkedin.com/in/ari', '+1 619 555 0188'),
   );
   assert.deepEqual(client.calls, [...activeContextCalls(), ...selfContactCalls(row.attendee_id)]);
 });
@@ -288,7 +288,7 @@ test('updateProfile writes the approved identity, discovery tags, and self Linke
   const client = fakeClient([
     { data: { attendee_id: 'owner-a' }, error: null },
     { data: profile, error: null },
-    { data: { linkedin_url: 'https://www.linkedin.com/in/ari-chen' }, error: null },
+    { data: { phone: '+1 619 555 0188', linkedin_url: 'https://www.linkedin.com/in/ari-chen' }, error: null },
   ]);
 
   assert.deepEqual(await service(client).updateProfile({
@@ -300,11 +300,12 @@ test('updateProfile writes the approved identity, discovery tags, and self Linke
     profileTags: ['product design', 'design systems'],
     conversationPrompt: 'Ask me about systems.',
     linkedinUrl: 'https://www.linkedin.com/in/ari-chen',
+    phone: '+1 619 555 0188',
   }), {
     id: 'owner-a', displayName: 'Ari Chen', firstName: 'Ari', lastName: 'Chen',
     jobTitle: 'Product designer', company: 'DDX', location: 'San Diego', avatarUrl: null,
     conversationPrompt: 'Ask me about systems.', profileTags: ['product design', 'design systems'],
-    linkedinUrl: 'https://www.linkedin.com/in/ari-chen',
+    linkedinUrl: 'https://www.linkedin.com/in/ari-chen', phone: '+1 619 555 0188',
   });
   assert.deepEqual(client.calls, [
     ...activeContextCalls('attendee_id'),
@@ -316,7 +317,7 @@ test('updateProfile writes the approved identity, discovery tags, and self Linke
     }],
     ['eq', 'id', 'owner-a'], ['select', PROFILE_COLUMNS], ['single'],
     ['from', 'attendee_contacts'],
-    ['update', { linkedin_url: 'https://www.linkedin.com/in/ari-chen' }],
+    ['update', { linkedin_url: 'https://www.linkedin.com/in/ari-chen', phone: '+1 619 555 0188' }],
     ['eq', 'attendee_id', 'owner-a'], ['select', SELF_CONTACT_COLUMNS], ['single'],
   ]);
 });

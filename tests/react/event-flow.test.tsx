@@ -152,6 +152,32 @@ describe('DDX Event, My QR, and Agenda', () => {
     expect(existsSync(resolve('public/assets/ddx-san-diego-partners.webp'))).toBe(true)
   })
 
+  it('makes incoming connection requests prominent from the Event home', async () => {
+    const user = userEvent.setup()
+    const { actions, store } = renderDdx({ screen: 'event' })
+    act(() => store.views.renderDirectory([{
+      attendeeId: '61111111-1111-4111-8111-111111111111',
+      displayName: 'Maya Chen',
+      company: 'Dscout',
+      location: 'San Diego, CA',
+      linkedinUrl: 'https://www.linkedin.com/in/mayachen',
+      avatarUrl: null,
+      jobTitle: 'Head of Design',
+      profileTags: ['research systems'],
+      attendeeType: 'Partner',
+      connectionId: null,
+      requestId: '91111111-1111-4111-8111-111111111111',
+      requestStatus: 'pending',
+      requestDirection: 'incoming',
+    }]))
+
+    const alert = screen.getByRole('button', { name: 'View 1 connection request' })
+    expect(alert).toBeVisible()
+    await user.click(alert)
+    expect(actions.route).toHaveBeenCalledWith('list')
+    expect(screen.getByRole('tab', { name: 'Requests 1' })).toHaveAttribute('aria-selected', 'true')
+  })
+
   it('opens only validated event utilities and copies available venue Wi-Fi', async () => {
     const user = userEvent.setup()
     const { actions, store } = renderDdx({ screen: 'event' })
@@ -191,7 +217,7 @@ describe('DDX Event, My QR, and Agenda', () => {
     expect(screen.getByText('Venue map').closest('[aria-disabled="true"]')).not.toBeNull()
     expect(screen.queryByRole('link', { name: 'WhatsApp group' })).toBeNull()
 
-    await user.click(screen.getByRole('button', { name: /copy.*Wi-Fi/i }))
+    await user.click(screen.getByRole('button', { name: /^Venue Wi-Fi/ }))
     expect(actions.copyWifi).toHaveBeenCalledOnce()
     expect(screen.getByText('Park & Market Guest')).toBeVisible()
   })
@@ -205,8 +231,9 @@ describe('DDX Event, My QR, and Agenda', () => {
       store.views.renderEventHub({ wifiName: 'UCSD-GUEST', wifiPassword: null })
     })
 
-    const wifiButton = screen.getByRole('button', { name: /copy.*Wi-Fi/i })
+    const wifiButton = screen.getByRole('button', { name: /^Venue Wi-Fi/ })
     expect(wifiButton).toBeEnabled()
+    expect(screen.queryByText('Copy venue Wi-Fi')).toBeNull()
     expect(screen.getByText('UCSD-GUEST · No password required')).toBeVisible()
 
     await user.click(wifiButton)
@@ -235,7 +262,7 @@ describe('DDX Event, My QR, and Agenda', () => {
 
     expect(screen.queryByRole('link', { name: 'Agenda' })).toBeNull()
     expect(screen.getByText('Agenda').closest('[aria-disabled="true"]')).not.toBeNull()
-    expect(screen.getByRole('button', { name: /copy.*Wi-Fi/i })).toBeDisabled()
+    expect(screen.getByRole('button', { name: /^Venue Wi-Fi/ })).toBeDisabled()
   })
 
   it('keeps the private QR payload outside React and erases the canvas backing store', async () => {
