@@ -216,6 +216,7 @@ describe('DDX identity flows', () => {
     const iconRule = css.match(/\.ddx-profile-field:focus-within \.ddx-profile-icon\s*{([^}]*)}/s)?.[1] ?? ''
 
     expect(firstName).toHaveClass('ddx-profile-control')
+    expect(firstName.parentElement).toHaveClass('grid', 'gap-2')
     expect(fieldRow).toHaveClass('ddx-profile-field')
     expect(fieldRow?.firstElementChild).toHaveClass('ddx-profile-icon')
     expect(rowRule).toMatch(/background:\s*#f7f6f1;/)

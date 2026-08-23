@@ -8,6 +8,7 @@ const EVENT_ID = '33333333-3333-4333-8333-333333333333'
 const AGENDA_ID = '44444444-4444-4444-8444-444444444444'
 const CONNECTION_ID = '55555555-5555-4555-8555-555555555555'
 const PERSON_ID = '66666666-6666-4666-8666-666666666666'
+const QR_TOKEN = 'private-registration-token-12345678'
 
 function services(overrides: { agenda?: unknown[]; connections?: unknown[] } = {}) {
   return {
@@ -31,7 +32,7 @@ function services(overrides: { agenda?: unknown[]; connections?: unknown[] } = {
           lastName: 'Person',
           profileTags: [],
         },
-        registration: { qrToken: 'private-registration-token' },
+        registration: { qrToken: QR_TOKEN },
       }
     },
     async loadAgenda() { return overrides.agenda ?? [] },
@@ -42,6 +43,40 @@ function services(overrides: { agenda?: unknown[]; connections?: unknown[] } = {
 }
 
 describe('controller bridge', () => {
+  it('starts the camera after the scan video mounts instead of failing silently on the primer', async () => {
+    const video = document.createElement('video')
+    const scanner = { start: vi.fn(async () => {}), destroy: vi.fn() }
+    const scannerFactory = vi.fn(() => scanner)
+    const bridge = createControllerBridge({
+      document,
+      location: { hash: '#camperm', search: '' },
+      window,
+      config: { isDevelopment: false },
+      auth: {
+        async getSession() { return { user: { id: USER_ID, email: 'person@example.test' } } },
+        onAuthStateChange() { return () => {} },
+        async requestOtp() {},
+        async verifyEmailOtp() {},
+        async signOut() {},
+      },
+      data: services(),
+      scannerFactory,
+      renderQr: async () => {},
+      offlineQueue: { list: () => [], enqueue() {}, removeTerminal() {}, clear() {} },
+    })
+
+    await bridge.start()
+    expect(bridge.store.getSnapshot().screen).toBe('camperm')
+
+    await bridge.actions.startCamera()
+    expect(bridge.store.getSnapshot().screen).toBe('scan')
+    expect(scannerFactory).not.toHaveBeenCalled()
+
+    bridge.bindCameraVideo(video)
+    await vi.waitFor(() => expect(scanner.start).toHaveBeenCalledOnce())
+    expect(scannerFactory).toHaveBeenCalledWith(video, expect.any(Function), expect.any(Function))
+  })
+
   it('injects the currently bound camera and keeps sessions and QR payloads out of snapshots', async () => {
     const video = document.createElement('video')
     const canvas = document.createElement('canvas')
@@ -80,7 +115,7 @@ describe('controller bridge', () => {
     expect(drawQr).toHaveBeenCalledWith(canvas, expect.any(String))
     const serialized = JSON.stringify(bridge.store.getSnapshot())
     expect(serialized).not.toContain('qr:')
-    expect(serialized).not.toContain('private-registration-token')
+    expect(serialized).not.toContain(QR_TOKEN)
     expect(serialized).not.toContain('private-access-token')
     expect(serialized).not.toContain('private-refresh-token')
   })

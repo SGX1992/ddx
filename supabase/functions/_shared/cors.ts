@@ -1,5 +1,5 @@
 const DEFAULT_ALLOWED_ORIGINS =
-  'http://localhost:4173,http://127.0.0.1:4173';
+  'https://ddx.global,https://ddx-connect-preview.vercel.app,http://localhost:4173,http://127.0.0.1:4173';
 
 export function corsHeadersFor(request: Request): Headers {
   const configuredOrigins = Deno.env.get('DDX_ALLOWED_ORIGINS') ??

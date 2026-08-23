@@ -1,23 +1,20 @@
 import { useLayoutEffect, useRef } from 'react'
 
-import type { DdxActions } from '../../actions'
 import type { ControllerBridge } from '../../controller-bridge'
 
 type ScannerStageProps = {
-  actions: Pick<DdxActions, 'leaveScanner'>
   bridge: Pick<ControllerBridge, 'bindCameraVideo'>
 }
 
-function ScannerStage({ actions, bridge }: ScannerStageProps) {
+function ScannerStage({ bridge }: ScannerStageProps) {
   const ref = useRef<HTMLVideoElement>(null)
 
   useLayoutEffect(() => {
     bridge.bindCameraVideo(ref.current)
     return () => {
       bridge.bindCameraVideo(null)
-      void actions.leaveScanner()
     }
-  }, [actions, bridge])
+  }, [bridge])
 
   return (
     <div className="relative min-h-[560px] overflow-hidden rounded-[32px] bg-black">

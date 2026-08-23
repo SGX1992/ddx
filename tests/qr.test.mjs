@@ -3,6 +3,7 @@ import test from 'node:test';
 import { MessageChannel } from 'node:worker_threads';
 import QrScanner from 'qr-scanner';
 import {
+  createDdxQrLink,
   connectQr,
   createOfflineScanQueue,
   createQrScanner,
@@ -11,20 +12,38 @@ import {
 } from '../src/qr.js';
 
 const VALID_PAYLOAD = 'ddx://connect/v1/abcdefghijklmnopqrstuvwxyz123456';
+const VALID_LINK = 'https://ddx.global/#connect/v1/abcdefghijklmnopqrstuvwxyz123456';
 
-test('parses only strict DDX v1 QR payloads', () => {
+test('parses strict legacy and secure HTTPS DDX v1 QR payloads', () => {
   assert.deepEqual(parseDdxQr(VALID_PAYLOAD), {
+    version: 1,
+    token: 'abcdefghijklmnopqrstuvwxyz123456',
+  });
+  assert.deepEqual(parseDdxQr(VALID_LINK), {
     version: 1,
     token: 'abcdefghijklmnopqrstuvwxyz123456',
   });
   for (const value of [
     'https://example.com/person/maya',
+    'http://ddx.global/#connect/v1/abcdefghijklmnopqrstuvwxyz123456',
+    'https://www.ddx.global/#connect/v1/abcdefghijklmnopqrstuvwxyz123456',
+    'https://ddx.global/connect/v1/abcdefghijklmnopqrstuvwxyz123456',
+    'https://ddx.global/#connect/v2/abcdefghijklmnopqrstuvwxyz123456',
+    'https://ddx.global/#connect/v1/abcdefghijklmnopqrstuvwxyz123456?extra=1',
     'ddx://connect/v2/abcdefghijklmnopqrstuvwxyz123456',
     'ddx://connect/v1/short',
     'ddx://connect/v1/abcdefghijklmnopqrstuvwxyz12345!',
     `${VALID_PAYLOAD}/extra`,
     null,
   ]) assert.equal(parseDdxQr(value), null);
+});
+
+test('creates a camera-readable DDX HTTPS link from an opaque badge token', () => {
+  assert.equal(
+    createDdxQrLink('abcdefghijklmnopqrstuvwxyz123456'),
+    VALID_LINK,
+  );
+  assert.throws(() => createDdxQrLink('short'), /Invalid DDX QR token/);
 });
 
 test('renders a validated badge payload to the supplied canvas', async () => {
@@ -34,6 +53,10 @@ test('renders a validated badge payload to the supplied canvas', async () => {
     async toCanvas(...args) { calls.push(args); },
   });
   assert.deepEqual(calls, [[canvas, VALID_PAYLOAD, { errorCorrectionLevel: 'M', margin: 2 }]]);
+  await renderBadgeQr(canvas, VALID_LINK, {
+    async toCanvas(...args) { calls.push(args); },
+  });
+  assert.deepEqual(calls.at(-1), [canvas, VALID_LINK, { errorCorrectionLevel: 'M', margin: 2 }]);
   await assert.rejects(renderBadgeQr(canvas, 'https://example.com', { toCanvas() {} }), /Invalid DDX QR payload/);
 });
 
@@ -1849,6 +1872,11 @@ test('connectQr invokes only the protected function and returns its normalized r
   const client = { functions: { async invoke(...args) { calls.push(args); return { data: response, error: null }; } } };
   assert.deepEqual(await connectQr(client, VALID_PAYLOAD, 'event-1'), response);
   assert.deepEqual(calls, [['connect-qr', { body: { payload: VALID_PAYLOAD, eventId: 'event-1' } }]]);
+
+  assert.deepEqual(await connectQr(client, VALID_LINK, 'event-1'), response);
+  assert.deepEqual(calls.at(-1), ['connect-qr', {
+    body: { payload: VALID_PAYLOAD, eventId: 'event-1' },
+  }]);
 });
 
 test('connectQr accepts explicit terminal no-person relationships for self and invalid', async () => {

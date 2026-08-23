@@ -48,6 +48,9 @@ export function createControllerBridge(options: ControllerBridgeOptions): Contro
     },
     bindCameraVideo(video) {
       cameraVideo = destroyed ? null : video
+      if (cameraVideo && controller.getState().screen === 'scan') {
+        void controller.actions.startCamera()
+      }
     },
     async renderMyQr(canvas) {
       await store.takeQrRenderer()?.(canvas)

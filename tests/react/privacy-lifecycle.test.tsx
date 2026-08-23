@@ -58,13 +58,13 @@ describe('React private lifecycle', () => {
     expect(rendered.container.innerHTML).not.toContain('private-test-payload')
   })
 
-  it('unbinds the camera before a scanner view disappears', () => {
+  it('unbinds the camera without overwriting the route that removed the scanner', () => {
     const rendered = renderDdx({ screen: 'scan' })
     act(() => {
       rendered.store.clearPrivate()
       rendered.store.views.showScreen('signin')
     })
     expect(rendered.bridge.bindCameraVideo).toHaveBeenLastCalledWith(null)
-    expect(rendered.actions.leaveScanner).toHaveBeenCalledOnce()
+    expect(rendered.actions.leaveScanner).not.toHaveBeenCalled()
   })
 })

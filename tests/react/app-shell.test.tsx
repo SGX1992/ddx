@@ -235,6 +235,21 @@ describe('DDX React shell', () => {
     expect(actions.route).toHaveBeenCalledWith('signin')
   })
 
+  it('does not repeat an error panel when the active recovery screen already presents it', () => {
+    renderDdx({
+      screen: 'qrerror',
+      error: {
+        code: 'duplicate',
+        title: 'This person is already saved',
+        message: 'This person is already saved in People.',
+        retryable: false,
+      },
+    })
+
+    expect(screen.getByRole('heading', { name: 'This person is already saved' })).toBeVisible()
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  })
+
   it('displays each new projected toast once without replay on ordinary updates', async () => {
     const { store } = renderDdx({ screen: 'event' })
 

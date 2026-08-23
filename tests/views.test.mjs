@@ -984,6 +984,86 @@ test('an in-flight scan cannot repopulate private data after sign-out', async ()
   assert.deepEqual(connectionRenders.at(-1)?.[1], []);
 });
 
+test('a secure DDX camera link opens the signed-out connection teaser without retaining its token', async () => {
+  const location = {
+    hash: '#connect/v1/abcdefghijklmnopqrstuvwxyz123456',
+    origin: 'https://ddx.global',
+    pathname: '/',
+    search: '',
+  };
+  const historyCalls = [];
+  const controller = appModule.createAppController({
+    document: new FakeDocument(),
+    location,
+    window: {
+      addEventListener() {}, removeEventListener() {},
+      history: {
+        replaceState(...args) {
+          historyCalls.push(args);
+          location.hash = '';
+        },
+      },
+    },
+    config: { isDevelopment: false },
+    client: {},
+    auth: {
+      async getSession() { return null; },
+      onAuthStateChange() { return () => {}; },
+      async requestOtp() {}, async verifyEmailOtp() {}, async signOut() {},
+    },
+    data: completeServices(),
+    views: viewSpy(),
+    offlineQueue: { list: () => [], enqueue() {}, removeTerminal() {}, clear() {} },
+  });
+
+  await controller.start();
+
+  assert.equal(controller.getState().screen, 'qrteaser');
+  assert.equal(location.hash, '#qrteaser');
+  assert.deepEqual(historyCalls, [[null, '', '/']]);
+});
+
+test('a signed-in secure DDX camera link creates the connection automatically', async () => {
+  const location = {
+    hash: '#connect/v1/abcdefghijklmnopqrstuvwxyz123456',
+    origin: 'https://ddx.global',
+    pathname: '/',
+    search: '',
+  };
+  const connectCalls = [];
+  const session = { user: { id: USER_ID, email: 'ari@example.com' } };
+  const [person] = await completeServices().loadConnections();
+  const controller = appModule.createAppController({
+    document: new FakeDocument(),
+    location,
+    window: {
+      addEventListener() {}, removeEventListener() {},
+      history: { replaceState() { location.hash = ''; } },
+    },
+    config: { isDevelopment: false },
+    client: {},
+    auth: {
+      async getSession() { return session; },
+      onAuthStateChange() { return () => {}; },
+      async requestOtp() {}, async verifyEmailOtp() {}, async signOut() {},
+    },
+    data: completeServices(),
+    views: viewSpy(),
+    connect: async (client, payload, eventId) => {
+      connectCalls.push([client, payload, eventId]);
+      return { status: 'connected', person };
+    },
+    offlineQueue: { list: () => [], enqueue() {}, removeTerminal() {}, clear() {} },
+    renderQr: async () => {},
+  });
+
+  await controller.start();
+
+  assert.equal(controller.getState().screen, 'connected');
+  assert.equal(connectCalls.length, 1);
+  assert.equal(connectCalls[0][1], 'https://ddx.global/#connect/v1/abcdefghijklmnopqrstuvwxyz123456');
+});
+
 test('OTP and profile actions use the real adapters with approved discovery fields', async () => {
   assert.equal(typeof appModule.createAppController, 'function');
   const calls = [];

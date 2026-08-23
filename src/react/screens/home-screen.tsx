@@ -36,7 +36,7 @@ function HomeScreen({ bridge, headingRef, id, view }: HomeScreenProps) {
           </header>
           <div className="relative -mt-[26px] min-h-[calc(100dvh-210px)] rounded-t-[30px] bg-background px-5 pb-32 pt-6 text-foreground">
             <div className="mb-5 text-center">
-              <p className="text-xs font-extrabold uppercase tracking-[0.18em] text-foreground/60">Your badge</p>
+              <p className="text-xs font-medium uppercase tracking-[0.10em] text-foreground/70">Your badge</p>
               <h1 className="mt-1 text-[34px] font-extrabold tracking-[-0.05em]" ref={headingRef} tabIndex={-1}>{attendeeName}</h1>
             </div>
             <QrBadge attendeeType={view.registration?.attendeeType} render={bridge.renderMyQr} version={view.myQrVersion} />

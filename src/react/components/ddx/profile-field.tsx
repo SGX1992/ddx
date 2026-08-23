@@ -64,7 +64,7 @@ function ProfileField({
           </span>
         ) : icon}
       </span>
-      <div className="min-w-0">
+      <div className="grid min-w-0 gap-2">
         <label className="block text-xs font-bold text-foreground" htmlFor={name}>
           {label}
         </label>

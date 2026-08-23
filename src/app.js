@@ -4,6 +4,7 @@ import { createDataService } from './data.js';
 import { toUiError } from './errors.js';
 import {
   connectQr,
+  createDdxQrLink,
   createOfflineScanQueue,
   createQrScanner,
   parseDdxQr,
@@ -217,6 +218,22 @@ function defaultHashWriter(locationObject) {
   return (hash) => {
     if (locationObject && locationObject.hash !== hash) locationObject.hash = hash;
   };
+}
+
+function readCameraLaunchPayload(locationObject) {
+  const hash = typeof locationObject?.hash === 'string' ? locationObject.hash : '';
+  if (!hash.startsWith('#connect/v1/')) return null;
+  const payload = `https://ddx.global/${hash}`;
+  return parseDdxQr(payload) ? payload : null;
+}
+
+function clearCameraLaunchPayload(locationObject, windowObject) {
+  const nextUrl = `${locationObject?.pathname || '/'}${locationObject?.search || ''}`;
+  try {
+    windowObject?.history?.replaceState(null, '', nextUrl);
+  } catch {
+    if (locationObject) locationObject.hash = '';
+  }
 }
 
 function developmentReviewPayloads() {
@@ -441,9 +458,15 @@ export function createAppController(options = {}) {
   async function beginCameraAction() {
     if (sponsorMode) beginSponsorAttempt();
     const state = store.getState();
-    if (state.screen !== 'camperm' && state.cameraDecision !== 'granted') {
+    if (state.screen !== 'camperm' && state.screen !== 'scan'
+      && state.cameraDecision !== 'granted') {
       await route('camperm');
       return false;
+    }
+    if (state.screen === 'camperm') {
+      cachedError = null;
+      store.setState({ screen: 'scan', error: null });
+      return true;
     }
     const startedCamera = await ensureCameraStarted();
     if (!startedCamera || store.getState().screen === 'camdenied') return false;
@@ -616,7 +639,7 @@ export function createAppController(options = {}) {
     if (sponsor) sponsorViews.set(sponsor.sponsor.id, sponsor);
 
     registrationPayload = eventContext.registration?.qrToken
-      ? `ddx://connect/v1/${eventContext.registration.qrToken}`
+      ? createDdxQrLink(eventContext.registration.qrToken)
       : null;
     registrationView = {
       attendeeType: optionalText(eventContext.registration?.attendeeType),
@@ -1694,10 +1717,17 @@ export function createAppController(options = {}) {
     });
     renderState();
 
+    const cameraLaunchPayload = readCameraLaunchPayload(locationObject);
+    if (cameraLaunchPayload) {
+      pendingPayload = cameraLaunchPayload;
+      clearCameraLaunchPayload(locationObject, windowObject);
+    }
+
     try {
       const restored = await auth.getSession();
       if (destroyed) return api;
       if (restored) await handleAuthStateChange('INITIAL_SESSION', restored);
+      else if (cameraLaunchPayload) await handleScanPayload(cameraLaunchPayload);
       else {
         const screen = resolveInitialScreen({
           hash: locationObject.hash ?? '',

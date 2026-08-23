@@ -19,6 +19,13 @@ const NAVIGATION_SCREENS = new Set<ScreenId>([
   'settings',
 ])
 
+const DEDICATED_ERROR_SCREENS = new Set<ScreenId>([
+  'autherror',
+  'networkerror',
+  'qrerror',
+  'camdenied',
+])
+
 export function App({ bridge }: { bridge: ControllerBridge }) {
   const [introVisible, setIntroVisible] = useState(true)
   const view = useSyncExternalStore(
@@ -76,7 +83,9 @@ export function App({ bridge }: { bridge: ControllerBridge }) {
       {NAVIGATION_SCREENS.has(view.screen) ? (
         <BottomNavigation actions={bridge.actions} screen={view.screen} />
       ) : null}
-      <GlobalError error={view.error} onRetry={() => void bridge.actions.route('signin')} />
+      {DEDICATED_ERROR_SCREENS.has(view.screen) ? null : (
+        <GlobalError error={view.error} onRetry={() => void bridge.actions.route('signin')} />
+      )}
       {view.reviewMode ? (
         <ReviewDialog
           actions={bridge.actions}

@@ -2,7 +2,9 @@ import QrScanner from 'qr-scanner';
 import { createWorker as createQrWorker } from 'qr-scanner/qr-scanner-worker.min.js';
 import QRCode from 'qrcode';
 
+const DDX_QR_TOKEN_PATTERN = /^[A-Za-z0-9_-]{32,128}$/;
 const DDX_QR_PATTERN = /^ddx:\/\/connect\/v1\/([A-Za-z0-9_-]{32,128})$/;
+const DDX_QR_LINK_PATTERN = /^https:\/\/ddx\.global\/#connect\/v1\/([A-Za-z0-9_-]{32,128})$/;
 const STORAGE_KEY = 'ddx.pendingScans.v1';
 const TERMINAL_STATUSES = new Set(['connected', 'duplicate', 'self', 'invalid']);
 const MAX_TRACK_STOP_ATTEMPTS = 3;
@@ -71,8 +73,15 @@ function attemptWorkerDisposal(worker) {
 
 export function parseDdxQr(payload) {
   if (typeof payload !== 'string') return null;
-  const match = payload.match(DDX_QR_PATTERN);
+  const match = payload.match(DDX_QR_PATTERN) ?? payload.match(DDX_QR_LINK_PATTERN);
   return match ? { version: 1, token: match[1] } : null;
+}
+
+export function createDdxQrLink(token) {
+  if (typeof token !== 'string' || !DDX_QR_TOKEN_PATTERN.test(token)) {
+    throw new TypeError('Invalid DDX QR token');
+  }
+  return `https://ddx.global/#connect/v1/${token}`;
 }
 
 export async function renderBadgeQr(element, payload, qrCode = QRCode) {
@@ -768,8 +777,10 @@ export function createOfflineScanQueue(storage) {
 }
 
 export async function connectQr(client, payload, eventId) {
+  const parsed = parseDdxQr(payload);
+  const protectedPayload = parsed ? `ddx://connect/v1/${parsed.token}` : payload;
   const { data, error } = await client.functions.invoke('connect-qr', {
-    body: { payload, eventId },
+    body: { payload: protectedPayload, eventId },
   });
   if (error) throw error;
   return normalizeScanResponse(data);

@@ -24,7 +24,7 @@ function ScanScreen({ actions, bridge, headingRef, id }: ScanScreenProps) {
             <span className="size-11" />
           </header>
           <div className="mt-5">
-            <ScannerStage actions={actions} bridge={bridge} />
+            <ScannerStage bridge={bridge} />
           </div>
           <p className="mt-4 text-center text-xs leading-5 text-white/65">The camera sees only long enough to read the QR. No image is saved.</p>
         </div>

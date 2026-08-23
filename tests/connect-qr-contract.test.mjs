@@ -37,6 +37,7 @@ test('echoes only exact allow-listed origins', () => {
   const source = readFileSync(corsUrl, 'utf8');
 
   assert.match(source, /DDX_ALLOWED_ORIGINS/);
+  assert.match(source, /https:\/\/ddx\.global/);
   assert.match(source, /http:\/\/localhost:4173,http:\/\/127\.0\.0\.1:4173/);
   assert.match(source, /Access-Control-Allow-Origin/);
   assert.match(source, /allowedOrigins\.has\(origin\)/);

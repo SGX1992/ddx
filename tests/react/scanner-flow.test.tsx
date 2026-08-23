@@ -10,7 +10,7 @@ afterEach(() => {
 })
 
 describe('DDX React scanner boundary', () => {
-  it('binds exactly one scanner video and releases it on unmount', () => {
+  it('binds exactly one scanner video and releases it without routing away on unmount', () => {
     const rendered = renderDdx({ screen: 'scan' })
     const video = screen.getByLabelText('DDX QR scanner')
 
@@ -20,7 +20,7 @@ describe('DDX React scanner boundary', () => {
 
     rendered.unmount()
     expect(rendered.bridge.bindCameraVideo).toHaveBeenLastCalledWith(null)
-    expect(rendered.actions.leaveScanner).toHaveBeenCalledOnce()
+    expect(rendered.actions.leaveScanner).not.toHaveBeenCalled()
   })
 
   it('asks for camera access only after the explicit primer action', async () => {

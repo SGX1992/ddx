@@ -99,6 +99,16 @@ describe('DDX Event, My QR, and Agenda', () => {
     expect(screen.getByText('The moment and session are saved.')).toHaveClass('block')
   })
 
+  it('uses a restrained utility treatment for the badge label', () => {
+    renderDdx({ screen: 'home' })
+
+    expect(screen.getByText('Your badge')).toHaveClass(
+      'font-medium',
+      'tracking-[0.10em]',
+      'text-foreground/70',
+    )
+  })
+
   it('places the supplied DDX logo on the homepage photo', () => {
     renderDdx({ screen: 'home' })
 
