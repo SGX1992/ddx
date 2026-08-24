@@ -311,6 +311,7 @@ test('event hub exposes only configured external links and an explicit Wi-Fi cop
   const maps = new FakeElement('a', documentObject);
   const venueMap = new FakeElement('a', documentObject);
   const whatsapp = new FakeElement('a', documentObject);
+  const feedback = new FakeElement('a', documentObject);
   const wifiButton = new FakeElement('button', documentObject);
   const wifiName = new FakeElement('span', documentObject);
   const wifiHelp = new FakeElement('span', documentObject);
@@ -318,6 +319,7 @@ test('event hub exposes only configured external links and an explicit Wi-Fi cop
   documentObject.register('[data-event-link="maps"]', maps);
   documentObject.register('[data-event-link="venue-map"]', venueMap);
   documentObject.register('[data-event-link="whatsapp"]', whatsapp);
+  documentObject.register('[data-event-link="feedback"]', feedback);
   documentObject.register('[data-action="copy-wifi"]', wifiButton);
   documentObject.register('[data-bind="wifi-name"]', wifiName);
   documentObject.register('[data-bind="wifi-help"]', wifiHelp);
@@ -329,6 +331,7 @@ test('event hub exposes only configured external links and an explicit Wi-Fi cop
     mapsUrl: 'https://maps.google.com/?q=Park%20%26%20Market',
     venueMapUrl: null,
     whatsappUrl: 'https://chat.whatsapp.com/example',
+    feedbackUrl: 'https://feedback.example.com/ddx',
     wifiName: 'Park & Market Guest',
     wifiPassword: 'DDX guest 2026!',
   });
@@ -341,6 +344,7 @@ test('event hub exposes only configured external links and an explicit Wi-Fi cop
   }
   assert.equal(maps.getAttribute('href'), 'https://maps.google.com/?q=Park%20%26%20Market');
   assert.equal(whatsapp.getAttribute('href'), 'https://chat.whatsapp.com/example');
+  assert.equal(feedback.getAttribute('href'), 'https://feedback.example.com/ddx');
   assert.equal(venueMap.getAttribute('href'), null);
   assert.equal(venueMap.getAttribute('aria-disabled'), 'true');
   assert.equal(venueMap.classList.contains('is-unavailable'), true);

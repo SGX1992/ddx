@@ -39,6 +39,7 @@ export type EventHubView = Readonly<{
   agendaUrl: string | null
   mapsUrl: string | null
   venueMapUrl: string | null
+  feedbackUrl: string | null
   whatsappUrl: string | null
   wifiName: string | null
   wifiAvailable: boolean

@@ -58,6 +58,7 @@ test('exposes only approved Supabase variables to client modules', () => {
     'VITE_DDX_MAPS_URL',
     'VITE_DDX_VENUE_MAP_URL',
     'VITE_DDX_WHATSAPP_URL',
+    'VITE_DDX_FEEDBACK_URL',
     'VITE_DDX_WIFI_NAME',
     'VITE_DDX_WIFI_PASSWORD',
   ]);
@@ -76,8 +77,9 @@ test('provides the approved San Diego event links and passwordless guest Wi-Fi',
   assert.deepEqual(configModule.readEventHubConfig({}), {
     agendaUrl: 'https://www.ddxconference.com/sd-agenda',
     mapsUrl: 'https://maps.app.goo.gl/kp8mMvWGzbiZmq7y5',
-    venueMapUrl: null,
+    venueMapUrl: 'https://ddxconference.com/sandiego/floorplan',
     whatsappUrl: 'https://chat.whatsapp.com/DCOyhIDPwf74sGdLn7AFjG?s=cl&p=i&ilr=2',
+    feedbackUrl: 'https://sgx.notion.site/14af9c27f8dc48b0b787cf3b2dfd7956?pvs=105',
     wifiName: 'UCSD-GUEST',
     wifiPassword: null,
   });
@@ -90,6 +92,7 @@ test('accepts only exact safe HTTPS event links and bounded Wi-Fi copy', () => {
     VITE_DDX_MAPS_URL: 'https://maps.google.com/?q=Park%20%26%20Market',
     VITE_DDX_VENUE_MAP_URL: 'https://www.ddxconference.com/venue-map.png',
     VITE_DDX_WHATSAPP_URL: 'https://chat.whatsapp.com/example',
+    VITE_DDX_FEEDBACK_URL: 'https://feedback.example.com/ddx',
     VITE_DDX_WIFI_NAME: 'Park & Market Guest',
     VITE_DDX_WIFI_PASSWORD: 'DDX guest 2026!',
   }), {
@@ -97,6 +100,7 @@ test('accepts only exact safe HTTPS event links and bounded Wi-Fi copy', () => {
     mapsUrl: 'https://maps.google.com/?q=Park%20%26%20Market',
     venueMapUrl: 'https://www.ddxconference.com/venue-map.png',
     whatsappUrl: 'https://chat.whatsapp.com/example',
+    feedbackUrl: 'https://feedback.example.com/ddx',
     wifiName: 'Park & Market Guest',
     wifiPassword: 'DDX guest 2026!',
   });
@@ -109,6 +113,7 @@ test('fails closed for malformed event links and unsafe Wi-Fi values', () => {
     VITE_DDX_MAPS_URL: 'http://maps.example.com',
     VITE_DDX_VENUE_MAP_URL: 'https://user:pass@example.com/map.png',
     VITE_DDX_WHATSAPP_URL: 'https://chat.whatsapp.com/example ',
+    VITE_DDX_FEEDBACK_URL: 'javascript:alert(1)',
     VITE_DDX_WIFI_NAME: ' Guest Wi-Fi ',
     VITE_DDX_WIFI_PASSWORD: `bad\npassword`,
   }), {
@@ -116,6 +121,7 @@ test('fails closed for malformed event links and unsafe Wi-Fi values', () => {
     mapsUrl: null,
     venueMapUrl: null,
     whatsappUrl: null,
+    feedbackUrl: null,
     wifiName: null,
     wifiPassword: null,
   });

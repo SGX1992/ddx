@@ -141,6 +141,7 @@ function projectEventHub(value: unknown): EventHubView {
     agendaUrl: optionalText(source.agendaUrl),
     mapsUrl: optionalText(source.mapsUrl),
     venueMapUrl: optionalText(source.venueMapUrl),
+    feedbackUrl: optionalText(source.feedbackUrl),
     whatsappUrl: optionalText(source.whatsappUrl),
     wifiName: optionalText(source.wifiName),
     wifiAvailable: (typeof source.wifiName === 'string' && source.wifiName.length > 0)
@@ -264,6 +265,7 @@ const EMPTY_EVENT_HUB: EventHubView = {
   agendaUrl: null,
   mapsUrl: null,
   venueMapUrl: null,
+  feedbackUrl: null,
   whatsappUrl: null,
   wifiName: null,
   wifiAvailable: false,

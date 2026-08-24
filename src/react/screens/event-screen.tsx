@@ -1,4 +1,4 @@
-import { ArrowRight, CalendarDays, Map, MapPin, UserPlus, Wifi } from 'lucide-react'
+import { ArrowRight, CalendarDays, Map, MapPin, MessageSquareText, UserPlus, Wifi } from 'lucide-react'
 
 import { EventHeader } from '../components/ddx/event-header'
 import { EventUtilityRow } from '../components/ddx/event-utility-row'
@@ -24,6 +24,7 @@ function EventScreen({ actions, headingRef, id, view }: EventScreenProps) {
   const agendaUrl = httpsUrl(hub.agendaUrl)
   const mapsUrl = httpsUrl(hub.mapsUrl)
   const venueMapUrl = httpsUrl(hub.venueMapUrl)
+  const feedbackUrl = httpsUrl(hub.feedbackUrl)
   const whatsappUrl = httpsUrl(hub.whatsappUrl)
   const incomingRequests = view.directory.filter((person) => (
     person.requestStatus === 'pending' && person.requestDirection === 'incoming'
@@ -52,8 +53,9 @@ function EventScreen({ actions, headingRef, id, view }: EventScreenProps) {
           >
             <EventUtilityRow href={agendaUrl} icon={CalendarDays} label="Agenda" />
             <EventUtilityRow href={mapsUrl} icon={MapPin} label="Find venue" />
-            <EventUtilityRow href={venueMapUrl} icon={Map} label="Venue map" />
+            <EventUtilityRow href={venueMapUrl} icon={Map} label="Floor plan" />
             <EventUtilityRow href={whatsappUrl} icon={WhatsAppIcon} label="WhatsApp group" />
+            <EventUtilityRow href={feedbackUrl} icon={MessageSquareText} label="Event feedback" />
             <EventUtilityRow
               detail={hub.wifiName
                 ? `${hub.wifiName}${hub.wifiPasswordRequired ? '' : ' · No password required'}`

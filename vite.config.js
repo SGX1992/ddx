@@ -13,6 +13,7 @@ export default defineConfig({
     'VITE_DDX_MAPS_URL',
     'VITE_DDX_VENUE_MAP_URL',
     'VITE_DDX_WHATSAPP_URL',
+    'VITE_DDX_FEEDBACK_URL',
     'VITE_DDX_WIFI_NAME',
     'VITE_DDX_WIFI_PASSWORD',
   ],

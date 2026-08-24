@@ -698,7 +698,7 @@ test('uses semantic controls for saved and detail contact actions', () => {
 test('uses semantic controls for event utilities and live connection rows', () => {
   const html = readPrototype();
   const event = screen(html, 'event');
-  for (const destination of ['agenda', 'maps', 'venue-map', 'whatsapp']) {
+  for (const destination of ['agenda', 'maps', 'venue-map', 'whatsapp', 'feedback']) {
     assert.match(event, new RegExp(`<a[^>]+class="hubcard[^>]+data-event-link="${destination}"`));
   }
   assert.match(event, /<button[^>]+class="hubcard[^>]+data-action="copy-wifi"/);

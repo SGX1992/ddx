@@ -4,6 +4,8 @@ function configError(message) {
 
 const DEFAULT_AGENDA_URL = 'https://www.ddxconference.com/sd-agenda';
 const DEFAULT_MAPS_URL = 'https://maps.app.goo.gl/kp8mMvWGzbiZmq7y5';
+const DEFAULT_VENUE_MAP_URL = 'https://ddxconference.com/sandiego/floorplan';
+const DEFAULT_FEEDBACK_URL = 'https://sgx.notion.site/14af9c27f8dc48b0b787cf3b2dfd7956?pvs=105';
 const DEFAULT_WHATSAPP_URL = 'https://chat.whatsapp.com/DCOyhIDPwf74sGdLn7AFjG?s=cl&p=i&ilr=2';
 const DEFAULT_WIFI_NAME = 'UCSD-GUEST';
 
@@ -32,6 +34,12 @@ export function readEventHubConfig(env = import.meta.env ?? {}) {
   const mapsValue = Object.hasOwn(env, 'VITE_DDX_MAPS_URL')
     ? env.VITE_DDX_MAPS_URL
     : DEFAULT_MAPS_URL;
+  const venueMapValue = Object.hasOwn(env, 'VITE_DDX_VENUE_MAP_URL')
+    ? env.VITE_DDX_VENUE_MAP_URL
+    : DEFAULT_VENUE_MAP_URL;
+  const feedbackValue = Object.hasOwn(env, 'VITE_DDX_FEEDBACK_URL')
+    ? env.VITE_DDX_FEEDBACK_URL
+    : DEFAULT_FEEDBACK_URL;
   const whatsappValue = Object.hasOwn(env, 'VITE_DDX_WHATSAPP_URL')
     ? env.VITE_DDX_WHATSAPP_URL
     : DEFAULT_WHATSAPP_URL;
@@ -41,7 +49,8 @@ export function readEventHubConfig(env = import.meta.env ?? {}) {
   return Object.freeze({
     agendaUrl: safeHttpsUrl(agendaValue),
     mapsUrl: safeHttpsUrl(mapsValue),
-    venueMapUrl: safeHttpsUrl(env.VITE_DDX_VENUE_MAP_URL),
+    venueMapUrl: safeHttpsUrl(venueMapValue),
+    feedbackUrl: safeHttpsUrl(feedbackValue),
     whatsappUrl: safeHttpsUrl(whatsappValue),
     wifiName: safePublicText(wifiNameValue, 64),
     wifiPassword: safePublicText(env.VITE_DDX_WIFI_PASSWORD, 128),

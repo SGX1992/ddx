@@ -253,6 +253,7 @@ export function createViews(documentObject) {
       ['maps', config.mapsUrl],
       ['venue-map', config.venueMapUrl],
       ['whatsapp', config.whatsappUrl],
+      ['feedback', config.feedbackUrl],
     ];
     for (const [name, value] of links) {
       const href = safeHttpUrl(value);

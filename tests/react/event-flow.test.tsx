@@ -223,8 +223,8 @@ describe('DDX Event, My QR, and Agenda', () => {
       'rel',
       'noopener noreferrer',
     )
-    expect(screen.queryByRole('link', { name: 'Venue map' })).toBeNull()
-    expect(screen.getByText('Venue map').closest('[aria-disabled="true"]')).not.toBeNull()
+    expect(screen.queryByRole('link', { name: 'Floor plan' })).toBeNull()
+    expect(screen.getByText('Floor plan').closest('[aria-disabled="true"]')).not.toBeNull()
     expect(screen.queryByRole('link', { name: 'WhatsApp group' })).toBeNull()
 
     await user.click(screen.getByRole('button', { name: /^Venue Wi-Fi/ }))
@@ -260,6 +260,27 @@ describe('DDX Event, My QR, and Agenda', () => {
 
     const link = screen.getByRole('link', { name: 'WhatsApp group' })
     expect(link.querySelector('svg[data-brand-icon="whatsapp"]')).not.toBeNull()
+  })
+
+  it('opens the approved floor plan and event feedback destinations', () => {
+    const { store } = renderDdx({ screen: 'event' })
+
+    act(() => {
+      store.views.renderEvent({ event: EVENT })
+      store.views.renderEventHub({
+        venueMapUrl: 'https://ddxconference.com/sandiego/floorplan',
+        feedbackUrl: 'https://sgx.notion.site/14af9c27f8dc48b0b787cf3b2dfd7956?pvs=105',
+      })
+    })
+
+    expect(screen.getByRole('link', { name: 'Floor plan' })).toHaveAttribute(
+      'href',
+      'https://ddxconference.com/sandiego/floorplan',
+    )
+    expect(screen.getByRole('link', { name: 'Event feedback' })).toHaveAttribute(
+      'href',
+      'https://sgx.notion.site/14af9c27f8dc48b0b787cf3b2dfd7956?pvs=105',
+    )
   })
 
   it('renders unavailable event utilities as disabled non-links', () => {
